@@ -365,8 +365,20 @@ fn puppy_free_profile_index(project,sketch_id,current) {
     }
     return current;
 }
+fn puppy_draft_remember_tool(tool) {
+    if tool==0 || tool==10 || tool==11 || tool==12 {puppy_rect_tool=tool;}
+    if tool==1 || tool==9 || tool==8 || tool==7 {puppy_circle_tool=tool;}
+    if tool==3 || tool==-4 {puppy_arc_tool=tool;}
+    if tool==13 || tool==14 {puppy_poly_tool=tool;}
+    if tool==4 || tool==5 || tool==6 {puppy_spline_tool=tool;}
+    if tool==-1 || tool==-2 {puppy_point_tool=tool;}
+    return 1;
+}
 fn puppy_draft_select_tool(project,tool) {
     puppy_curves_page=0;puppy_anchor=0;puppy_tool=tool;
+    if tool==-4 {puppy_join_select(0);}
+    puppy_draft_remember_tool(tool);
+    puppy_tmenu_close();puppy_toolbar_dirty=1;
     return puppy_title(project,puppy_draft_hint());
 }
 fn puppy_draft_pan_begin(x,y) {
@@ -1022,7 +1034,7 @@ fn puppy_draft_key(project,key,mods) {
     }
     if key==27 && mods&3 {puppy_split_ellipse_clear();puppy_curves_page=2;puppy_tool=-6;puppy_anchor=0;return puppy_title(project,puppy_draft_hint());}
     if key==13 {
-        puppy_join_select(0);puppy_anchor=0;puppy_curves_page=1;puppy_tool=-5;if mods&3 {puppy_tool=-4;}
+        puppy_join_select(0);puppy_anchor=0;puppy_curves_page=1;puppy_tool=-5;if mods&3 {puppy_tool=-4;puppy_draft_remember_tool(-4);}
         return puppy_title(project,puppy_draft_hint());
     }
     if key==61 {puppy_curves_page=1;puppy_tool=-3;puppy_anchor=0;return puppy_title(project,puppy_draft_hint());}
@@ -1033,27 +1045,31 @@ fn puppy_draft_key(project,key,mods) {
     if key==59 {return puppy_profile_pick_value(project);}
     if (key==10 || key==22) && mods&3 {
         puppy_curves_page=3;puppy_anchor=0;puppy_tool=13;if key==22 {puppy_tool=14;}
+        puppy_draft_remember_tool(puppy_tool);
         return puppy_title(project,puppy_draft_hint());
     }
     if key==10 {puppy_curves_page=(puppy_curves_page+1)%5;return puppy_title(project,puppy_draft_hint());}
     if key==20 {return puppy_line_edit_begin(project,mods&3);}
     if (key==8 || key==6) && mods&3 {
         puppy_anchor=0;puppy_curves_page=2;puppy_tool=7;if key==6 {puppy_tool=8;}
+        puppy_draft_remember_tool(puppy_tool);
         return puppy_title(project,puppy_draft_hint());
     }
     if key==7 || (key==21 && mods&3) || key==23 {
         puppy_curves_page=3;puppy_anchor=0;puppy_tool=9;
         if key==21 {puppy_tool=10;}
         if key==23 {puppy_tool=11;if mods&3 {puppy_tool=12;}}
+        puppy_draft_remember_tool(puppy_tool);
         return puppy_title(project,puppy_draft_hint());
     }
     if key==55 {
         puppy_anchor=0;puppy_curves_page=1;puppy_tool=-1;
-        if mods&3 {puppy_tool=-2;}return puppy_title(project,puppy_draft_hint());
+        if mods&3 {puppy_tool=-2;}puppy_draft_remember_tool(puppy_tool);return puppy_title(project,puppy_draft_hint());
     }
     if key==4 || key==22 || key==5 || key==14 {
         puppy_anchor=0;puppy_curves_page=1;puppy_tool=3;
         if key==22 {puppy_tool=4;}if key==5 {puppy_tool=5;}if key==14 {puppy_tool=6;}
+        puppy_draft_remember_tool(puppy_tool);
         return puppy_title(project,puppy_draft_hint());
     }
     if key==42 && puppy_anchor && puppy_tool>=3 {puppy_anchor=puppy_anchor-1;return puppy_title(project,puppy_draft_hint());}

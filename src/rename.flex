@@ -2,11 +2,35 @@
 global puppy_rename_mode=0;
 global puppy_rename_label=0;
 global puppy_path_owned=0;
+global puppy_rename_box_x=0;
+global puppy_rename_box_y=0;
+global puppy_rename_box_w=0;
+global puppy_rename_box_h=0;
+global puppy_rename_text_x=0;
+global puppy_rename_text_start=0;
 
 fn puppy_rename_close() {
     puppy_rename_mode=0;
+    puppy_rename_box_w=0;puppy_rename_box_h=0;puppy_rename_text_start=0;
     if puppy_rename_label {puppy_drop(puppy_rename_label);puppy_rename_label=0;}
     return 1;
+}
+fn puppy_rename_cursor_at(px) {
+    if !puppy_number_text {return 0;}
+    let text=puppy_number_text+24;let n=m_len(text);
+    let start=puppy_limit(puppy_rename_text_start,0,n);
+    let target=px-puppy_rename_text_x;
+    if target<=0 {return start;}
+    let best=start;let best_dist=target;let i=start;
+    while i<n {
+        let next=i+1;
+        while next<n && (load8(text+next)&192)==128 {next=next+1;}
+        let width=puppy_toolbar_text_width(m_slice(text+start,next-start));
+        let dist=cg_abs(width-target);
+        if dist<=best_dist {best_dist=dist;best=next;}
+        i=next;
+    }
+    return best;
 }
 fn puppy_rename_drop_path() {
     if puppy_path_owned {puppy_drop(puppy_path_owned);puppy_path_owned=0;}
@@ -35,7 +59,7 @@ fn puppy_path_stem(path) {
 fn puppy_design_renameable(row) {
     if !row || !load64(row+24) {return 0;}
     let kind=load64(row+16);
-    return m_eq(kind,"part") || m_eq(kind,"assembly") || m_eq(kind,"sketch")
+    return m_eq(kind,"part") || m_eq(kind,"assembly") || m_eq(kind,"folder") || m_eq(kind,"sketch")
         || m_eq(kind,"extrude") || m_eq(kind,"revolve") || m_eq(kind,"loft")
         || m_eq(kind,"edgeFinish") || m_eq(kind,"chamfer") || m_eq(kind,"instance")
         || m_eq(kind,"mate") || m_eq(kind,"definition") || m_eq(kind,"subassembly")
@@ -49,9 +73,19 @@ fn puppy_rename_prompt_text() {
 fn puppy_rename_item_begin(project,row) {
     if !puppy_design_renameable(row) {return puppy_title(project,"Select an item to rename");}
     puppy_rename_close();
+    puppy_design_open=1;puppy_tree_open=0;puppy_design_focus=1;
+    puppy_design_select(load64(row+8));
+    let rows=puppy_design_rows(project);let count=cg_count(rows);let i=0;
+    while i<count && !m_eq(load64(cg_at(rows,i)+8),load64(row+8)) {i=i+1;}
+    if i<count {
+        let capacity=puppy_design_capacity(gui_height(load64(puppy_device))-76);
+        if i<puppy_design_scroll {puppy_design_scroll=i;}
+        if capacity && i>=puppy_design_scroll+capacity {puppy_design_scroll=i-capacity+1;}
+    }
     let label=m_cat("Rename ",load64(row));
     puppy_rename_mode=1;puppy_rename_label=puppy_snapshot(label);
     puppy_text_open(project,load64(row));
+    puppy_tree_dirty=1;
     return puppy_title(project,label);
 }
 fn puppy_rename_file_begin(project) {

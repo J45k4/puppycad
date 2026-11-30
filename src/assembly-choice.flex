@@ -11,8 +11,11 @@ fn puppy_replace_candidate(item,instance) {
     return m_eq(j_string(item,"type"),"part") && !m_eq(j_string(item,"id"),j_string(instance,"partId"));
 }
 fn puppy_replace_begin(project,instance) {
-    let item=pc_first(j_get(project,"items"));
-    while item && !puppy_replace_candidate(item,instance) {item=load64(item+24);}
+    let list=puppy_collect_items(j_get(project,"items"),cg_array());let i=0;let item=0;
+    while i<cg_count(list) && !item {
+        if puppy_replace_candidate(cg_at(list,i),instance) {item=cg_at(list,i);}
+        i=i+1;
+    }
     if !item {return puppy_title(project,"Add another part before replacing this occurrence");}
     let name=puppy_design_name(instance,"occurrence");
     return puppy_assembly_choice_open(project,1,instance,m_cat("Choose a replacement for ",name));
@@ -40,12 +43,13 @@ fn puppy_assembly_choice_search() {
 fn puppy_assembly_choice_rows(rows,project) {
     let target=j_parse(puppy_assembly_choice_target+24);let candidate=0;
     if puppy_assembly_choice_kind==1 {
-        candidate=pc_first(j_get(project,"items"));
-        while candidate {
+        let list=puppy_collect_items(j_get(project,"items"),cg_array());let i=0;
+        while i<cg_count(list) {
+            candidate=cg_at(list,i);
             if puppy_replace_candidate(candidate,target) {
                 puppy_design_row(rows,0,"part",candidate,puppy_design_item_name(candidate,"part"),0);
             }
-            candidate=load64(candidate+24);
+            i=i+1;
         }
     }else {
         let owner=j_string(target,"instanceId");

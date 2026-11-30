@@ -42,7 +42,7 @@ fn puppy_workspace_parent(project,part) {
 fn puppy_workspace_return_to_assembly(project) {
     let assembly=puppy_workspace_parent(project,cad_project_part(project));
     if !assembly {return 0;}
-    if !puppy_open_item(project,puppy_item_index(project,assembly)) {
+    if !puppy_open_item_node(project,assembly) {
         return puppy_title(cad_project_open(puppy_history+24),"Cannot open this assembly");
     }
     puppy_design_select_item(assembly);

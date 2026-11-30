@@ -37,3 +37,8 @@ __pycache__/
 workdir
 
 target
+
+# Default PuppyCAD drawing and STEP exports in the repo root
+/untitled.pcad
+/untitled.step
+/untitled-[0-9]*.step

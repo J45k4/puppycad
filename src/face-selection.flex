@@ -17,6 +17,7 @@ global puppy_sel_face_normal=0;
 global puppy_sel_face_normal_valid=0;
 global puppy_sel_face_key=0;
 global puppy_sel_edge_key=0;
+global puppy_sel_edge_length=0;
 global puppy_hover_verts=0;
 global puppy_hover_vert_count=0;
 global puppy_hover_vert_bytes=0;
@@ -30,9 +31,21 @@ global puppy_hover_tri_norms_bytes=0;
 global puppy_hover_raw_tri_count=0;
 global puppy_hover_vis_first=0;
 global puppy_hover_vis_end=0;
+global puppy_hover_edge_segs=0;
+global puppy_hover_edge_seg_count=0;
+global puppy_hover_edge_seg_bytes=0;
+global puppy_hover_edge_chains=0;
+global puppy_hover_edge_chain_count=0;
+global puppy_hover_edge_chain_bytes=0;
 global puppy_hover_skverts=0;
 global puppy_hover_skvert_count=0;
 global puppy_hover_skvert_bytes=0;
+global puppy_hover_skedges=0;
+global puppy_hover_skedge_count=0;
+global puppy_hover_skedge_bytes=0;
+global puppy_hover_skchains=0;
+global puppy_hover_skchain_count=0;
+global puppy_hover_skchain_bytes=0;
 global puppy_hover_kind=0;
 global puppy_hover_index=-1;
 global puppy_hover_tri_seed=-1;
@@ -53,6 +66,10 @@ fn puppy_hover_clear() {
 fn puppy_hover_free_skverts() {
     if puppy_hover_skverts {syscall(11,puppy_hover_skverts,puppy_hover_skvert_bytes,0,0,0,0);puppy_hover_skverts=0;}
     puppy_hover_skvert_count=0;puppy_hover_skvert_bytes=0;
+    if puppy_hover_skedges {syscall(11,puppy_hover_skedges,puppy_hover_skedge_bytes,0,0,0,0);puppy_hover_skedges=0;}
+    puppy_hover_skedge_count=0;puppy_hover_skedge_bytes=0;
+    if puppy_hover_skchains {syscall(11,puppy_hover_skchains,puppy_hover_skchain_bytes,0,0,0,0);puppy_hover_skchains=0;}
+    puppy_hover_skchain_count=0;puppy_hover_skchain_bytes=0;
     return 1;
 }
 fn puppy_hover_free_cache() {
@@ -64,13 +81,17 @@ fn puppy_hover_free_cache() {
     puppy_hover_tri_count=0;puppy_hover_tri_bytes=0;
     if puppy_hover_tri_norms {syscall(11,puppy_hover_tri_norms,puppy_hover_tri_norms_bytes,0,0,0,0);puppy_hover_tri_norms=0;}
     puppy_hover_tri_norms_bytes=0;puppy_hover_raw_tri_count=0;
+    if puppy_hover_edge_segs {syscall(11,puppy_hover_edge_segs,puppy_hover_edge_seg_bytes,0,0,0,0);puppy_hover_edge_segs=0;}
+    puppy_hover_edge_seg_count=0;puppy_hover_edge_seg_bytes=0;
+    if puppy_hover_edge_chains {syscall(11,puppy_hover_edge_chains,puppy_hover_edge_chain_bytes,0,0,0,0);puppy_hover_edge_chains=0;}
+    puppy_hover_edge_chain_count=0;puppy_hover_edge_chain_bytes=0;
     puppy_hover_vis_first=0;puppy_hover_vis_end=0;
     return puppy_hover_clear();
 }
 fn puppy_face_clear() {
     puppy_face_fill_count=0;puppy_face_edge_count=0;puppy_face_tube_count=0;
     puppy_selected_vertex=0;puppy_sel_vert_count=0;puppy_sel_face_normal_valid=0;
-    puppy_sel_face_key=0;puppy_sel_edge_key=0;
+    puppy_sel_face_key=0;puppy_sel_edge_key=0;puppy_sel_edge_length=0;
     if puppy_selected_face {puppy_drop(puppy_selected_face);puppy_selected_face=0;}
     if puppy_selected_edge {puppy_drop(puppy_selected_edge);puppy_selected_edge=0;}
     return 1;
@@ -331,84 +352,237 @@ fn puppy_edge_quad(buf,a0,a1,b1,b0,rgb) {
     puppy_face_vertex(buf,a0,rgb);puppy_face_vertex(buf,a1,rgb);puppy_face_vertex(buf,b1,rgb);
     puppy_face_vertex(buf,a0,rgb);puppy_face_vertex(buf,b1,rgb);return puppy_face_vertex(buf,b0,rgb);
 }
-fn puppy_edge_upload_highlight(a,b) {
+fn puppy_edge_seg_length_nm(a,b) {
+    let dx=f64_from_i64(load64(b)-load64(a));
+    let dy=f64_from_i64(load64(b+8)-load64(a+8));
+    let dz=f64_from_i64(load64(b+16)-load64(a+16));
+    let s=f64_add(f64_add(f64_mul(dx,dx),f64_mul(dy,dy)),f64_mul(dz,dz));
+    return f64_to_i64_round(f64_sqrt(s));
+}
+fn puppy_edge_append_tube(tube,line,a,b,rad,rgb) {
     let dir=cg_normal(cg_sub(b,a));if !dir {return 0;}
     let ref=cg_v(0,0,1000000);
     if cg_abs(load64(dir+16))>900000000 {ref=cg_v(1000000,0,0);}
     let u=cg_normal(cg_cross(dir,ref));if !u {return 0;}
     let v=cg_normal(cg_cross(dir,cg_v(load64(u)/1000,load64(u+8)/1000,load64(u+16)/1000)));
     if !v {return 0;}
-    let distance=puppy_radius*puppy_zoom/100+2;
-    let h=gui_height(load64(puppy_device));if h<1 {h=640;}
-    let rad=puppy_limit(distance*2000000/h,40000,2500000);
     let a0=puppy_edge_offset(a,u,rad);let a1=puppy_edge_offset(a,v,rad);
     let a2=puppy_edge_offset(a,u,-rad);let a3=puppy_edge_offset(a,v,-rad);
     let b0=puppy_edge_offset(b,u,rad);let b1=puppy_edge_offset(b,v,rad);
     let b2=puppy_edge_offset(b,u,-rad);let b3=puppy_edge_offset(b,v,-rad);
-    let tube=m_buffer();
-    puppy_edge_quad(tube,a0,a1,b1,b0,0xffa600);
-    puppy_edge_quad(tube,a1,a2,b2,b1,0xffa600);
-    puppy_edge_quad(tube,a2,a3,b3,b2,0xffa600);
-    puppy_edge_quad(tube,a3,a0,b0,b3,0xffa600);
-    if !puppy_face_tube_mesh {puppy_face_tube_mesh=puppy_colored_mesh();}
-    if !render_mesh_upload(puppy_face_tube_mesh,m_data(tube),24,0x88e4) {return 0;}
-    puppy_face_tube_count=24;
-    puppy_sel_edge_key=(load64(a)+load64(b))*31+(load64(a+8)+load64(b+8))*131+(load64(a+16)+load64(b+16))*1009+1;
-    if !puppy_sel_edge_key {puppy_sel_edge_key=1;}
-    let line=m_buffer();
-    puppy_face_vertex(line,a,0xffa600);puppy_face_vertex(line,b,0xffa600);
-    if !puppy_face_edge_mesh {puppy_face_edge_mesh=puppy_colored_mesh();}
-    if render_mesh_upload(puppy_face_edge_mesh,m_data(line),2,0x88e4) {puppy_face_edge_count=2;}
+    puppy_edge_quad(tube,a0,a1,b1,b0,rgb);
+    puppy_edge_quad(tube,a1,a2,b2,b1,rgb);
+    puppy_edge_quad(tube,a2,a3,b3,b2,rgb);
+    puppy_edge_quad(tube,a3,a0,b0,b3,rgb);
+    puppy_face_vertex(line,a,rgb);puppy_face_vertex(line,b,rgb);
     return 1;
 }
-fn puppy_project_bodies(project) {
-    let item=cad_project_item(project);
-    if cad_project_is_studio(project) {return pcm_evaluate(j_parse(j_encode(project)),1);}
-    if m_eq(j_string(item,"type"),"assembly") {return pc_assembly_bodies(project,item);}
-    return pc_part_bodies(item);
-}
-fn puppy_edge_select(project,ray,hit) {
-    if !ray {return 0;}
-    cg_begin();
-    let eye=load64(ray);let dir=pc_pick_direction(eye,load64(ray+8));
-    if !dir {cg_error=0;return 0;}
+fn puppy_edge_upload_chain(chain_id,is_sketch,is_hover) {
+    let first=0;let scount=0;let length_nm=0;
+    if is_sketch {
+        if chain_id<0 || chain_id>=puppy_hover_skchain_count {return 0;}
+        let c=puppy_hover_skchains+chain_id*24;
+        first=load64(c);scount=load64(c+8);length_nm=load64(c+16);
+    }else {
+        if chain_id<0 || chain_id>=puppy_hover_edge_chain_count {return 0;}
+        let c=puppy_hover_edge_chains+chain_id*64;
+        first=load64(c);scount=load64(c+8);length_nm=load64(c+32);
+    }
+    if scount<1 {return 0;}
+    if scount>512 {scount=512;}
     let distance=puppy_radius*puppy_zoom/100+2;
     let h=gui_height(load64(puppy_device));if h<1 {h=640;}
-    let tol=puppy_limit(distance*5200000/h,10000,500000000);
-    let limit=(tol/1000)*(tol/1000);
-    let bodies=pc_visible_bodies(puppy_project_bodies(project),puppy_visible_id());
-    if cg_error {cg_error=0;return 0;}
-    let depth=20000001;let best=0;let best_body=0;let i=0;
-    while i<cg_count(bodies) && !cg_error {
-        let body=cg_at(bodies,i);let edges=pc_body_edges(load64(body+24));let j=0;
-        while j<cg_count(edges) && !cg_error {
-            let e=cg_at(edges,j);
-            if load64(e+48) {
-                let cand=pc_edge_ray_candidate(e,eye,dir,limit);
-                if cand && (!best || load64(cand)<limit || load64(cand+8)<depth) {
-                    let vhit=pc_visible_hit(bodies,load64(cand+16),dir);
-                    if !vhit || cg_dot(dir,cg_sub(load64(vhit),load64(cand+16)))/1000+6>=load64(cand+8) {
-                        best=e;best_body=body;limit=load64(cand);depth=load64(cand+8);
+    let rad_scale=2000000;let rgb=0xffa600;
+    if is_hover {rad_scale=1650000;rgb=0xffb833;}
+    let rad=puppy_limit(distance*rad_scale/h,40000,2500000);
+    let tube=m_buffer();let line=m_buffer();
+    let key=scount*1000003+(is_sketch+1)*97;let i=0;
+    while i<scount {
+        let a=0;let b=0;
+        if is_sketch {
+            let s=puppy_hover_skedges+(first+i)*56;a=s;b=s+24;
+        }else {
+            let s=puppy_hover_edge_segs+(first+i)*32;
+            a=puppy_hover_verts+load64(s)*24;b=puppy_hover_verts+load64(s+8)*24;
+        }
+        puppy_edge_append_tube(tube,line,a,b,rad,rgb);
+        key=key+(load64(a)+load64(b))*31+(load64(a+8)+load64(b+8))*131+(load64(a+16)+load64(b+16))*1009;
+        i=i+1;
+    }
+    let tube_verts=load64(tube+8)/16;let line_verts=load64(line+8)/16;
+    if !tube_verts {return 0;}
+    if is_hover {
+        if !puppy_hover_mesh {puppy_hover_mesh=puppy_colored_mesh();}
+        if !render_mesh_upload(puppy_hover_mesh,m_data(tube),tube_verts,0x88e8) {return 0;}
+        puppy_hover_count=tube_verts;
+        puppy_hover_face_fill_count=0;puppy_hover_face_edge_count=0;
+        if line_verts {
+            if !puppy_hover_face_edge_mesh {puppy_hover_face_edge_mesh=puppy_colored_mesh();}
+            if render_mesh_upload(puppy_hover_face_edge_mesh,m_data(line),line_verts,0x88e8) {
+                puppy_hover_face_edge_count=line_verts;
+            }
+        }
+        return 1;
+    }
+    if !puppy_face_tube_mesh {puppy_face_tube_mesh=puppy_colored_mesh();}
+    if !render_mesh_upload(puppy_face_tube_mesh,m_data(tube),tube_verts,0x88e4) {return 0;}
+    puppy_face_tube_count=tube_verts;
+    if !key {key=1;}
+    puppy_sel_edge_key=key;puppy_sel_edge_length=length_nm;
+    puppy_face_edge_count=0;
+    if line_verts {
+        if !puppy_face_edge_mesh {puppy_face_edge_mesh=puppy_colored_mesh();}
+        if render_mesh_upload(puppy_face_edge_mesh,m_data(line),line_verts,0x88e4) {puppy_face_edge_count=line_verts;}
+    }
+    return 1;
+}
+fn puppy_edge_ray_seg_hit(a,b,origin,dir,px_tol,h,distance) {
+    let ox=(load64(a)-load64(origin))/1000;
+    let oy=(load64(a+8)-load64(origin+8))/1000;
+    let oz=(load64(a+16)-load64(origin+16))/1000;
+    let rx=(load64(b)-load64(a))/1000;
+    let ry=(load64(b+8)-load64(a+8))/1000;
+    let rz=(load64(b+16)-load64(a+16))/1000;
+    let off=cg_v(ox,oy,oz);let run=cg_v(rx,ry,rz);
+    let start=pcl_perpendicular(off,dir);let delta=pcl_perpendicular(run,dir);
+    let denom=pcl_norm2(delta);let t=0;
+    if denom {
+        let num=-(load64(start)*load64(delta)+load64(start+8)*load64(delta+8)+load64(start+16)*load64(delta+16));
+        if num>=denom {t=1000000000;}
+        else if num>0 {t=f64_to_i64_round(f64_mul(f64_div(f64_from_i64(num),f64_from_i64(denom)),f64_from_i64(1000000000)));}
+    }else if cg_dot(dir,run)<0 {t=1000000000;}
+    let along=cg_dot(dir,pcl_along(off,run,t,1000000000));
+    if along<=0 {return 0;}
+    let tol=distance*px_tol*1053/h;
+    if !puppy_orthographic {tol=along*px_tol*1053/(1000*h);}
+    tol=puppy_limit(tol,10,500000);
+    let miss=pcl_along(start,delta,t,1000000000);
+    let d2=pcl_norm2(miss);
+    if d2>tol*tol {return 0;}
+    let p=cg_v(load64(a)+rx*t/1000000,load64(a+8)+ry*t/1000000,load64(a+16)+rz*t/1000000);
+    return cg_v(d2,along,p);
+}
+fn puppy_find_visible_edge(x,y,px_tol,filter_mode) {
+    if !puppy_hover_edge_seg_count || !puppy_hover_verts {return -1;}
+    let h=gui_height(load64(puppy_device));if h<1 {return -1;}
+    let ray=puppy_ray(x,y);if !ray {cg_error=0;return -1;}
+    let origin=load64(ray);let dir=cg_normal(load64(ray+8));if !dir {cg_error=0;return -1;}
+    let distance=puppy_radius*puppy_zoom/100+2;
+    let best=-1;let best_along=0x7fffffffffffffff;let best_d2=0x7fffffffffffffff;
+    let i=0;
+    while i<puppy_hover_edge_seg_count {
+        let s=puppy_hover_edge_segs+i*32;let cid=load64(s+16);
+        let flags=load64(puppy_hover_edge_chains+cid*64+24);
+        if !filter_mode || (filter_mode==1 && (flags&1)) || (filter_mode==2 && (flags&4)) {
+            let a=puppy_hover_verts+load64(s)*24;let b=puppy_hover_verts+load64(s+8)*24;
+            let hit=puppy_edge_ray_seg_hit(a,b,origin,dir,px_tol,h,distance);
+            if hit {
+                let d2=load64(hit);let along=load64(hit+8);let p=load64(hit+16);
+                if best<0 || along+80<best_along || (along<=best_along+80 && d2<best_d2) {
+                    if puppy_hover_vertex_visible(p,origin,dir) {
+                        best=cid;best_along=along;best_d2=d2;
                     }
                 }
             }
-            j=j+1;
         }
         i=i+1;
     }
-    if cg_error || !best {cg_error=0;return 0;}
-    puppy_face_clear();
-    if !puppy_edge_upload_highlight(load64(best),load64(best+8)) {return 0;}
-    if cad_project_part(project) && load64(best+48) {
-        let ref=j_object();j_add(ref,"a",pcd_json_vector(load64(best)));j_add(ref,"b",pcd_json_vector(load64(best+8)));
-        let pair=j_array();j_add(ref,"normals",pair);i=0;
-        while i<2 {
-            let n=load64(best+16+i*8);
-            j_add(pair,0,pcd_json_vector(cg_v(load64(n)/1000,load64(n+8)/1000,load64(n+16)/1000)));i=i+1;
+    return best;
+}
+fn puppy_find_visible_skedge(x,y,px_tol) {
+    if !puppy_part_sketch_available() || !puppy_hover_skedge_count {return -1;}
+    let h=gui_height(load64(puppy_device));if h<1 {return -1;}
+    let ray=puppy_ray(x,y);if !ray {cg_error=0;return -1;}
+    let origin=load64(ray);let dir=cg_normal(load64(ray+8));if !dir {cg_error=0;return -1;}
+    let distance=puppy_radius*puppy_zoom/100+2;
+    let best=-1;let best_along=0x7fffffffffffffff;let best_d2=0x7fffffffffffffff;
+    let i=0;
+    while i<puppy_hover_skedge_count {
+        let s=puppy_hover_skedges+i*56;
+        let hit=puppy_edge_ray_seg_hit(s,s+24,origin,dir,px_tol,h,distance);
+        if hit {
+            let d2=load64(hit);let along=load64(hit+8);let p=load64(hit+16);
+            if best<0 || along+80<best_along || (along<=best_along+80 && d2<best_d2) {
+                if puppy_empty || puppy_hover_vertex_visible(p,origin,dir) {
+                    best=load64(s+48);best_along=along;best_d2=d2;
+                }
+            }
         }
-        puppy_selected_edge=puppy_snapshot(j_encode(ref));
+        i=i+1;
     }
-    return best_body;
+    return best;
+}
+fn puppy_edge_finish_ref_from_chain(chain_id) {
+    let c=puppy_hover_edge_chains+chain_id*64;
+    let flags=load64(c+24);
+    if !(flags&4) {return 0;}
+    let first=load64(c);let scount=load64(c+8);
+    let t0=load64(c+40);let t1=load64(c+48);let seed_s=load64(c+56);
+    if t0<0 || t1<0 || t0>=puppy_hover_tri_count || t1>=puppy_hover_tri_count {return 0;}
+    let a=puppy_hover_verts+load64(puppy_hover_edge_segs+first*32)*24;
+    let b=puppy_hover_verts+load64(puppy_hover_edge_segs+(first+scount-1)*32+8)*24;
+    let n0=puppy_hover_tris+t0*72+24;let n1=puppy_hover_tris+t1*72+24;
+    let ref=j_object();j_add(ref,"a",pcd_json_vector(a));j_add(ref,"b",pcd_json_vector(b));
+    let pair=j_array();j_add(ref,"normals",pair);
+    j_add(pair,0,pcd_json_vector(cg_v(load64(n0)/1000,load64(n0+8)/1000,load64(n0+16)/1000)));
+    j_add(pair,0,pcd_json_vector(cg_v(load64(n1)/1000,load64(n1+8)/1000,load64(n1+16)/1000)));
+    if !(flags&1) {
+        let ss=puppy_hover_edge_segs+seed_s*32;
+        let ma=puppy_hover_verts+load64(ss)*24;let mb=puppy_hover_verts+load64(ss+8)*24;
+        let mid=cg_v((load64(ma)+load64(mb))/2,(load64(ma+8)+load64(mb+8))/2,(load64(ma+16)+load64(mb+16))/2);
+        j_add(ref,"mid",pcd_json_vector(mid));
+        j_add(ref,"curved",j_new(5,1));
+    }
+    return ref;
+}
+fn puppy_edge_find_chain_for_ref(ref) {
+    if !puppy_hover_edge_seg_count || !puppy_hover_verts {return -1;}
+    let mid=0;
+    if j_get(ref,"mid") {mid=pc_edge_vector(j_get(ref,"mid"));}
+    else {
+        let a=pc_edge_vector(j_get(ref,"a"));let b=pc_edge_vector(j_get(ref,"b"));
+        if a && b {mid=cg_v((load64(a)+load64(b))/2,(load64(a+8)+load64(b+8))/2,(load64(a+16)+load64(b+16))/2);}
+    }
+    if cg_error || !mid {cg_error=0;return -1;}
+    let best=-1;let best_d2=250000;let i=0;
+    while i<puppy_hover_edge_seg_count {
+        let s=puppy_hover_edge_segs+i*32;
+        let a=puppy_hover_verts+load64(s)*24;let b=puppy_hover_verts+load64(s+8)*24;
+        let d2=pc_ce_point_seg_dist2_um(mid,a,b);
+        if d2<best_d2 {best_d2=d2;best=load64(s+16);}
+        i=i+1;
+    }
+    return best;
+}
+fn puppy_edge_select(project,x,y,ray) {
+    if !ray {return 0;}
+    let cid=puppy_find_visible_edge(x,y,7,0);
+    if cid>=0 {
+        puppy_face_clear();
+        if !puppy_edge_upload_chain(cid,0,0) {return 0;}
+        let c=puppy_hover_edge_chains+cid*64;
+        let flags=load64(c+24);
+        if cad_project_part(project) && (flags&4) {
+            let ref=0;
+            if flags&1 {
+                let distance=puppy_radius*puppy_zoom/100+2;
+                let h=gui_height(load64(puppy_device));if h<1 {h=640;}
+                let tol=puppy_limit(distance*12000000/h,10000,500000000);
+                ref=cad_project_pick_edge_in(project,load64(ray),load64(ray+8),tol,puppy_visible_id());
+                cg_error=0;
+            }
+            if !ref {ref=puppy_edge_finish_ref_from_chain(cid);}
+            if ref {puppy_selected_edge=puppy_snapshot(j_encode(ref));}
+        }
+        return load64(c+16)+1;
+    }
+    let skid=puppy_find_visible_skedge(x,y,7);
+    if skid>=0 {
+        puppy_face_clear();
+        if !puppy_edge_upload_chain(skid,1,0) {return 0;}
+        return -1;
+    }
+    return 0;
 }
 fn puppy_hover_cache_skverts(paths) {
     puppy_hover_free_skverts();
@@ -428,6 +602,71 @@ fn puppy_hover_cache_skverts(paths) {
     let bytes=count*24;let buf=alloc(bytes);if buf<=0 {return 0;}
     i=0;while i<count {m_copy(buf+i*24,cg_at(pts,i),24);i=i+1;}
     puppy_hover_skverts=buf;puppy_hover_skvert_count=count;puppy_hover_skvert_bytes=bytes;
+    return 1;
+}
+fn puppy_hover_cache_skedges(paths) {
+    if !paths || !cg_count(paths) {return 1;}
+    let total_segs=0;let total_chains=0;let i=0;
+    while i<cg_count(paths) {
+        let path=cg_at(paths,i);let list=load64(path);let n=cg_count(list);
+        if n>1 {
+            let segs=n-1+load64(path+8);
+            total_segs=total_segs+segs;
+            if n<=8 {total_chains=total_chains+segs;}else {total_chains=total_chains+1;}
+        }
+        i=i+1;
+    }
+    if !total_segs || !total_chains {return 1;}
+    if total_segs>4096 {total_segs=4096;}
+    if total_chains>4096 {total_chains=4096;}
+    let sbytes=total_segs*56;let sbuf=alloc(sbytes);if sbuf<=0 {return 0;}
+    let cbytes=total_chains*24;let cbuf=alloc(cbytes);
+    if cbuf<=0 {syscall(11,sbuf,sbytes,0,0,0,0);return 0;}
+    let scount=0;let ccount=0;i=0;
+    while i<cg_count(paths) && scount<total_segs && ccount<total_chains {
+        let path=cg_at(paths,i);let list=load64(path);let n=cg_count(list);
+        if n>1 {
+            let segs=n-1+load64(path+8);
+            if n<=8 {
+                let j=0;
+                while j<segs && scount<total_segs && ccount<total_chains {
+                    let a=cg_at(list,j);let b=cg_at(list,(j+1)%n);
+                    let len=puppy_edge_seg_length_nm(a,b);
+                    if len>0 {
+                        let s=sbuf+scount*56;
+                        m_copy(s,a,24);m_copy(s+24,b,24);store64(s+48,ccount);
+                        let c=cbuf+ccount*24;
+                        store64(c,scount);store64(c+8,1);store64(c+16,len);
+                        scount=scount+1;ccount=ccount+1;
+                    }
+                    j=j+1;
+                }
+            }else {
+                let start_s=scount;let len_sum=0;let j=0;
+                while j<segs && scount<total_segs {
+                    let a=cg_at(list,j);let b=cg_at(list,(j+1)%n);
+                    let len=puppy_edge_seg_length_nm(a,b);
+                    if len>0 {
+                        let s=sbuf+scount*56;
+                        m_copy(s,a,24);m_copy(s+24,b,24);store64(s+48,ccount);
+                        len_sum=len_sum+len;scount=scount+1;
+                    }
+                    j=j+1;
+                }
+                if scount>start_s {
+                    let c=cbuf+ccount*24;
+                    store64(c,start_s);store64(c+8,scount-start_s);store64(c+16,len_sum);
+                    ccount=ccount+1;
+                }
+            }
+        }
+        i=i+1;
+    }
+    if !scount || !ccount {
+        syscall(11,sbuf,sbytes,0,0,0,0);syscall(11,cbuf,cbytes,0,0,0,0);return 1;
+    }
+    puppy_hover_skedges=sbuf;puppy_hover_skedge_count=scount;puppy_hover_skedge_bytes=sbytes;
+    puppy_hover_skchains=cbuf;puppy_hover_skchain_count=ccount;puppy_hover_skchain_bytes=cbytes;
     return 1;
 }
 fn puppy_uf_find(parent,x) {
@@ -559,7 +798,7 @@ fn puppy_hover_cache_mesh(mesh,isolated) {
         if t1>=0 && !load64(e+40) {
             let dot=cg_dot(tbuf+t0*72+24,tbuf+t1*72+24);
             let d=1000000000-dot;
-            if d>=500000 && dot>=939692621 {
+            if d>=500000 && dot>=906307787 {
                 let c0=puppy_uf_find(cparent,t0);let c1=puppy_uf_find(cparent,t1);
                 if d>load64(max_smooth+c0*8) {store64(max_smooth+c0*8,d);}
                 if d>load64(max_smooth+c1*8) {store64(max_smooth+c1*8,d);}
@@ -576,7 +815,7 @@ fn puppy_hover_cache_mesh(mesh,isolated) {
         let sharp=1;
         if t1>=0 && !multi {
             let dot=cg_dot(tbuf+t0*72+24,tbuf+t1*72+24);
-            if dot>=939692621 {
+            if dot>=906307787 {
                 sharp=0;
                 let d=1000000000-dot;
                 let c0=puppy_uf_find(cparent,t0);let c1=puppy_uf_find(cparent,t1);
@@ -605,7 +844,7 @@ fn puppy_hover_cache_mesh(mesh,isolated) {
         let deg=load64(sdeg+i*8);let flag=0;
         if deg==1 || deg>=3 {flag=1;}
         else if deg==2 {
-            if cg_dot(sdir0+i*24,sdir1+i*24)> -939692621 {flag=1;}
+            if cg_dot(sdir0+i*24,sdir1+i*24)> -906307787 {flag=1;}
         }
         store8(cbuf+i,flag);
         i=i+1;
@@ -667,6 +906,140 @@ fn puppy_hover_cache_mesh(mesh,isolated) {
     puppy_hover_tris=tbuf;puppy_hover_tri_count=tcount;puppy_hover_tri_bytes=tbytes;
     puppy_hover_tri_norms=nbuf;puppy_hover_tri_norms_bytes=nbytes;puppy_hover_raw_tri_count=raw_idx;
     puppy_hover_vis_first=vis_first;puppy_hover_vis_end=vis_end;
+    puppy_hover_cache_cad_edges(buf,count,tbuf,edges,ecount,vis_first,vis_end);
+    return 1;
+}
+fn puppy_cad_edge_next(buf,cedges,cdeg,chead,adj,used,v,cur_ce) {
+    if load64(cdeg+v*8)!=2 {return -1;}
+    let rc=cedges+cur_ce*56;
+    let ov_cur=load64(rc);if ov_cur==v {ov_cur=load64(rc+8);}
+    let d_cur=cg_normal(cg_sub(buf+ov_cur*24,buf+v*24));if !d_cur {return -1;}
+    let node=load64(chead+v*8);
+    while node>=0 {
+        let a=adj+node*24;let ne=load64(a);
+        if ne!=cur_ce && !load8(used+ne) {
+            let rn=cedges+ne*56;
+            if load64(rc+16)==load64(rn+16) && load64(rc+24)==load64(rn+24) && load64(rc+32)==load64(rn+32) {
+                let ov_nxt=load64(a+8);
+                let d_nxt=cg_normal(cg_sub(buf+ov_nxt*24,buf+v*24));
+                if d_nxt && cg_dot(d_cur,d_nxt)<= -906307787 {return ne;}
+            }
+        }
+        node=load64(a+16);
+    }
+    return -1;
+}
+fn puppy_hover_cache_cad_edges(buf,count,tbuf,edges,ecount,vis_first,vis_end) {
+    if !ecount {return 1;}
+    let cedges=m_take(ecount*56);let cecount=0;let i=0;
+    while i<ecount {
+        let e=edges+i*56;let a=load64(e);let b=load64(e+8);let pid=load64(e+16);
+        let t0=load64(e+24);let t1=load64(e+32);let multi=load64(e+40);
+        if a!=b && ((t0>=vis_first && t0<vis_end) || (t1>=vis_first && t1<vis_end)) {
+            let g0=load64(tbuf+t0*72+56);let g1=-1;let rt1=-1;
+            if t1>=0 && !multi {g1=load64(tbuf+t1*72+56);rt1=t1;}
+            if rt1<0 || g0!=g1 {
+                if puppy_edge_seg_length_nm(buf+a*24,buf+b*24)>0 {
+                    let lo=g0;let hi=g1;if hi>=0 && lo>hi {lo=g1;hi=g0;}
+                    let ce=cedges+cecount*56;
+                    store64(ce,a);store64(ce+8,b);store64(ce+16,pid);
+                    store64(ce+24,lo);store64(ce+32,hi);store64(ce+40,t0);store64(ce+48,rt1);
+                    cecount=cecount+1;
+                }
+            }
+        }
+        i=i+1;
+    }
+    if !cecount {return 1;}
+    let cdeg=m_take(count*8);gui__zero(cdeg,count*8);
+    let chead=m_take(count*8);i=0;while i<count {store64(chead+i*8,-1);i=i+1;}
+    let adj=m_take(cecount*2*24);let acount=0;
+    i=0;while i<cecount {
+        let ce=cedges+i*56;let a=load64(ce);let b=load64(ce+8);
+        store64(cdeg+a*8,load64(cdeg+a*8)+1);store64(cdeg+b*8,load64(cdeg+b*8)+1);
+        let n0=adj+acount*24;store64(n0,i);store64(n0+8,b);store64(n0+16,load64(chead+a*8));
+        store64(chead+a*8,acount);acount=acount+1;
+        let n1=adj+acount*24;store64(n1,i);store64(n1+8,a);store64(n1+16,load64(chead+b*8));
+        store64(chead+b*8,acount);acount=acount+1;
+        i=i+1;
+    }
+    let sbytes=cecount*32;let sbuf=alloc(sbytes);if sbuf<=0 {return 0;}
+    let cbytes=cecount*64;let cbuf=alloc(cbytes);
+    if cbuf<=0 {syscall(11,sbuf,sbytes,0,0,0,0);return 0;}
+    let used=m_take(cecount);gui__zero(used,cecount);
+    let back_a=m_take(cecount*8);let back_b=m_take(cecount*8);
+    let fwd_a=m_take(cecount*8);let fwd_b=m_take(cecount*8);
+    let scount=0;let ccount=0;i=0;
+    while i<cecount {
+        if !load8(used+i) {
+            store8(used+i,1);
+            let r0=cedges+i*56;let va=load64(r0);let vb=load64(r0+8);
+            let pid=load64(r0+16);let t0=load64(r0+40);let t1=load64(r0+48);
+            let cur_v=va;let cur_e=i;let bn=0;let step=1;
+            while step {
+                let ne=puppy_cad_edge_next(buf,cedges,cdeg,chead,adj,used,cur_v,cur_e);
+                if ne>=0 {
+                    store8(used+ne,1);
+                    let rn=cedges+ne*56;let nv=load64(rn);if nv==cur_v {nv=load64(rn+8);}
+                    store64(back_a+bn*8,nv);store64(back_b+bn*8,cur_v);bn=bn+1;
+                    cur_v=nv;cur_e=ne;
+                    if cur_v==vb {step=0;}
+                }else {step=0;}
+            }
+            let start_v=cur_v;let end_v=vb;let fn_cnt=0;
+            if start_v!=vb {
+                cur_v=vb;cur_e=i;step=1;
+                while step {
+                    let ne=puppy_cad_edge_next(buf,cedges,cdeg,chead,adj,used,cur_v,cur_e);
+                    if ne>=0 {
+                        store8(used+ne,1);
+                        let rn=cedges+ne*56;let nv=load64(rn);if nv==cur_v {nv=load64(rn+8);}
+                        store64(fwd_a+fn_cnt*8,cur_v);store64(fwd_b+fn_cnt*8,nv);fn_cnt=fn_cnt+1;
+                        cur_v=nv;cur_e=ne;
+                        if cur_v==start_v {step=0;}
+                    }else {step=0;}
+                }
+                end_v=cur_v;
+            }
+            let first_seg=scount;
+            let k=bn;while k>0 {
+                k=k-1;let s=sbuf+scount*32;
+                store64(s,load64(back_a+k*8));store64(s+8,load64(back_b+k*8));
+                store64(s+16,ccount);store64(s+24,pid);scount=scount+1;
+            }
+            let sm=sbuf+scount*32;
+            store64(sm,va);store64(sm+8,vb);store64(sm+16,ccount);store64(sm+24,pid);scount=scount+1;
+            k=0;while k<fn_cnt {
+                let s=sbuf+scount*32;
+                store64(s,load64(fwd_a+k*8));store64(s+8,load64(fwd_b+k*8));
+                store64(s+16,ccount);store64(s+24,pid);scount=scount+1;
+                k=k+1;
+            }
+            let closed=start_v==end_v;let straight=!closed;let len_sum=0;let d0=0;
+            k=first_seg;while k<scount {
+                let s=sbuf+k*32;let pa=buf+load64(s)*24;let pb=buf+load64(s+8)*24;
+                len_sum=len_sum+puppy_edge_seg_length_nm(pa,pb);
+                let dk=cg_normal(cg_sub(pb,pa));
+                if dk {
+                    if !d0 {d0=dk;}
+                    else if cg_abs(cg_dot(dk,d0))<999900000 {straight=0;}
+                }
+                k=k+1;
+            }
+            let flags=0;
+            if straight {flags=flags|1;}
+            if closed {flags=flags|2;}
+            if t1>=0 && cg_dot(tbuf+t0*72+24,tbuf+t1*72+24)<906307787 {flags=flags|4;}
+            let ch=cbuf+ccount*64;
+            store64(ch,first_seg);store64(ch+8,scount-first_seg);store64(ch+16,pid);
+            store64(ch+24,flags);store64(ch+32,len_sum);store64(ch+40,t0);store64(ch+48,t1);
+            store64(ch+56,first_seg+bn);
+            ccount=ccount+1;
+        }
+        i=i+1;
+    }
+    puppy_hover_edge_segs=sbuf;puppy_hover_edge_seg_count=scount;puppy_hover_edge_seg_bytes=sbytes;
+    puppy_hover_edge_chains=cbuf;puppy_hover_edge_chain_count=ccount;puppy_hover_edge_chain_bytes=cbytes;
     return 1;
 }
 fn puppy_hover_tri_hit(origin,dir) {
@@ -1041,7 +1414,7 @@ fn puppy_hover_build_face(seed_idx) {
     return puppy_surface_upload_from_tri(seed_idx,0)>0;
 }
 fn puppy_hover_3d_move(x,y) {
-    if (!puppy_hover_vert_count && !puppy_hover_skvert_count) || puppy_button || puppy_sketch
+    if (!puppy_hover_vert_count && !puppy_hover_skvert_count && !puppy_hover_skedge_count) || puppy_button || puppy_sketch
         || puppy_extrusion_view_active || puppy_reader_report || puppy_sheet_scene {
         return puppy_hover_clear();
     }
@@ -1050,7 +1423,16 @@ fn puppy_hover_3d_move(x,y) {
     if puppy_design_open && puppy_design_available() && x<puppy_design_width() {return puppy_hover_clear();}
     if puppy_tree_open && x<puppy_objects_width() {return puppy_hover_clear();}
     if x>=w-104 && y<204 {return puppy_hover_clear();}
-    let best=puppy_find_visible_vertex(x,y,9500,1);
+    if puppy_edge_kind {
+        if puppy_empty || !puppy_hover_edge_seg_count {return puppy_hover_clear();}
+        let cid=puppy_find_visible_edge(x,y,8,2);
+        if cid<0 {return puppy_hover_clear();}
+        if puppy_hover_kind==3 && cid==puppy_hover_index {return 0;}
+        puppy_hover_kind=3;puppy_hover_index=cid;puppy_hover_tri_seed=-1;
+        if !puppy_edge_upload_chain(cid,0,1) {return puppy_hover_clear();}
+        return 1;
+    }
+    let best=puppy_find_visible_vertex(x,y,8500,1);
     if best>=0 {
         if puppy_hover_kind==1 && best==puppy_hover_index {return 0;}
         puppy_hover_kind=1;puppy_hover_index=best;puppy_hover_tri_seed=-1;
@@ -1058,7 +1440,25 @@ fn puppy_hover_3d_move(x,y) {
         puppy_vertex_badge_upload(puppy_hover_vertex_ptr(best),4600000,0);
         return 1;
     }
-    if puppy_empty || puppy_edge_kind || !puppy_hover_tri_count {return puppy_hover_clear();}
+    if !puppy_empty && puppy_hover_edge_seg_count {
+        let cid=puppy_find_visible_edge(x,y,7,0);
+        if cid>=0 {
+            if puppy_hover_kind==3 && cid==puppy_hover_index {return 0;}
+            puppy_hover_kind=3;puppy_hover_index=cid;puppy_hover_tri_seed=-1;
+            if !puppy_edge_upload_chain(cid,0,1) {return puppy_hover_clear();}
+            return 1;
+        }
+    }
+    if puppy_part_sketch_available() && puppy_hover_skedge_count {
+        let skid=puppy_find_visible_skedge(x,y,7);
+        if skid>=0 {
+            if puppy_hover_kind==4 && skid==puppy_hover_index {return 0;}
+            puppy_hover_kind=4;puppy_hover_index=skid;puppy_hover_tri_seed=-1;
+            if !puppy_edge_upload_chain(skid,1,1) {return puppy_hover_clear();}
+            return 1;
+        }
+    }
+    if puppy_empty || !puppy_hover_tri_count {return puppy_hover_clear();}
     let ray=puppy_ray(x,y);if !ray {cg_error=0;return puppy_hover_clear();}
     let origin=load64(ray);let dir=cg_normal(load64(ray+8));if !dir {cg_error=0;return puppy_hover_clear();}
     let hit=puppy_hover_tri_hit(origin,dir);

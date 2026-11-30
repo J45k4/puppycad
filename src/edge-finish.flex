@@ -49,20 +49,38 @@ fn puppy_edge_set_size(project,size) {
 fn puppy_edge_close() {
     if !puppy_edge_kind {return 0;}
     puppy_edge_kind=0;puppy_edge_preview_count=0;puppy_drop(puppy_edge_refs);puppy_edge_refs=0;
+    puppy_hover_clear();
     puppy_tree_open=puppy_edge_tree;puppy_tree_dirty=1;return 1;
 }
 fn puppy_edge_upload(refs) {
     let buffer=m_buffer();let low=cg_v(0,0,0);let high=cg_v(0,0,0);let row=pc_first(refs);
     while row {
-        puppy_path_vertex(buffer,pc_edge_vector(j_get(row,"a")),0xffb044,low,high);
-        puppy_path_vertex(buffer,pc_edge_vector(j_get(row,"b")),0xffb044,low,high);
+        let drawn=0;
+        if j_get(row,"curved") {
+            let cid=puppy_edge_find_chain_for_ref(row);
+            if cid>=0 && cid<puppy_hover_edge_chain_count {
+                let ch=puppy_hover_edge_chains+cid*64;
+                let first=load64(ch);let scount=load64(ch+8);if scount>512 {scount=512;}
+                let i=0;while i<scount {
+                    let s=puppy_hover_edge_segs+(first+i)*32;
+                    puppy_path_vertex(buffer,puppy_hover_verts+load64(s)*24,0xffb044,low,high);
+                    puppy_path_vertex(buffer,puppy_hover_verts+load64(s+8)*24,0xffb044,low,high);
+                    i=i+1;
+                }
+                drawn=scount>0;
+            }
+        }
+        if !drawn {
+            puppy_path_vertex(buffer,pc_edge_vector(j_get(row,"a")),0xffb044,low,high);
+            puppy_path_vertex(buffer,pc_edge_vector(j_get(row,"b")),0xffb044,low,high);
+        }
         row=load64(row+24);
     }
     if !puppy_edge_mesh {puppy_edge_mesh=puppy_colored_mesh();}
     return render_mesh_upload(puppy_edge_mesh,m_data(buffer),load64(buffer+8)/16,0x88e8);
 }
 fn puppy_edge_begin(project,rounded) {
-    puppy_search_focus(0);puppy_picking_face=0;puppy_edge_tree=puppy_tree_open;puppy_tree_open=0;
+    puppy_search_focus(0);puppy_picking_face=0;puppy_hover_clear();puppy_edge_tree=puppy_tree_open;puppy_tree_open=0;
     let initial=0;
     if puppy_selected_edge {
         let refs=j_array();j_add(refs,0,j_parse(puppy_selected_edge+24));
@@ -105,10 +123,19 @@ fn puppy_edge_key(project,key,mods) {
 }
 fn puppy_edge_pick(project,x,y) {
     let ray=puppy_ray(x,y);if !ray {return puppy_title(project,cg_error);}
-    let distance=puppy_radius*puppy_zoom/100+2;
-    let tol=distance*10000000/gui_height(load64(puppy_device));if tol<10000 {tol=10000;}
-    if tol>500000000 {tol=500000000;}
-    let picked=cad_project_pick_edge_in(project,load64(ray),load64(ray+8),tol,puppy_visible_id());
+    let picked=0;
+    let cid=puppy_find_visible_edge(x,y,9,2);
+    if cid>=0 {
+        let flags=load64(puppy_hover_edge_chains+cid*64+24);
+        if !(flags&1) {picked=puppy_edge_finish_ref_from_chain(cid);}
+    }
+    if !picked {
+        let distance=puppy_radius*puppy_zoom/100+2;
+        let tol=distance*10000000/gui_height(load64(puppy_device));if tol<10000 {tol=10000;}
+        if tol>500000000 {tol=500000000;}
+        picked=cad_project_pick_edge_in(project,load64(ray),load64(ray+8),tol,puppy_visible_id());
+        if !picked && cid>=0 {cg_error=0;picked=puppy_edge_finish_ref_from_chain(cid);}
+    }
     if !picked {return puppy_title(project,cg_error);}
     let text=j_encode(picked);let refs=j_parse(puppy_edge_refs+24);let link=refs+16;
     while load64(link) && !m_eq(j_encode(load64(link)),text) {link=load64(link)+24;}

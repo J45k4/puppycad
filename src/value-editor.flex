@@ -7,7 +7,7 @@ global puppy_number_paste=0;
 global puppy_variable_slot=-1;
 
 fn puppy_active_field(project) {
-    if puppy_rename_mode {return cg_v(0,0,puppy_rename_prompt_text());}
+    if puppy_rename_mode==2 {return cg_v(0,0,puppy_rename_prompt_text());}
     if puppy_connector_rename {return cg_v(0,0,"Connector ID");}
     if puppy_connector_slot>=0 {
         return puppy_connector_field(project,puppy_design_selected(puppy_design_rows(project)),puppy_connector_slot);
@@ -182,6 +182,7 @@ fn puppy_number_close() {
     puppy_placement_slot=-1;
     puppy_connector_slot=-1;
     puppy_connector_rename=0;
+    if puppy_rename_mode==1 {puppy_tree_dirty=1;}
     puppy_rename_close();
     puppy_step_path_entry=0;
     if puppy_number_paste {gui_clipboard_cancel(puppy_number_paste);puppy_number_paste=0;}
@@ -287,7 +288,10 @@ fn puppy_number_replace(text,remove_left,remove_right) {
     let next=puppy_snapshot(m_cat(m_slice(old,at),m_cat(text,old+end)));
     puppy_drop(puppy_number_text);puppy_number_text=next;puppy_number_cursor=at+length;
     puppy_number_selected=0;let project=cad_project_open(puppy_history+24);
-    if puppy_rename_mode {return puppy_title(project,puppy_rename_prompt_text());}
+    if puppy_rename_mode {
+        if puppy_rename_mode==1 {puppy_tree_dirty=1;}
+        return puppy_title(project,puppy_rename_prompt_text());
+    }
     if puppy_shell_open {return puppy_title(project,"Wall thickness");}
     if puppy_revolve_open {return puppy_revolve_preview(project);}
     if puppy_step_path_entry {return puppy_title(project,"Open STEP file   |   Enter a path");}
@@ -313,6 +317,24 @@ fn puppy_number_event(event) {
     }
     if kind==GUI_MOUSE_DOWN {
         let w=gui_width(load64(puppy_device));let x=gui_event_x(event);let y=gui_event_y(event);
+        if puppy_rename_mode==1 {
+            let inside=puppy_rename_box_w>0 && x>=puppy_rename_box_x && x<puppy_rename_box_x+puppy_rename_box_w
+                && y>=puppy_rename_box_y && y<puppy_rename_box_y+puppy_rename_box_h;
+            if inside {
+                if gui_event_button(event)==1 {
+                    puppy_number_selected=0;
+                    puppy_number_cursor=puppy_rename_cursor_at(x);
+                    puppy_tree_dirty=1;
+                }
+                return 1;
+            }
+            let project=cad_project_open(puppy_history+24);
+            if m_len(puppy_rename_trim(puppy_number_text+24)) {
+                return puppy_rename_item_apply(project,puppy_number_text+24);
+            }
+            puppy_number_close();
+            return puppy_title(project,"Edit cancelled");
+        }
         if gui_event_button(event)!=1 {return 1;}
         if y>=42 && y<68 {
             if x>=w-150 && x<w-86 {return puppy_number_apply(cad_project_open(puppy_history+24));}
@@ -331,6 +353,7 @@ fn puppy_number_event(event) {
         return puppy_revolve_key(cad_project_open(puppy_history+24),key,0);
     }
     let n=m_len(puppy_number_text+24);puppy_toolbar_dirty=1;
+    if puppy_rename_mode==1 {puppy_tree_dirty=1;}
     if gui_event_modifiers(event)&192 {
         if key==4 {puppy_number_selected=1;puppy_number_cursor=n;}
         if key==25 {puppy_number_paste=gui_clipboard_request(load64(puppy_device));}

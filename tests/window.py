@@ -207,16 +207,17 @@ with tempfile.TemporaryDirectory() as tmp:
         workspace_doc["items"].insert(2,other_assembly)
         workspace_doc["selectedPath"]=[3]
         workspace_path.write_text(json.dumps(workspace_doc))
+        base_sketch_y=264  # The three reference planes appear above the sketch.
         app,window=open_app(workspace_path,"Assembly opened",design_tree=True)
         assert "  |  Arm assembly  |  Assembly" in title(window)
         click(window,55,160)  # Open Base directly from the assembly workspace.
         verify(window,"Opened Base")
         subprocess.run(["magick","import","-window",hex(window),output_dir/"workspace-part.png"],check=True)
-        click(window,26,212)  # Expand Base sketch without opening it.
+        click(window,26,base_sketch_y)  # Expand Base sketch without opening it.
         assert "Opened Base" in title(window)
-        click(window,110,238)
+        click(window,110,290)
         verify(window,"Selected Corner rectangle")
-        click(window,85,212)  # The sketch label opens the editor in one click.
+        click(window,85,base_sketch_y)  # The sketch label opens the editor in one click.
         verify(window,"Editing Base sketch")
         key("Shift_L+period")
         click(window,490,340)
@@ -254,16 +255,16 @@ with tempfile.TemporaryDirectory() as tmp:
         click(window,43,92)  # Show the Design tree after testing the hidden sidebar.
         click(window,55,160)
         verify(window,"Opened Base")
-        click(window,85,212)
+        click(window,85,base_sketch_y)
         verify(window,"Editing Base sketch")
-        click(window,85,212,button=3)
+        click(window,85,base_sketch_y,button=3)
         verify(window,"Selected Base sketch")
         menu,[_,(left,right)]=breadcrumb_frame(window,"workspace-breadcrumb-with-design-menu.png")
-        assert menu.getpixel((85,214))==(89,111,109), "The Design context menu should be open"
+        assert menu.getpixel((85,base_sketch_y+2))==(89,111,109), "The Design context menu should be open"
         click(window,(left+right)//2,20)
         verify(window,"Part workspace")
         assert "  |  Base  |  Solid" in title(window)
-        click(window,85,212)
+        click(window,85,base_sketch_y)
         verify(window,"Editing Base sketch")
         click(window,900,20)
         verify(window,"Part workspace")
@@ -475,10 +476,11 @@ with tempfile.TemporaryDirectory() as tmp:
         preview_part["cad"]["rootNodeIds"].append("preview-sketch")
         preview_part["tree"]["orderedNodeIds"].insert(1,"preview-sketch")
         preview_path.write_text(json.dumps(preview_doc))
+        preview_sketch_y=base_sketch_y+26
         app,window=open_app(preview_path,"Assembly opened",design_tree=True)
         click(window,55,160)
         verify(window,"Opened Base")
-        click(window,85,238)
+        click(window,85,preview_sketch_y)
         verify(window,"Editing Preview sketch")
         key("F3")
         click(window,539,55)
@@ -537,7 +539,7 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window,"Choose a plane for the new sketch")
         return_to_assembly("workspace-plane-breadcrumb.png")
 
-        click(window,85,238,button=3)
+        click(window,85,preview_sketch_y,button=3)
         key("Up")
         key("Return")
         verify(window,"Choose a sketch support")
@@ -9448,6 +9450,26 @@ with tempfile.TemporaryDirectory() as tmp:
         cyl_sel_outline = sum(1 for y in range(cyl_sel.height) for x in range(cyl_sel.width)
                               if cyl_sel.getpixel((x, y)) == (255, 166, 0))
         assert cyl_sel_outline > 80, cyl_sel_outline
+        # Curved circular rim edges also hover and select as a single closed edge chain.
+        click(window, 100, 150)
+        peg_clean = grab_viewport('cyl-rim-clean.png')
+        peg_bg = peg_clean.getpixel((100, 100))
+        peg_pts = [(x, y) for y in range(40, peg_clean.height - 20) for x in range(100, peg_clean.width - 120)
+                   if peg_clean.getpixel((x, y)) != peg_bg]
+        peg_top_y = min(y for _, y in peg_pts)
+        peg_top_xs = [x for x, y in peg_pts if y <= peg_top_y + 2]
+        peg_rim = ((min(peg_top_xs) + max(peg_top_xs)) // 2, peg_top_y + 77)
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, *peg_rim)
+        xlib.XSync(connection, 0)
+        time.sleep(.2)
+        peg_rim_hover = grab_viewport('cyl-rim-hover.png')
+        assert sum(1 for y in range(peg_rim_hover.height) for x in range(peg_rim_hover.width)
+                   if peg_rim_hover.getpixel((x, y)) == (255, 184, 51)) > 80
+        click(window, *peg_rim)
+        verify(window, 'Selected Pegged plate   |   Edge (43.86 mm)')
+        peg_rim_sel = grab_viewport('cyl-rim-selected.png')
+        assert sum(1 for y in range(peg_rim_sel.height) for x in range(peg_rim_sel.width)
+                   if peg_rim_sel.getpixel((x, y)) == (255, 166, 0)) > 80
         key('Escape')
         app.wait(3)
 
@@ -9487,8 +9509,19 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window, 'Centered on vertex')
         key('Home')
         verify(window, 'View fitted')
+        # Hovering a visible 3D straight edge highlights it in amber before clicking, and direct right-click opens the edge menu.
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 512, 380)
+        xlib.XSync(connection, 0)
+        time.sleep(.2)
+        hover_3d_edge = grab_viewport('edge-hover-3d.png')
+        assert sum(1 for y in range(hover_3d_edge.height) for x in range(hover_3d_edge.width)
+                   if hover_3d_edge.getpixel((x, y)) == (255, 184, 51)) > 40
+        click(window, 512, 380, button=3)
+        verify(window, 'Fillet edge')
+        key('Escape')
+        click(window, 100, 150)
         click(window, 512, 380)
-        verify(window, 'Selected Block   |   Edge')
+        verify(window, 'Selected Block   |   Edge (60 mm)')
         key('h')
         verify(window, 'Selected edges 1')
         chamfer_1 = grab_viewport('chamfer-preview-1mm.png')
@@ -9502,7 +9535,7 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window, 'Edge finish cancelled')
         assert not ImageChops.difference(before_edge_preview, grab_viewport('chamfer-cancelled.png')).getbbox()
         click(window, 512, 380)
-        verify(window, 'Selected Block   |   Edge')
+        verify(window, 'Selected Block   |   Edge (60 mm)')
         key('Shift_L+h')
         verify(window, 'Selected edges 1')
         key('d')
@@ -9772,8 +9805,8 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window, 'untitled')
         key('Control_L+y')
         verify(window, 'bracket')
-        # Right-click Sketch 1 and choose Rename.
-        click(window, 64, 212, button=3)
+        # Right-click Sketch 1 (row 4 below Top/Front/Right: y=264) and choose Rename.
+        click(window, 64, 264, button=3)
         verify(window, 'Selected Sketch 1')
         key('Up')
         key('Return')
@@ -9814,6 +9847,297 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Escape')
         verify(window, 'Click a sketch region to select')
         key('Escape')
+        key('Escape')
+        app.wait(3)
+
+        # Curved 3D edges (such as a fillet's end arc) can be selected, filleted,
+        # chamfered, and exported as watertight STL; right-clicking empty space in the
+        # Design panel opens a context menu to create new parts and assemblies.
+        curved_path = Path(tmp) / 'curved-finish.pcad'
+        curved_doc = edge_document(kind='fillet', size=6)
+        curved_path.write_text(json.dumps(curved_doc))
+        app, window = open_app(curved_path, 'Tab selects a dimension')
+        key('0')
+        verify(window, 'Isometric view')
+        base_img = grab_viewport('curved-edge-base.png')
+        arc_xy = None
+        # The 6 mm fillet runs along (0,0,20)->(20,0,20), so its curved quarter-circle end arc
+        # (9.42 mm) sits on the front-right vertical face x=20 above the bottom-front corner.
+        best_y, best_x = 0, 0
+        for sy in range(20, base_img.height - 20, 2):
+            for sx in range(base_img.width // 4, base_img.width - 10, 2):
+                r, g, b = base_img.getpixel((sx, sy))
+                if g > r + 15 and g > 90 and sy > best_y:
+                    best_y, best_x = sy, sx
+        for dy in range(-180, -30, 8):
+            for dx in range(-20, 40, 6):
+                click(window, best_x + dx, best_y + 76 + dy)
+                if 'Edge (9.' in title(window):
+                    arc_xy = (best_x + dx, best_y + 76 + dy)
+                    break
+            if arc_xy:
+                break
+        assert arc_xy, title(window)
+        click(window, arc_xy[0], arc_xy[1], button=3)
+        time.sleep(.2)
+        click(window, arc_xy[0] + 40, arc_xy[1] + 20)
+        verify(window, 'Selected edges 1')
+        key('Return')
+        verify(window, 'Fillet created')
+        key('Control_L+e')
+        verify(window, 'Exported')
+        curved_stls = list(curved_path.parent.glob('*.stl'))
+        assert curved_stls
+        triangulation(curved_stls[0])
+        for stl in curved_stls:
+            stl.unlink()
+        key('Control_L+z')
+        verify(window, 'Extrusion 1  depth 20 mm')
+        click(window, arc_xy[0], arc_xy[1], button=3)
+        time.sleep(.2)
+        click(window, arc_xy[0] + 40, arc_xy[1] + 48)
+        verify(window, 'Selected edges 1')
+        key('Return')
+        verify(window, 'Chamfer created')
+        key('Control_L+e')
+        verify(window, 'Exported')
+        curved_stls = list(curved_path.parent.glob('*.stl'))
+        assert curved_stls
+        triangulation(curved_stls[0])
+        # Show the Design tree and right-click empty space below rows to create a part and an assembly.
+        key('F3')
+        time.sleep(.2)
+        click(window, 110, 510, button=3)
+        time.sleep(.2)
+        click(window, 140, 526)
+        verify(window, 'Part 2')
+        click(window, 110, 510, button=3)
+        time.sleep(.2)
+        click(window, 140, 552)
+        verify(window, 'Assembly 1')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        saved_curved = json.loads(curved_path.read_text())
+        assert [it['type'] for it in saved_curved['items']] == ['part', 'part', 'assembly'], saved_curved['items']
+        key('Escape')
+        app.wait(3)
+
+        # Inline Design tree rename, flat reference planes, split sketch tool dropdowns,
+        # folders (top-level and nested), drag-and-drop parts to assemblies/folders, and Fit icon.
+        dnd_path = Path(tmp) / 'inline-folders-dnd.pcad'
+        app, window = open_app(dnd_path, 'Click two rectangle corners', design_tree=True)
+        # Reference planes Top, Front, Right sit directly under Part 1 (rows 1, 2, 3).
+        click(window, 70, 212)
+        verify(window, 'Selected Front')
+        # Open Rectangle split-button dropdown and switch to Center rectangle, then back to Corner rectangle.
+        click(window, 306, 55)
+        time.sleep(.15)
+        click(window, 340, 117)
+        verify(window, 'Click the rectangle center')
+        click(window, 306, 55)
+        time.sleep(.15)
+        click(window, 340, 89)
+        verify(window, 'Click two rectangle corners')
+        click(window, 460, 320)
+        click(window, 620, 440)
+        verify(window, 'Sketch edited')
+        key('x')
+        verify(window, 'Extrusion')
+        key('Return')
+        verify(window, 'Extrusion 1')
+        key('Shift_L+a')
+        verify(window, 'Assembly 1')
+        key('Shift_L+a')
+        verify(window, 'Assembly 2')
+        # Creating new assemblies preserves Part 1's expanded state (rows 0..5 are Part 1 + Top,
+        # Front, Right, Sketch 1, Extrusion 1; so Assembly 1 is row 6 y=316, Assembly 2 is row 7 y=342).
+        # Inline rename Assembly 1 via right-click -> Rename, keeping the top toolbar intact.
+        click(window, 80, 316, button=3)
+        verify(window, 'Selected Assembly 1')
+        key('Down')
+        key('Return')
+        verify(window, 'Rename Assembly 1')
+        subprocess.run(['magick', 'import', '-window', hex(window), output_dir / 'rename-inline-tree.png'], check=True)
+        type_value('main frame')
+        key('Return')
+        verify(window, 'Renamed to main frame')
+        # Double-click Assembly 2 to rename inline and click outside to commit.
+        click(window, 80, 342, count=2)
+        verify(window, 'Rename Assembly 2')
+        type_value('sub assembly')
+        click(window, 500, 350)
+        verify(window, 'Renamed to sub assembly')
+        # F2 on empty sub assembly opens inline rename; Escape cancels.
+        click(window, 80, 342)
+        verify(window, 'Opened sub assembly')
+        key('F2')
+        verify(window, 'Rename sub assembly')
+        type_value('discard')
+        key('Escape')
+        verify(window, 'Edit cancelled')
+        # Right-click empty space in Design tree -> New folder creates top-level Folder 1,
+        # and while Folder 1 is selected, New folder creates nested Folder 2 inside Folder 1.
+        click(window, 100, 440, button=3)
+        time.sleep(.15)
+        click(window, 130, 508)
+        verify(window, 'Created Folder 1')
+        click(window, 100, 440, button=3)
+        time.sleep(.15)
+        click(window, 130, 508)
+        verify(window, 'Created Folder 2 in Folder 1')
+        # Double-click Folder 1 (row 8: y=368) to rename inline to assemblies.
+        click(window, 90, 368, count=2)
+        verify(window, 'Rename Folder 1')
+        type_value('assemblies')
+        key('Return')
+        verify(window, 'Renamed to assemblies')
+        # Drag main frame (row 6: y=316) into assemblies folder (row 8: y=368).
+        drag(window, 1, (80, 316), (90, 368))
+        verify(window, 'Moved main frame to assemblies')
+        # Drag Part 1 directly into the open sub assembly 3D viewport and verify the live 3D preview renders.
+        def check_dnd_preview():
+            img = grab_viewport('dnd-3d-preview.png')
+            mint = sum(1 for sy in range(100, img.height - 20, 4) for sx in range(270, img.width - 140, 4)
+                       if (p := img.getpixel((sx, sy)))[1] > 120 and p[2] > 100 and p[1] > p[0] + 25)
+            assert mint > 80, f'Expected 3D drag preview pixels in assembly canvas, got {mint}'
+        drag(window, 1, (80, 160), (560, 360), preview=check_dnd_preview)
+        verify(window, 'Inserted Part 1 into sub assembly')
+        # Rows now: 0 Part 1, 1..5 children, 6 sub assembly, 7 inst, 8 assemblies, 9 Folder 2, 10 main frame (y=420).
+        drag(window, 1, (80, 160), (100, 420))
+        verify(window, 'Inserted Part 1 into main frame')
+        # Assembly Fit icon on the far right of Row 2 fits the view.
+        click(window, 931, 55)
+        verify(window, 'View fitted')
+        # Save icon lights up amber when unsaved and dims once saved.
+        unsaved_shot = output_dir / 'save-icon-unsaved.png'
+        subprocess.run(['magick', 'import', '-window', hex(window), unsaved_shot], check=True)
+        with Image.open(unsaved_shot) as img:
+            assert img.convert('RGB').getpixel((154, 66)) == (255, 178, 56)
+        key('Control_L+s')
+        verify(window, 'Saved')
+        saved_shot = output_dir / 'save-icon-clean.png'
+        subprocess.run(['magick', 'import', '-window', hex(window), saved_shot], check=True)
+        with Image.open(saved_shot) as img:
+            assert img.convert('RGB').getpixel((154, 66)) != (255, 178, 56)
+        # Drag the occurrence directly in the 3D assembly viewport with left mouse button,
+        # verify translation updates, Escape cancels a drag, and Undo restores it.
+        before_tr = json.loads(dnd_path.read_text())['items'][2]['items'][1]['data']['instances'][0]['transform']['translation']
+        asm_img = grab_viewport('asm-move-before.png')
+        gxs, gys = [], []
+        for sy in range(120, asm_img.height - 20, 4):
+            for sx in range(270, asm_img.width - 140, 4):
+                r, g, b = asm_img.getpixel((sx, sy))
+                if g > r + 15 and g > 85:
+                    gxs.append(sx)
+                    gys.append(sy + 76)
+        assert gxs
+        gx, gy = sum(gxs) // len(gxs), sum(gys) // len(gys)
+        drag(window, 1, (gx, gy), (gx + 90, gy - 60))
+        verify(window, 'Moved')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        after_tr = json.loads(dnd_path.read_text())['items'][2]['items'][1]['data']['instances'][0]['transform']['translation']
+        assert after_tr != before_tr, (before_tr, after_tr)
+        key('Control_L+z')
+        time.sleep(.15)
+        key('Control_L+s')
+        verify(window, 'Saved')
+        saved_dnd = json.loads(dnd_path.read_text())
+        folder_node = next(it for it in saved_dnd['items'] if it.get('kind') == 'folder')
+        assert folder_node['name'] == 'assemblies'
+        assert folder_node['items'][0]['kind'] == 'folder' and folder_node['items'][0]['name'] == 'Folder 2'
+        assert folder_node['items'][1]['type'] == 'assembly' and folder_node['items'][1]['name'] == 'main frame'
+        assert len(folder_node['items'][1]['data']['instances']) == 1
+        assert folder_node['items'][1]['data']['instances'][0]['transform']['translation'] == before_tr
+        sub_asm = next(it for it in saved_dnd['items'] if it.get('name') == 'sub assembly')
+        assert len(sub_asm['data']['instances']) == 1
+        key('Escape')
+        app.wait(3)
+
+        # Live 3D collision stop mode: blocks dragged occurrences and 3D drop previews from penetrating other parts.
+        col_path = Path(tmp) / 'collision.pcad'
+        app, window = open_app(col_path, 'Click two rectangle corners', design_tree=True)
+        click(window, 460, 320)
+        click(window, 620, 440)
+        verify(window, 'Sketch edited')
+        key('x')
+        verify(window, 'Extrusion')
+        key('Return')
+        verify(window, 'Extrusion 1')
+        key('Shift_L+a')
+        verify(window, 'Assembly 1')
+        key('i')
+        verify(window, 'Inserted')
+        key('i')
+        verify(window, 'Inserted')
+        key('3')
+        verify(window, 'Top view')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        col_doc0 = json.loads(col_path.read_text())
+        t0_b1 = col_doc0['items'][1]['data']['instances'][0]['transform']['translation']
+        t0_b2 = col_doc0['items'][1]['data']['instances'][1]['transform']['translation']
+        part_w = float(t0_b2['x']) - float(t0_b1['x']) - 10.0
+        part_h = 20.0
+        col_bar = output_dir / 'collision-bar-on.png'
+        subprocess.run(['magick', 'import', '-window', hex(window), col_bar], check=True)
+        with Image.open(col_bar) as img:
+            assert img.convert('RGB').getpixel((891, 66)) == (143, 217, 184)
+        col_img = grab_viewport('collision-top.png')
+        pts = [(sx, sy + 76) for sy in range(120, col_img.height - 20, 3) for sx in range(270, col_img.width - 140, 3)
+               if (p := col_img.getpixel((sx, sy)))[1] > p[0] + 15 and p[1] > 85]
+        mid_x = (min(x for x, _ in pts) + max(x for x, _ in pts)) // 2
+        b1_pts = [(x, y) for x, y in pts if x < mid_x]
+        b2_pts = [(x, y) for x, y in pts if x > mid_x]
+        b1x, b1y = sum(x for x, _ in b1_pts) // len(b1_pts), sum(y for _, y in b1_pts) // len(b1_pts)
+        b2x, b2y = sum(x for x, _ in b2_pts) // len(b2_pts), sum(y for _, y in b2_pts) // len(b2_pts)
+        def check_drag_contact():
+            assert 'Contact' in title(window), title(window)
+        drag(window, 1, (b2x, b2y), (b1x, b1y), preview=check_drag_contact)
+        verify(window, 'Moved')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        b2_after = json.loads(col_path.read_text())['items'][1]['data']['instances'][1]['transform']['translation']
+        assert part_w - 0.5 <= b2_after['x'] <= part_w + 0.5, (part_w, b2_after)
+        # Drag Part 1 from the Design tree directly onto Block 1 and confirm the preview pushes cleanly outside Block 1.
+        drag(window, 1, (80, 160), (b1x, b1y))
+        verify(window, 'Inserted Part 1 into Assembly 1')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        b3_tr = json.loads(col_path.read_text())['items'][1]['data']['instances'][2]['transform']['translation']
+        assert abs(b3_tr['x']) >= part_w - 0.5 or abs(b3_tr['y']) >= part_h - 0.5 or abs(b3_tr['z']) >= 9.5, (part_w, part_h, b3_tr)
+        # Per-occurrence collision toggle directly on the flat occurrence row (row 8: collision 2 at y=368):
+        # right-click -> Disable collision lets Block 2 pass freely into Block 1 even while global Collision stop is ON.
+        click(window, 90, 368, button=3)
+        time.sleep(.15)
+        click(window, 110, 409)
+        verify(window, 'Collision disabled for collision 2')
+        col_img2 = grab_viewport('collision-before-per-occ-off.png')
+        pts2 = [(sx, sy + 76) for sy in range(120, col_img2.height - 20, 3) for sx in range(b1x + 30, col_img2.width - 140, 3)
+                if ((p := col_img2.getpixel((sx, sy)))[1] > p[0] + 15 and p[1] > 85) or (p[0] > 180 and p[1] > 120 and p[2] < 100)]
+        b2x2, b2y2 = sum(x for x, _ in pts2) // len(pts2), sum(y for _, y in pts2) // len(pts2)
+        drag(window, 1, (b2x2, b2y2), (b1x, b1y))
+        verify(window, 'Moved')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        b2_per_off = json.loads(col_path.read_text())['items'][1]['data']['instances'][1]
+        assert b2_per_off.get('collision') is False and b2_per_off['transform']['translation']['x'] < part_w - 10.0, (part_w, b2_per_off)
+        # Undo the move and click the occurrence row's right-side collision icon to re-enable it.
+        key('Control_L+z')
+        time.sleep(.15)
+        click(window, 232, 368)
+        verify(window, 'Collision enabled for collision 2')
+        # Toggle global Collision OFF with K and verify Block 2 can also move freely into overlap.
+        key('k')
+        verify(window, 'Collision stop disabled')
+        drag(window, 1, (b2x2, b2y2), (b1x, b1y))
+        verify(window, 'Moved')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        b2_off = json.loads(col_path.read_text())['items'][1]['data']['instances'][1]['transform']['translation']
+        assert b2_off['x'] < part_w - 10.0, (part_w, b2_off)
+        key('k')
+        verify(window, 'Collision stop enabled')
         key('Escape')
         app.wait(3)
 

@@ -187,6 +187,28 @@ fn puppy_bar_icon_only(rgb,w,x,width,id,mask,active) {
     if active {puppy_bar_rect(rgb,w,x,66,width,2,143,217,184);}
     return 1;
 }
+fn puppy_bar_chevron(rgb,w,cx,cy,bright) {
+    let r=182;let g=202;let b=202;
+    if bright {r=236;g=244;b=244;}
+    puppy_bar_rect(rgb,w,cx,cy,1,1,r,g,b);puppy_bar_rect(rgb,w,cx+4,cy,1,1,r,g,b);
+    puppy_bar_rect(rgb,w,cx+1,cy+1,1,1,r,g,b);puppy_bar_rect(rgb,w,cx+3,cy+1,1,1,r,g,b);
+    puppy_bar_rect(rgb,w,cx+2,cy+2,1,1,r,g,b);
+}
+fn puppy_bar_split_icon(rgb,w,x,icon_id,drop_id,group,mask,active) {
+    let ir=48;let ig=68;let ib=70;
+    if icon_id && puppy_toolbar_hover_id==icon_id {ir=66;ig=92;ib=96;}
+    puppy_bar_rect(rgb,w,x,42,26,26,ir,ig,ib);
+    let dr=44;let dg=62;let db=65;
+    let open=puppy_tmenu_group==group;
+    let dhover=open || (drop_id && puppy_toolbar_hover_id==drop_id);
+    if dhover {dr=66;dg=92;db=96;}
+    puppy_bar_rect(rgb,w,x+26,42,12,26,dr,dg,db);
+    puppy_bar_rect(rgb,w,x+26,46,1,18,68,92,96);
+    puppy_bar_icon(rgb,w,x+5,47,mask,236,0);
+    puppy_bar_chevron(rgb,w,x+30,54,dhover);
+    if active {puppy_bar_rect(rgb,w,x,66,38,2,143,217,184);}
+    return 1;
+}
 fn puppy_icon_save() {
     let mask=cg_array();
     cg_push(mask,"                ");
@@ -207,6 +229,41 @@ fn puppy_icon_save() {
     cg_push(mask,"                ");
     return mask;
 }
+fn puppy_icon_save_clean() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"  ###########   ");
+    cg_push(mask,"  #  ###  # ##  ");
+    cg_push(mask,"  #  # #  #  #  ");
+    cg_push(mask,"  #  ###  #  #  ");
+    cg_push(mask,"  #  #####   #  ");
+    cg_push(mask,"  #          #  ");
+    cg_push(mask,"  #          #  ");
+    cg_push(mask,"  #  ######  #  ");
+    cg_push(mask,"  #  #....#  #  ");
+    cg_push(mask,"  #  #....#  #  ");
+    cg_push(mask,"  #  #....#  #  ");
+    cg_push(mask,"  #  #....#  #  ");
+    cg_push(mask,"  ############  ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_bar_save(rgb,w,x,width) {
+    if puppy_has_unsaved_changes() {
+        puppy_bar_icon_bg(rgb,w,x,width,3);
+        puppy_bar_icon(rgb,w,x+(width-16)/2,47,puppy_icon_save(),236,0);
+        let dx=x+width-10;let dy=46;
+        puppy_bar_rect(rgb,w,dx+1,dy,2,4,255,178,56);
+        puppy_bar_rect(rgb,w,dx,dy+1,4,2,255,178,56);
+        puppy_bar_rect(rgb,w,x,66,width,2,255,178,56);
+        return 1;
+    }
+    let r=40;let g=56;let b=59;
+    if puppy_toolbar_hover_id==3 {r=52;g=72;b=75;}
+    puppy_bar_rect(rgb,w,x,42,width,26,r,g,b);
+    return puppy_bar_icon(rgb,w,x+(width-16)/2,47,puppy_icon_save_clean(),126,0);
+}
 fn puppy_icon_fit() {
     let mask=cg_array();
     cg_push(mask,"                ");
@@ -224,6 +281,26 @@ fn puppy_icon_fit() {
     cg_push(mask,"  #          #  ");
     cg_push(mask,"  #          #  ");
     cg_push(mask,"  ####    ####  ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_collision() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"       BB       ");
+    cg_push(mask,"       BB       ");
+    cg_push(mask,"  #### BB ####  ");
+    cg_push(mask,"  #++# BB #++#  ");
+    cg_push(mask,"  #++# BB #++#  ");
+    cg_push(mask,"  #++# BB #++#  ");
+    cg_push(mask,"  #++# BB #++#  ");
+    cg_push(mask,"  #++# BB #++#  ");
+    cg_push(mask,"  #++# BB #++#  ");
+    cg_push(mask,"  #++# BB #++#  ");
+    cg_push(mask,"  #### BB ####  ");
+    cg_push(mask,"       BB       ");
+    cg_push(mask,"       BB       ");
+    cg_push(mask,"                ");
     cg_push(mask,"                ");
     return mask;
 }
@@ -547,6 +624,266 @@ fn puppy_icon_rect() {
     cg_push(mask,"                ");
     return mask;
 }
+fn puppy_icon_center_rect() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"            BBB ");
+    cg_push(mask,"  ##########BoB ");
+    cg_push(mask,"  #         BBB ");
+    cg_push(mask,"  #          #  ");
+    cg_push(mask,"  #          #  ");
+    cg_push(mask,"  #   BBB    #  ");
+    cg_push(mask,"  #   BoB    #  ");
+    cg_push(mask,"  #   BBB    #  ");
+    cg_push(mask,"  #          #  ");
+    cg_push(mask,"  #          #  ");
+    cg_push(mask,"  #          #  ");
+    cg_push(mask,"  ############  ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_3pt_rect() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"        BBB     ");
+    cg_push(mask,"       #BoB#    ");
+    cg_push(mask,"      # BBB #   ");
+    cg_push(mask,"     #       #  ");
+    cg_push(mask,"    #         # ");
+    cg_push(mask,"   #          # ");
+    cg_push(mask,"  #         BBB ");
+    cg_push(mask,"  #         BoB ");
+    cg_push(mask,"  #        #BBB ");
+    cg_push(mask,"   #      #     ");
+    cg_push(mask,"    #    #      ");
+    cg_push(mask,"     BBB#       ");
+    cg_push(mask,"     BoB        ");
+    cg_push(mask,"     BBB        ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_3pt_center_rect() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"        ###     ");
+    cg_push(mask,"       #   #    ");
+    cg_push(mask,"      #     #   ");
+    cg_push(mask,"     #    BBB   ");
+    cg_push(mask,"    #     BoB   ");
+    cg_push(mask,"   #  BBB BBB   ");
+    cg_push(mask,"  #   BoB   #   ");
+    cg_push(mask,"  #   BBB  #    ");
+    cg_push(mask,"   #      #     ");
+    cg_push(mask,"    #    #      ");
+    cg_push(mask,"     BBB#       ");
+    cg_push(mask,"     BoB        ");
+    cg_push(mask,"     BBB        ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_diameter_circle() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"     ######     ");
+    cg_push(mask,"   ##     BBB   ");
+    cg_push(mask,"  #       BoB   ");
+    cg_push(mask," #       bBBB   ");
+    cg_push(mask," #      b    #  ");
+    cg_push(mask,"#      b      # ");
+    cg_push(mask,"#     b       # ");
+    cg_push(mask,"#    b        # ");
+    cg_push(mask,"#   b         # ");
+    cg_push(mask," BBB         #  ");
+    cg_push(mask," BoB         #  ");
+    cg_push(mask," BBB        #   ");
+    cg_push(mask,"   ##     ##    ");
+    cg_push(mask,"     ######     ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_3pt_circle() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"      BBB       ");
+    cg_push(mask,"   ###BoB###    ");
+    cg_push(mask,"  #   BBB   #   ");
+    cg_push(mask," #           #  ");
+    cg_push(mask," #           #  ");
+    cg_push(mask,"#             # ");
+    cg_push(mask,"#             # ");
+    cg_push(mask,"#             # ");
+    cg_push(mask,"#             # ");
+    cg_push(mask," BBB       BBB  ");
+    cg_push(mask," BoB       BoB  ");
+    cg_push(mask," BBB       BBB  ");
+    cg_push(mask,"   ##     ##    ");
+    cg_push(mask,"     #####      ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_ellipse() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"      BBB       ");
+    cg_push(mask,"   ###BoB###    ");
+    cg_push(mask,"  #   BBB   #   ");
+    cg_push(mask," #           #  ");
+    cg_push(mask,"#     BBB   BBB ");
+    cg_push(mask,"#     BoB   BoB ");
+    cg_push(mask,"#     BBB   BBB ");
+    cg_push(mask," #           #  ");
+    cg_push(mask,"  #         #   ");
+    cg_push(mask,"   #########    ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_tangent_arc() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"           BBB  ");
+    cg_push(mask,"          #BoB  ");
+    cg_push(mask,"         # BBB  ");
+    cg_push(mask,"        #       ");
+    cg_push(mask,"       #        ");
+    cg_push(mask,"      #         ");
+    cg_push(mask,"     #          ");
+    cg_push(mask,"    BBB         ");
+    cg_push(mask,"   #BoB         ");
+    cg_push(mask,"  # BBB         ");
+    cg_push(mask,"  #             ");
+    cg_push(mask,"  #             ");
+    cg_push(mask,"  #             ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_slot() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"    ########    ");
+    cg_push(mask,"   #        #   ");
+    cg_push(mask,"  #          #  ");
+    cg_push(mask," #  BBB  BBB  # ");
+    cg_push(mask," #  BoB  BoB  # ");
+    cg_push(mask," #  BBB  BBB  # ");
+    cg_push(mask,"  #          #  ");
+    cg_push(mask,"   #        #   ");
+    cg_push(mask,"    ########    ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_control_spline() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"  BBB       BBB ");
+    cg_push(mask,"  BoB b b b BoB ");
+    cg_push(mask,"  BBB      #BBB ");
+    cg_push(mask,"  b       #     ");
+    cg_push(mask,"         #      ");
+    cg_push(mask,"  b     #       ");
+    cg_push(mask,"       #        ");
+    cg_push(mask,"  b   #         ");
+    cg_push(mask,"     #          ");
+    cg_push(mask,"  b #           ");
+    cg_push(mask,"   #            ");
+    cg_push(mask," BBB            ");
+    cg_push(mask," BoB            ");
+    cg_push(mask," BBB            ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_periodic_spline() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"      BBB       ");
+    cg_push(mask,"    ##BoB##     ");
+    cg_push(mask,"   #  BBB  #    ");
+    cg_push(mask,"  #         #   ");
+    cg_push(mask,"  #         #   ");
+    cg_push(mask,"   #       #    ");
+    cg_push(mask,"   #       #    ");
+    cg_push(mask,"  #         #   ");
+    cg_push(mask," BBB       BBB  ");
+    cg_push(mask," BoB       BoB  ");
+    cg_push(mask," BBB       BBB  ");
+    cg_push(mask,"   ##     ##    ");
+    cg_push(mask,"     #####      ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_datum_point() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"       B        ");
+    cg_push(mask,"       B        ");
+    cg_push(mask,"       B        ");
+    cg_push(mask,"     BBBBB      ");
+    cg_push(mask,"     BoooB      ");
+    cg_push(mask,"  BBBBoooBBBB   ");
+    cg_push(mask,"     BoooB      ");
+    cg_push(mask,"     BBBBB      ");
+    cg_push(mask,"       B        ");
+    cg_push(mask,"       B        ");
+    cg_push(mask,"       B        ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_for_tool(tool) {
+    if tool==0 {return puppy_icon_rect();}
+    if tool==10 {return puppy_icon_center_rect();}
+    if tool==11 {return puppy_icon_3pt_rect();}
+    if tool==12 {return puppy_icon_3pt_center_rect();}
+    if tool==1 {return puppy_icon_circle();}
+    if tool==9 {return puppy_icon_diameter_circle();}
+    if tool==8 {return puppy_icon_3pt_circle();}
+    if tool==7 {return puppy_icon_ellipse();}
+    if tool==3 {return puppy_icon_arc();}
+    if tool==-4 {return puppy_icon_tangent_arc();}
+    if tool==13 {return puppy_icon_polygon();}
+    if tool==14 {return puppy_icon_slot();}
+    if tool==4 {return puppy_icon_spline();}
+    if tool==5 {return puppy_icon_control_spline();}
+    if tool==6 {return puppy_icon_periodic_spline();}
+    if tool==-1 {return puppy_icon_point();}
+    if tool==-2 {return puppy_icon_datum_point();}
+    return puppy_icon_rect();
+}
+fn puppy_label_for_tool(tool) {
+    if tool==0 {return "Corner rectangle (R)";}
+    if tool==10 {return "Center rectangle (Shift+R)";}
+    if tool==11 {return "3-point rectangle (T)";}
+    if tool==12 {return "3-point center rectangle (Shift+T)";}
+    if tool==1 {return "Center circle (C)";}
+    if tool==9 {return "Diameter circle (D)";}
+    if tool==8 {return "3-point circle (Shift+C)";}
+    if tool==7 {return "Ellipse (Shift+E)";}
+    if tool==3 {return "3-point arc (A)";}
+    if tool==-4 {return "Tangent arc (Shift+J)";}
+    if tool==13 {return "Polygon (Shift+G)";}
+    if tool==14 {return "Slot (Shift+S)";}
+    if tool==4 {return "Fit spline (S)";}
+    if tool==5 {return "Control spline (B)";}
+    if tool==6 {return "Periodic spline (K)";}
+    if tool==-1 {return "Point (.)";}
+    if tool==-2 {return "Construction point (Shift+.)";}
+    return "Corner rectangle (R)";
+}
 fn puppy_icon_circle() {
     let mask=cg_array();
     cg_push(mask,"                ");
@@ -821,7 +1158,7 @@ fn puppy_part_step_x(project) {
 }
 fn puppy_toolbar_hover_info(project,w,x,y) {
     if !project {return 0;}
-    if puppy_number_text || puppy_patterns || puppy_line_report || puppy_history_rows || puppy_edge_kind || puppy_loft_open
+    if puppy_number_text || puppy_design_drag_active || puppy_tmenu_group || puppy_patterns || puppy_line_report || puppy_history_rows || puppy_edge_kind || puppy_loft_open
         || puppy_extrusion_open || puppy_revolve_open || puppy_shell_open || puppy_mating || puppy_step_input
         || puppy_plane_chooser || puppy_support_stage || puppy_sheet_scene || puppy_construction_ids || puppy_reader_report {
         return 0;
@@ -832,18 +1169,22 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
         if is_part {
             let ox=12;if puppy_isolated {ox=108;}
             if !puppy_sketch && !puppy_empty && x>=ox && x<ox+34 {return cg_v(101,ox+17,"Objects & search (T)");}
-            if x>=w-126 && x<w-92 {return cg_v(102,w-109,"New part (Shift+N)");}
-            if x>=w-86 && x<w-52 {return cg_v(103,w-69,"New assembly (Shift+A)");}
-            if puppy_has_other_item(project) && x>=w-46 && x<w-12 {return cg_v(104,w-29,"Next item (F6)");}
         }
         return 0;
     }
     if y<42 || y>=68 {return 0;}
     if x>=12 && x<64 {return cg_v(1,38,"Undo (Ctrl+Z)");}
     if x>=70 && x<122 {return cg_v(2,96,"Redo (Ctrl+Y)");}
-    if x>=128 && x<180 {return cg_v(3,154,"Save (Ctrl+S)");}
-    if (puppy_draft || is_part) && (puppy_draft || puppy_camera_available()) && x>=w-46 && x<w-12 {return cg_v(4,w-29,"Fit view (Home)");}
-    if !puppy_draft && !is_part && puppy_camera_available() && x>=w-60 && x<w-12 {return cg_v(4,w-36,"Fit view (Home)");}
+    if x>=128 && x<180 {
+        if puppy_has_unsaved_changes() {return cg_v(3,154,"Save unsaved changes (Ctrl+S)");}
+        return cg_v(3,154,"All changes saved (Ctrl+S)");
+    }
+    if (puppy_draft || puppy_camera_available()) && x>=w-46 && x<w-12 {return cg_v(4,w-29,"Fit view (Home)");}
+    if !puppy_draft && !cad_project_is_studio(project) && m_eq(j_string(cad_project_item(project),"type"),"assembly")
+        && x>=w-86 && x<w-52 {
+        if puppy_collision_mode {return cg_v(41,w-69,"Collision stop: ON (K)");}
+        return cg_v(41,w-69,"Collision stop: OFF (K)");
+    }
     if is_part {
         let part=cad_project_part(project);let feature=puppy_feature(project);
         if pc_nodes(part) && x>=194 && x<228 {return cg_v(30,211,"New sketch (Shift+S)");}
@@ -868,12 +1209,18 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
     if !puppy_draft || puppy_revolve_axis || puppy_curves_page {return 0;}
     if x>=194 && x<228 {return cg_v(10,211,"Select (Esc / Shift+P)");}
     if x>=234 && x<268 {return cg_v(11,251,"Line (L)");}
-    if x>=274 && x<308 {return cg_v(12,291,"Corner rectangle (R)");}
-    if x>=314 && x<348 {return cg_v(13,331,"Center circle (C)");}
-    if x>=354 && x<388 {return cg_v(14,371,"3-point arc (A)");}
-    if x>=394 && x<428 {return cg_v(15,411,"Polygon");}
-    if x>=434 && x<468 {return cg_v(16,451,"Fit spline (S)");}
-    if x>=474 && x<508 {return cg_v(17,491,"Point (.)");}
+    if x>=274 && x<300 {return cg_v(12,287,puppy_label_for_tool(puppy_rect_tool));}
+    if x>=300 && x<312 {return cg_v(112,306,"More rectangle tools");}
+    if x>=314 && x<340 {return cg_v(13,327,puppy_label_for_tool(puppy_circle_tool));}
+    if x>=340 && x<352 {return cg_v(113,346,"More circle tools");}
+    if x>=354 && x<380 {return cg_v(14,367,puppy_label_for_tool(puppy_arc_tool));}
+    if x>=380 && x<392 {return cg_v(114,386,"More arc tools");}
+    if x>=394 && x<420 {return cg_v(15,407,puppy_label_for_tool(puppy_poly_tool));}
+    if x>=420 && x<432 {return cg_v(115,426,"More polygon & slot tools");}
+    if x>=434 && x<460 {return cg_v(16,447,puppy_label_for_tool(puppy_spline_tool));}
+    if x>=460 && x<472 {return cg_v(116,466,"More spline tools");}
+    if x>=474 && x<500 {return cg_v(17,487,puppy_label_for_tool(puppy_point_tool));}
+    if x>=500 && x<512 {return cg_v(117,506,"More point tools");}
     if x>=522 && x<556 {return cg_v(18,539,"Extrude (X)");}
     if x>=562 && x<608 {
         if puppy_profile_selected {return cg_v(19,585,m_cat("Profile ",m_cat(m_int(puppy_profile_index)," (P)")));}
@@ -1183,7 +1530,7 @@ fn puppy_toolbar_build(w) {
         if w<800 {puppy_compact_bar(rgb,w,project,-1);}else {puppy_action_bar(puppy_loft_actions(),rgb,w,-1);}
         puppy_ui_upload(rgb,w,76);puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
     }
-    if puppy_number_text {
+    if puppy_number_text && puppy_rename_mode!=1 {
         puppy_number_bar(rgb,w,project,1);puppy_ui_upload(rgb,w,76);
         puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
     }
@@ -1233,30 +1580,17 @@ fn puppy_toolbar_build(w) {
         puppy_bar_rect(rgb,w,title_x,6,76,28,45,64,67);puppy_bar_text(rgb,w,title_x+8,25,"Set value",title_x+76);
         title_x=title_x+86;
     }
-    let status_edge=w-335;
+    let status_edge=w-8;
     if cad_project_is_studio(project) {
         status_edge=w-268;if pc_first(j_get(project,"nodes")) {status_edge=w-356;}
-    }
-    if cad_project_part(project) {
-        if is_part {status_edge=w-134;}
-        else {status_edge=w-513;}
+    }else if cad_project_part(project) && !is_part {
+        status_edge=w-513;
     }
     if compact {status_edge=w-8;}
     let title_end=puppy_toolbar_breadcrumbs(project,rgb,w,title_x,status_edge);
-    if is_part && !compact {
-        puppy_bar_row1_icon(rgb,w,w-126,34,102,puppy_icon_new_part());
-        puppy_bar_row1_icon(rgb,w,w-86,34,103,puppy_icon_new_assembly());
-        if puppy_has_other_item(project) {
-            puppy_bar_row1_icon(rgb,w,w-46,34,104,puppy_icon_next_item());
-        }
-    }else if !cad_project_is_studio(project) && !compact {
-        puppy_bar_rect(rgb,w,w-327,6,84,28,45,64,67);puppy_bar_text(rgb,w,w-319,25,"New part",w-243);
-        puppy_bar_rect(rgb,w,w-235,6,118,28,45,64,67);puppy_bar_text(rgb,w,w-227,25,"New assembly",w-117);
-        if puppy_draft || puppy_has_other_item(project) {
-            let label="Next item";if puppy_draft {label="Done sketch";}
-            puppy_bar_rect(rgb,w,w-109,6,97,28,45,64,67);
-            puppy_bar_text(rgb,w,w-102,25,label,w-12);
-        }
+    if !cad_project_is_studio(project) && !compact && puppy_draft {
+        puppy_bar_rect(rgb,w,w-109,6,97,28,45,64,67);
+        puppy_bar_text(rgb,w,w-102,25,"Done sketch",w-12);
     }else if cad_project_is_studio(project) && !compact {
         if pc_first(j_get(project,"nodes")) {
             puppy_bar_rect(rgb,w,w-348,6,80,28,45,64,67);puppy_bar_text(rgb,w,w-340,25,"History",w-268);
@@ -1297,11 +1631,7 @@ fn puppy_toolbar_build(w) {
         puppy_bar_text(rgb,w,title_end+8,25,puppy_status+24,status_edge);
     }
     puppy_bar_history(rgb,w,12,52,0);puppy_bar_history(rgb,w,70,52,1);
-    if puppy_draft || is_part {
-        puppy_bar_icon_only(rgb,w,128,52,3,puppy_icon_save(),0);
-    }else {
-        puppy_bar_button(rgb,w,128,52,"Save");
-    }
+    puppy_bar_save(rgb,w,128,52);
     if cad_project_is_studio(project) {
         if puppy_studio_field(project) {
             puppy_bar_button(rgb,w,194,38,"-");puppy_bar_button(rgb,w,238,38,"+");puppy_bar_button(rgb,w,288,78,"Next field");
@@ -1319,13 +1649,19 @@ fn puppy_toolbar_build(w) {
         puppy_bar_rect(rgb,w,186,45,1,20,68,92,96);
         puppy_bar_icon_only(rgb,w,194,34,10,puppy_icon_select(),puppy_tool==-10);
         puppy_bar_icon_only(rgb,w,234,34,11,puppy_icon_line(),puppy_tool==2);
-        puppy_bar_icon_only(rgb,w,274,34,12,puppy_icon_rect(),puppy_tool==0);
-        puppy_bar_icon_only(rgb,w,314,34,13,puppy_icon_circle(),puppy_tool==1);
-        puppy_bar_icon_only(rgb,w,354,34,14,puppy_icon_arc(),puppy_tool==3);
-        puppy_bar_icon_only(rgb,w,394,34,15,puppy_icon_polygon(),puppy_tool==13);
-        puppy_bar_icon_only(rgb,w,434,34,16,puppy_icon_spline(),puppy_tool==4);
-        puppy_bar_icon_only(rgb,w,474,34,17,puppy_icon_point(),puppy_tool==-1);
-        puppy_bar_rect(rgb,w,514,45,1,20,68,92,96);
+        let rect_active=puppy_tool==0 || puppy_tool==10 || puppy_tool==11 || puppy_tool==12;
+        let circ_active=puppy_tool==1 || puppy_tool==9 || puppy_tool==8 || puppy_tool==7;
+        let arc_active=puppy_tool==3 || puppy_tool==-4;
+        let poly_active=puppy_tool==13 || puppy_tool==14;
+        let spline_active=puppy_tool==4 || puppy_tool==5 || puppy_tool==6;
+        let pt_active=puppy_tool==-1 || puppy_tool==-2;
+        puppy_bar_split_icon(rgb,w,274,12,112,1,puppy_icon_for_tool(puppy_rect_tool),rect_active);
+        puppy_bar_split_icon(rgb,w,314,13,113,2,puppy_icon_for_tool(puppy_circle_tool),circ_active);
+        puppy_bar_split_icon(rgb,w,354,14,114,3,puppy_icon_for_tool(puppy_arc_tool),arc_active);
+        puppy_bar_split_icon(rgb,w,394,15,115,4,puppy_icon_for_tool(puppy_poly_tool),poly_active);
+        puppy_bar_split_icon(rgb,w,434,16,116,5,puppy_icon_for_tool(puppy_spline_tool),spline_active);
+        puppy_bar_split_icon(rgb,w,474,17,117,6,puppy_icon_for_tool(puppy_point_tool),pt_active);
+        puppy_bar_rect(rgb,w,516,45,1,20,68,92,96);
         puppy_bar_extrude_icon(rgb,w,522,34,18);
         puppy_bar_icon_bg(rgb,w,562,46,19);
         puppy_bar_icon(rgb,w,568,47,puppy_icon_profile(),236,0);
@@ -1353,10 +1689,10 @@ fn puppy_toolbar_build(w) {
         puppy_bar_button(rgb,w,452,69,"Insert");
         let choice_width=puppy_limit(w-747,0,170);if servo {choice_width=puppy_limit(choice_width,0,96);}
         puppy_bar_button(rgb,w,529,choice_width,m_cat("Part: ",j_string(puppy_insert_part_choice(project),"name")));
-        if !puppy_empty {puppy_bar_button(rgb,w,w-211,71,"Mate");}
+        puppy_bar_icon_only(rgb,w,w-86,34,41,puppy_icon_collision(),puppy_collision_mode);
         if servo {
             puppy_bar_button(rgb,w,194,38,"-");puppy_bar_button(rgb,w,238,38,"+");
-            puppy_bar_text(rgb,w,537+choice_width,60,puppy_servo_label(data,servo),w-215);
+            puppy_bar_text(rgb,w,537+choice_width,60,puppy_servo_label(data,servo),w-94);
         }
     }else if is_part {
         let part_node=cad_project_part(project);
@@ -1403,10 +1739,9 @@ fn puppy_toolbar_build(w) {
         if w>=900 && puppy_line_button(project) {puppy_bar_button(rgb,w,656,90,"Dimensions");label_x=754;}
         puppy_bar_text(rgb,w,label_x,60,label,w-140);
     }
-    if !is_part && !puppy_draft && !puppy_empty {puppy_bar_button(rgb,w,w-132,64,"STEP");}
+    if cad_project_is_studio(project) && !puppy_empty {puppy_bar_button(rgb,w,w-132,64,"STEP");}
     if puppy_draft || puppy_camera_available() {
-        if puppy_draft || is_part {puppy_bar_icon_only(rgb,w,w-46,34,4,puppy_icon_fit(),0);}
-        else {puppy_bar_button(rgb,w,w-60,48,"Fit");}
+        puppy_bar_icon_only(rgb,w,w-46,34,4,puppy_icon_fit(),0);
     }
     puppy_ui_upload(rgb,w,76);
     puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;

@@ -15,20 +15,36 @@ part and receive distinct instance IDs. Undo removes one insertion at a time.
 ## Workspaces
 
 - **Assembly** shows occurrences and mates. Select an assembly in the Design
-  tree and choose **Open assembly**. Use **Insert** to place parts and
-  **Mate** to constrain how they move.
+  tree and choose **Open assembly**. Use **Insert** (I) or drag a part directly
+  from the Design tree onto an assembly row or into the open assembly viewport
+  (where a live 3D preview follows the cursor and drops at that exact 3D
+  position) to place occurrences, left-click and drag any ungrounded occurrence
+  directly in the 3D viewport to move it (release to commit as one Undo step,
+  or press `Escape` while dragging to cancel), click the **Collision stop**
+  icon or press `K` to toggle live 3D collision prevention (enabled by default;
+  stops dragged parts and 3D drop previews flush against other solids with
+  smooth face sliding and a **Contact** indicator / amber highlight, or allows
+  free overlap when turned off; you can also enable or disable collision per
+  occurrence directly from its Design tree row icon or right-click menu), press
+  M to constrain how they
+  move, and click the **Fit view** icon (`Home`) to frame the assembly.
 - **Part** shows the solid and its features with an icon-only toolbar (**New
   sketch**, **Edit sketch**, **Fillet / Chamfer edges**, **Loft**, **Feature
   history**, **Dimensions**, **− / + / Set value**, **Export STL**, **Export
-  STEP**, **Fit view**, **Objects**, **New part**, **New assembly**, and
-  **Next item**) and hover tooltips showing each action's name and shortcut.
+  STEP**, **Fit view**, and **Objects**) and hover tooltips showing each
+  action's name and shortcut.
   Clicking an already-selected 3D face, edge, or vertex a second time unselects
   it. Select a part in the tree and choose **Open part**, or click the **Edit
   sketch** icon to open its current sketch.
 - **Sketch** provides an icon-only 2D drawing toolbar (**Select**, **Line**,
-  **Corner rectangle**, **Center circle**, **3-point arc**, **Polygon**, **Fit
-  spline**, **Point**, **Extrude**, **Profile**, **Dimensions**, **Solid**, and
-  **Patterns**) with hover tooltips showing each tool's name and shortcut.
+  **Rectangle** dropdown: Corner / Center / 3-point / 3-point center rectangle,
+  **Circle** dropdown: Center / Diameter / 3-point circle / Ellipse, **Arc**
+  dropdown: 3-point / Tangent arc, **Polygon / Slot** dropdown, **Spline**
+  dropdown: Fit / Control / Periodic spline, **Point** dropdown: Point /
+  Construction point, plus **Extrude**, **Profile**, **Dimensions**, **Solid**,
+  and **Patterns**) with hover tooltips showing each active tool's name and
+  shortcut; clicking any chevron (`⌄`) or right-clicking a split tool button
+  opens its variant menu and remembers the chosen tool icon.
   Overlapping shapes and cutting lines automatically subdivide into separate
   selectable profile regions (highlighted with a translucent fill and orange
   outline). Click **Select**, press `Escape` while using a sketch primitive
@@ -57,7 +73,7 @@ In a narrow window the path can use the workspace names **Assembly**, **Part**, 
 **Sketch** to fit. The toolbar uses paged controls when it needs more space
 for the path.
 
-From Part, click a planar face in the viewport to highlight that face and its boundary outline, then click **Sketch**, **New sketch**, or press Shift+S to start a new sketch directly on it. Click directly on a sharp crease edge to highlight that edge in orange, then click **Edges** (or press H / Shift+H) to chamfer or fillet it immediately. With no face selected, **Sketch** (F12) edits the active sketch and **New sketch** (Shift+S) asks for **Top (XY)**, **Front (XZ)**, **Right (YZ)**, or **On face** (then click a face). Keys 1, 2, and 3 select a plane while the chooser is open. Escape cancels.
+From Part, click a planar face in the viewport to highlight that face and its boundary outline, then click **Sketch**, **New sketch**, or press Shift+S to start a new sketch directly on it. Hover or click any visible 3D edge (straight crease edges, curved/circular rims such as fillet end arcs or cylinder/hole rims, or visible sketch edges) to highlight it in orange with its measured length, then click **Edges** (or press H / Shift+H, or right-click directly on the edge) to chamfer or fillet straight or curved edges immediately. With no face selected, **Sketch** (F12) edits the active sketch and **New sketch** (Shift+S) asks for **Top (XY)**, **Front (XZ)**, **Right (YZ)**, or **On face** (then click a face). Keys 1, 2, and 3 select a plane while the chooser is open. Escape cancels.
 
 To move an existing v4 sketch, right-click its Design row in Part and
 choose **Sketch support**. Pick a reference plane or choose **On face**.
@@ -66,7 +82,9 @@ sketch. The edit keeps the sketch's local dimensions and feature references.
 Undo restores the earlier support. If the change would lose a projected
 edge, PuppyCAD keeps the original support.
 
-Save writes all of the items and their sketches to the same PCAD file.
+Save writes all of the items and their sketches to the same PCAD file. The
+**Save** icon lights up with an amber unsaved badge and underline whenever
+there are unsaved changes, and dims once all changes are saved.
 The curved arrows in the toolbar undo and redo edits. A dim arrow marks
 an unavailable action. Ctrl+Z and Ctrl+Y are available from the keyboard.
 
@@ -79,18 +97,18 @@ for the toolbar.
 
 The **Design** sidebar opens with the file, including a new empty sketch.
 The default part appears as **Part 1** when its name comes from the filename.
-Click a disclosure triangle to expand a part, sketch or group. Search by
+Click a disclosure triangle to expand a part, sketch or group. Creating or switching to another part or assembly preserves the current expand/collapse state of already open items rather than collapsing them. Search by
 name, type or ID to reveal matching records and their parents. Click a
 part, assembly or sketch row to open its workspace and update the
 breadcrumb. Other rows show their ID and available action.
 Right-click a sketch to choose
-**Edit sketch** or **Rename**, or right-click a part, assembly, feature, or occurrence to **Rename** it or see its available actions. Right-click a top-level part or assembly (or right-click **Save** / press Ctrl+Shift+S) to **Rename file** and save to a new `.pcad` filename without overwriting existing files.
+**Edit sketch** or **Rename**, or right-click a part, assembly, folder, feature, or occurrence to **Rename** it or see its available actions. Design tree item renames edit the name directly in place inside the row (also triggered by double-clicking a renameable row's name, or pressing F2 when no numeric field is active; press Enter or click outside to apply, Escape to cancel). Right-click empty space below the rows in the **Design** sidebar to create a **New part**, create a **New assembly**, create a **New folder** (created inside the selected folder when a folder is selected, or at the top level otherwise, with **New top-level folder** offered when a folder is selected), or **Rename file** (for standalone Biscuit studio files, **Rename file** is offered). Right-click a folder to create a nested **New folder**, **New part**, or **New assembly**, collapse/expand it, or **Rename** it. Drag a part directly onto an assembly row or into an open assembly viewport to insert an occurrence; drag a part, assembly, or folder onto a folder row (or empty space below rows) to organize items into folders. Right-click a top-level part or assembly (or right-click **Save** / press Ctrl+Shift+S) to **Rename file** and save to a new `.pcad` filename without overwriting existing files.
 Press Escape to dismiss the menu. With the tree focused, Up and Down
 select rows, Left and Right navigate branches, and Enter opens the selected
 action. Collapse the panel with **‹** or
 F3 and reopen it with **Design ›** or F3.
 
-In a v4 part, expand a sketch to select its geometry or inspect its
+In a v4 part, reference planes (**Top**, **Front**, **Right**) appear directly at the part level above sketches and features; expand a sketch to select its geometry or inspect its
 constraints and dimensions. **Edit sketch** opens that sketch in its
 owning part. Click the eye beside a sketch, or use **Show sketch** and
 **Hide sketch** in its context menu, to control whether it appears in
@@ -200,7 +218,7 @@ wiring. **Show all** restores it.
 Build from the repository root with the Flexscript bootstrap compiler on PATH.
 The build reads `flexscript-sdk.rev` and takes that revision from the Git-ignored
 clone at `workdir/flexscript/checkout`. To create it, clone a repository that
-contains the pinned commit from Flexscript's `master` branch, for example:
+contains the pinned Flexscript commit, for example:
 
 ```sh
 git clone https://github.com/J45k4/flexscript.git workdir/flexscript/checkout
@@ -430,8 +448,9 @@ Both sections must have a single outer loop. If the surface would cross
 itself, the picker stays open so you can choose another section.
 
 Choose **Edges** or press **H** to chamfer a solid. Choose **Fillet** or
-press **Shift+H** for a round. Click each visible straight edge to include
-it (or select an edge directly in Part mode first). Selected edges turn amber,
+press **Shift+H** for a round. Click each visible straight or curved sharp edge
+(including fillet end arcs, cylinder rims, circular hole rims, and circular boss
+base junctions) to include it, or select an edge directly in Part mode first. Selected edges turn amber,
 and clicking one again removes it. Click **Radius** / **Distance** (or press
 **D** / **F2**) to change the default 1 mm size and inspect the live 3D bevel
 or round preview before choosing **Apply** or pressing Enter. Press F2 on the
@@ -617,8 +636,8 @@ turns selected geometry into guides and excludes it from the profile.
 | Click + or − | Change the selected dimension by 1 mm. The keyboard also accepts keypad + and −. |
 | **Extrusion options** in the Design tree or F4 in Part mode | Reopen the extrusion preview to edit its operation, depth, direction or end condition. |
 | Sketch / Solid or V | Switch between the selected profile’s outer and inner outlines and the shaded solid. |
-| Left-click a solid | Select and highlight the clicked sharp corner vertex, straight crease edge, planar face, or smooth curved surface (such as a cylinder wall or fillet, with its boundary outline) on the nearest body or occurrence. Click empty space to clear the selection. Hovering over a visible face, curved surface, or sharp corner vertex in 3D (or a sketch vertex or edge/outline midpoint in 2D) highlights it live — edge midpoints show a yellow square marker, and moving horizontally or vertically from hovered reference points shows yellow dashed alignment guides and snaps while drawing. |
-| Right-click a selection | Open a context menu with available actions for a selected 3D vertex (**Center view here**, **Copy coordinates**, **New sketch...**, **Mate**, **Fix/Unfix**, **Fit view**, **Clear selection**), 3D edge (**Fillet edge**, **Chamfer edge**), 3D face (**New sketch on face**, **Normal to face**), or 2D sketch vertex (**Line from vertex**, **Circle at vertex**, **Rectangle from vertex**, **Dimensions & constraints**, **Center view here**, **Copy coordinates**). |
+| Left-click a solid | Select and highlight the clicked sharp corner vertex, straight or curved 3D edge (including circular rims and visible Part-view sketch edges, with measured length), planar face, or smooth curved surface (such as a cylinder wall or fillet, with its boundary outline) on the nearest body or occurrence. Click empty space or click the selected item again to clear the selection. Hovering over a visible 3D vertex, edge, face, or curved surface (or a sketch vertex, edge, or outline midpoint in 2D) highlights it live — edge midpoints show a yellow square marker, and moving horizontally or vertically from hovered reference points shows yellow dashed alignment guides and snaps while drawing. |
+| Right-click a selection | Open a context menu with available actions for a selected 3D vertex (**Center view here**, **Copy coordinates**, **New sketch...**, **Mate**, **Fix/Unfix**, **Fit view**, **Clear selection**), 3D edge (**Fillet edge**, **Chamfer edge**, **Copy length**), 3D face (**New sketch on face**, **Normal to face**), or 2D sketch vertex (**Line from vertex**, **Circle at vertex**, **Rectangle from vertex**, **Dimensions & constraints**, **Center view here**, **Copy coordinates**). Right-clicking directly on an unselected 3D vertex or edge selects it and opens its context menu. |
 | Middle-drag | Pan the 3D view. |
 | Right-drag | Orbit freely in 3D around the surface under the pointer (without a Z-up lock). A tangential drag at the viewport rim rolls the camera. |
 | Arrow keys, mouse wheel | Orbit and zoom the solid view. |
@@ -746,11 +765,14 @@ If a mate holds the occurrence, the panel shows its resulting placement.
 Ctrl+Z and Ctrl+Y undo and redo each accepted edit. **Back** returns to the
 occurrence details.
 
-To switch an occurrence's part definition, select it under **Occurrences**
-in the Design tree and choose **Replace part**. Click a part in the chooser,
+To switch an occurrence's part definition, select it directly under its
+assembly in the Design tree and choose **Replace part**. Click a part in the chooser,
 or use **Search parts** to filter the list. The occurrence retains its ID,
 placement, connectors and mates. Use **Cancel** or Escape to close the
-chooser. An invalid replacement leaves the existing assembly intact.
+chooser. An invalid replacement leaves the existing assembly intact. Right-click
+any occurrence row (or click its right-side collision icon) to choose
+**Disable collision** / **Enable collision** for that individual occurrence;
+the preference supports Undo/Redo and is saved in the `.pcad` file.
 
 To move or rotate a connector frame in a v4 assembly, expand **Connectors**
 in the Design tree and select the connector. Click an X, Y or Z value below

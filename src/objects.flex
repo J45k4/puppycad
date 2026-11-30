@@ -130,16 +130,24 @@ fn puppy_panel_rows(project,parts) {
         }
         puppy_panel_group(rows,mates,8,"Mates");
     }
-    let definitions=0;
-    if j_get(project,"assembly") {definitions=j_get(project,"parts");}
-    else if m_eq(j_string(item,"type"),"assembly") {definitions=j_get(project,"items");}
-    let definition=pc_first(definitions);let designs=cg_array();
-    while definition {
-        let id=j_string(definition,"id");let name=j_string(definition,"name");if !m_len(name) {name=id;}
-        if (!j_get(project,"items") || m_eq(j_string(definition,"type"),"part")) && (puppy_matches(name,query) || puppy_matches(id,query)) {
-            cg_push(designs,cg_v(4,name,definition));
+    let designs=cg_array();
+    if j_get(project,"assembly") {
+        let definition=pc_first(j_get(project,"parts"));
+        while definition {
+            let id=j_string(definition,"id");let name=j_string(definition,"name");if !m_len(name) {name=id;}
+            if puppy_matches(name,query) || puppy_matches(id,query) {cg_push(designs,cg_v(4,name,definition));}
+            definition=load64(definition+24);
         }
-        definition=load64(definition+24);
+    }else if m_eq(j_string(item,"type"),"assembly") {
+        let list=puppy_collect_items(j_get(project,"items"),cg_array());let di=0;
+        while di<cg_count(list) {
+            let definition=cg_at(list,di);
+            let id=j_string(definition,"id");let name=j_string(definition,"name");if !m_len(name) {name=id;}
+            if m_eq(j_string(definition,"type"),"part") && (puppy_matches(name,query) || puppy_matches(id,query)) {
+                cg_push(designs,cg_v(4,name,definition));
+            }
+            di=di+1;
+        }
     }
     puppy_panel_group(rows,designs,4,"Part definitions");
     let fields=cg_array();let index=0;
@@ -416,19 +424,32 @@ fn puppy_panel_click(x,y) {
 fn puppy_objects_event(event) {
     if puppy_design_available() {
         let kind=gui_event_kind(event);let x=puppy_pointer_x;let y=puppy_pointer_y-76;
+        if puppy_design_drag_event(event) {return 1;}
         if puppy_design_menu_event(event,x,y) {return 1;}
         let inside=x>=0 && x<puppy_design_width() && y>=0;
         if !puppy_design_open {inside=x>=0 && x<85 && y>=0 && y<28;}
         if kind==GUI_MOUSE_DOWN && !puppy_button {
             if inside {
-                if gui_event_button(event)==1 {if puppy_design_open {puppy_design_click(x,y);}else {puppy_design_toggle();}}
-                if gui_event_button(event)==3 && puppy_design_open {return puppy_design_context(x,y);}
+                if gui_event_button(event)==1 {
+                    if puppy_design_open {
+                        if !puppy_design_drag_try_arm(x,y) {puppy_design_click(x,y);}
+                    }else {puppy_design_toggle();}
+                }
+                if gui_event_button(event)==3 && puppy_design_open {puppy_design_click_time=0;return puppy_design_context(x,y);}
                 return 1;
-            }puppy_design_focus=0;puppy_search_focus(0);
+            }puppy_design_focus=0;puppy_design_click_time=0;puppy_search_focus(0);
         }
         if inside && kind==GUI_WHEEL && puppy_design_open {puppy_design_scroll=puppy_design_scroll-gui_event_dy(event)*3;puppy_tree_dirty=1;return 1;}
         if kind==GUI_KEY_DOWN && puppy_design_focus && puppy_sheet_setting<0 && !puppy_search_active && !(gui_event_modifiers(event)&0x3c3) {
-            let key=gui_event_code(event);if key==40 || (key>=79 && key<=82) {return puppy_design_navigation(key);}
+            let key=gui_event_code(event);
+            if key==59 && puppy_design_open && !puppy_assembly_choice_kind {
+                let project=cad_project_open(puppy_history+24);
+                if !puppy_active_field(project) {
+                    let row=puppy_design_selected(puppy_design_rows(project));
+                    if puppy_design_renameable(row) {return puppy_rename_item_begin(project,row);}
+                }
+            }
+            if key==40 || (key>=79 && key<=82) {return puppy_design_navigation(key);}
         }
         return puppy_search_event(event);
     }
