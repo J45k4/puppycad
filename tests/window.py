@@ -67,6 +67,12 @@ with tempfile.TemporaryDirectory() as tmp:
         def title(window):
             return subprocess.run(['xprop', '-id', hex(window), '_NET_WM_NAME'], text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
 
+        def load_pcad(path):
+            raw = Path(path).read_bytes()
+            if raw[:4] == b'PCAD':
+                return json.loads(subprocess.check_output([output_dir/'puppycad', '--dump', path]))
+            return json.loads(raw)
+
         def open_app(path, ready="selects a dimension", *, design_tree=False):
             if path is None:
                 process = subprocess.Popen([root/"run.sh"], cwd=tmp)
@@ -724,7 +730,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert part_sketch_pixels("part-front-plane-sketch.png")>100
         key("Control_L+s")
         verify(window,"Saved")
-        document=json.loads(plane_path.read_bytes())
+        assert plane_path.read_bytes()[:4]==b"PCAD"
+        document=load_pcad(plane_path)
         graph=document["items"][0]["data"]["cad"]
         new_sketch=next(n for n in graph["nodes"] if n["id"]=="native-sketch-2")
         assert new_sketch["targetId"]=="plane-front"
@@ -10081,7 +10088,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         # Live 3D collision stop mode: blocks dragged occurrences and 3D drop previews from penetrating other parts.
-        col_path = Path(tmp) / 'collision.pcad'
+        col_path = Path(tmp) / 'collision.json'
         app, window = open_app(col_path, 'Click two rectangle corners', design_tree=True)
         click(window, 460, 320)
         click(window, 620, 440)
@@ -10100,6 +10107,7 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window, 'Top view')
         key('Control_L+s')
         verify(window, 'Saved')
+        assert col_path.read_bytes()[:1] == b'{'
         col_doc0 = json.loads(col_path.read_text())
         t0_b1 = col_doc0['items'][1]['data']['instances'][0]['transform']['translation']
         t0_b2 = col_doc0['items'][1]['data']['instances'][1]['transform']['translation']
@@ -10309,14 +10317,14 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window, 'Saved JSON: collision-bin.json')
         json_dst = Path(tmp) / 'collision-bin.json'
         assert json_dst.exists() and len(json.loads(json_dst.read_text())['items'][1]['data']['instances']) == 3
-        # Create a brand-new project with Ctrl+N, verifying toolbar prompt renders in a servo-less assembly, existing-file protection, and fresh document save.
+        # Create a brand-new project with Ctrl+N: bare names default to binary .pcad, while .pcad.json/.json writes JSON.
         key('Control_L+n')
         verify(window, 'New project')
         new_bar_img = output_dir / 'new-project-bar.png'
         subprocess.run(['magick', 'import', '-window', hex(window), new_bar_img], check=True)
         with Image.open(new_bar_img) as nbim:
             assert nbim.convert('RGB').getpixel((300, 55)) == (20, 30, 34)
-        type_value('collision')
+        type_value('collision-bin')
         key('Return')
         verify(window, 'File already exists')
         key('Control_L+a')
@@ -10327,9 +10335,21 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window, 'Saved')
         fresh_dst = Path(tmp) / 'fresh-proj.pcad'
         assert fresh_dst.exists() and col_path.exists()
-        fresh_saved = json.loads(fresh_dst.read_text())
+        assert fresh_dst.read_bytes()[:4] == b'PCAD'
+        fresh_saved = load_pcad(fresh_dst)
         assert fresh_saved['items'][0]['name'] == 'fresh-proj'
         assert [n['name'] for n in fresh_saved['items'][0]['data']['cad']['nodes']] == ['Top', 'Front', 'Right']
+        key('Control_L+n')
+        verify(window, 'New project')
+        key('Control_L+a')
+        type_value('fresh-json.pcad.json')
+        key('Return')
+        verify(window, 'New project: fresh-json.pcad.json')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        fresh_json_dst = Path(tmp) / 'fresh-json.pcad.json'
+        assert fresh_json_dst.exists() and fresh_json_dst.read_bytes()[:1] == b'{'
+        assert json.loads(fresh_json_dst.read_text())['items'][0]['name'] == 'fresh-json'
         # Shift+N creates a new Part with 0 automatic sketches, visible reference planes with Design-tree eye toggle, and 3D sketch orbit + N normal view.
         key('Shift_L+n')
         verify(window, 'Created Part 2')

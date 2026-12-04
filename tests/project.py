@@ -1141,12 +1141,16 @@ def check_step_import(editor, directory, libs):
     expected=json.loads((fixtures/"step-bracket.pcad").read_bytes())
     listing=subprocess.check_output([editor,"--step-bodies",source])
     assert json.loads(listing)==[dict(id=900001,name="Puppy's L Ø")]
-    drawing=directory/"import.pcad"
+    drawing=directory/"import.json"
     subprocess.run([editor,"--import-step",source,drawing],check=True)
     assert json.loads(drawing.read_bytes())==expected
+    drawing_bin=directory/"import.pcad"
+    subprocess.run([editor,"--import-step",source,drawing_bin],check=True)
+    assert drawing_bin.read_bytes()[:4]==b"PCAD"
+    assert json.loads(subprocess.check_output([editor,"--dump",drawing_bin]))==expected
     assert expected["nodes"][0]["import"]["sha256"]==hashlib.sha256(source.read_bytes()).hexdigest()
     mesh=directory/"imported-bracket.stl"
-    subprocess.run([editor,"--export",drawing,mesh],check=True)
+    subprocess.run([editor,"--export",drawing_bin,mesh],check=True)
     bounds,volume=triangulation(mesh)
     assert bounds==[(0,20),(0,20),(0,5)] and abs(volume-1500)<.001
     if os.environ.get("PUPPYCAD_TEST_FREECAD"):
@@ -1182,11 +1186,15 @@ def check_step_import(editor, directory, libs):
         assert proc.returncode and reason in proc.stderr and not out.exists(),proc
 
     source=fixtures/"step-mounts.step"
-    drawing=directory/"mounts.pcad"
+    drawing=directory/"mounts.json"
     subprocess.run([editor,"--import-step",source,drawing,"--assembly"],check=True)
     assert json.loads(drawing.read_bytes())==json.loads((fixtures/"step-mounts.pcad").read_bytes())
+    mounts_bin=directory/"mounts.pcad"
+    subprocess.run([editor,"--import-step",source,mounts_bin,"--assembly"],check=True)
+    assert mounts_bin.read_bytes()[:4]==b"PCAD"
+    assert json.loads(subprocess.check_output([editor,"--dump",mounts_bin]))==json.loads((fixtures/"step-mounts.pcad").read_bytes())
     package=directory/"mounts.3mf"
-    subprocess.run([editor,"--export",drawing,package],check=True)
+    subprocess.run([editor,"--export",mounts_bin,package],check=True)
     bodies=package_geometry(package)[1]
     assert len(bodies)==2
     assert [box for _,(box,_) in bodies]==[[(0,20),(0,20),(0,5)],[(60,80),(30,50),(5,10)]]
@@ -1202,7 +1210,8 @@ def check_step_import(editor, directory, libs):
                        .replace("('bracket','L bracket'","('world','L bracket'"))
     imported=directory/"duplicate-occurrence.pcad"
     subprocess.run([editor,"--import-step",renamed,imported,"--assembly"],check=True)
-    model=json.loads(imported.read_bytes())
+    assert imported.read_bytes()[:4]==b"PCAD"
+    model=json.loads(subprocess.check_output([editor,"--dump",imported]))
     assert model["parts"][0]["id"]=="step-part-302"
     left,right=model["assembly"]["instances"]
     assert left["id"]=="left" and right["id"]=="step-occurrence-420" and right["step_id"]=="left"
@@ -1395,6 +1404,25 @@ def run(directory):
     before = stl.read_bytes()
     result = subprocess.run([editor, "--export", FIXTURES/"splines.pcad", stl], capture_output=True)
     assert result.returncode and stl.read_bytes() == before
+
+    # Binary .pcad container and .json conversion / roundtrip parity.
+    src_json = FIXTURES/"assembly.pcad"
+    packed_pcad = directory/"packed.pcad"
+    unpacked_json = directory/"unpacked.json"
+    rt_bin = directory/"rt-bin.pcad"
+    rt_json = directory/"rt-json.json"
+    subprocess.run([editor, "--pack", src_json, packed_pcad], check=True)
+    assert packed_pcad.read_bytes()[:4] == b"PCAD"
+    insp = subprocess.run([editor, "--inspect", packed_pcad], text=True, capture_output=True, check=True).stdout
+    assert "[META v1]" in insp and "[IR01 v1]" in insp, insp
+    subprocess.run([editor, "--unpack", packed_pcad, unpacked_json], check=True)
+    assert json.loads(unpacked_json.read_bytes()) == json.loads(src_json.read_bytes())
+    subprocess.run([editor, "--roundtrip", packed_pcad, rt_bin], check=True)
+    assert rt_bin.read_bytes()[:4] == b"PCAD"
+    assert json.loads(subprocess.check_output([editor, "--dump", rt_bin])) == json.loads(src_json.read_bytes())
+    subprocess.run([editor, "--roundtrip", packed_pcad, rt_json], check=True)
+    assert json.loads(rt_json.read_bytes()) == json.loads(src_json.read_bytes())
+
     print("v4 round trips, profiles, face attachments, dimension edits, STEP, STL/3MF topology and failed-export preservation passed")
 
 

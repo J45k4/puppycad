@@ -1,6 +1,6 @@
 # PuppyCAD
 
-PuppyCAD is a native Flexscript CAD editor for a single `.pcad` file. The application
+PuppyCAD is a native Flexscript CAD editor for a single `.pcad` or `.json` file. The application
 starts at [main.flex](main.flex). Its window, viewport and editing tools live in
 [src/](src/). The editor and Biscuit share the CAD solver and manufacturing code
 from Flexscript's `libs/cad/` and generic 3D utilities from `libs/render/`.
@@ -16,8 +16,10 @@ on your PATH. Then run from the repository root.
 ```
 
 The launcher builds and opens the native editor. Running `./run.sh` with no
-arguments opens `untitled.pcad` in the current directory. An unused filename
-starts a blank part. Ctrl+S saves to that path.
+arguments opens `untitled.pcad` in the current directory. New `.pcad` files
+default to the compact binary container format, while `.json` (and `.pcad.json`)
+files write plain JSON; existing JSON `.pcad` files and Biscuit standalone
+documents are auto-detected on open. Ctrl+S saves to that path.
 The same executable exports existing drawings headlessly.
 
 ```sh

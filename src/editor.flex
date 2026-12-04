@@ -317,7 +317,8 @@ fn puppy_add_folder(project,parent_id) {
 }
 fn puppy_export_shortcut(project,extension) {
     let base=puppy_path;let n=m_len(base);
-    if n>=5 && (m_eq(base+n-5,".pcad") || m_eq(base+n-5,".json")) {base=m_slice(base,n-5);}
+    if n>=10 && m_eq(base+n-10,".pcad.json") {base=m_slice(base,n-10);}
+    else if n>=5 && (m_eq(base+n-5,".pcad") || m_eq(base+n-5,".json")) {base=m_slice(base,n-5);}
     let out=puppy_export(project,m_cat(base,extension),1);
     if !out {return puppy_title(project,cg_error);}
     return puppy_title(project,m_cat("Exported ",out));
