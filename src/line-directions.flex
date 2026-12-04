@@ -76,10 +76,10 @@ fn puppy_direction_available() {
         || puppy_direction_has_curve_anchor(project,0) || puppy_direction_has_curve_anchor(project,1)
         || puppy_direction_has_normal(project);
 }
-fn puppy_direction_button_left(w) {return w-128;}
+fn puppy_direction_button_left(w) {return w-170;}
 fn puppy_direction_draw(rgb,w) {
     let x=puppy_direction_button_left(w);
-    puppy_bar_rect(rgb,w,x,7,116,26,48,68,70);return puppy_bar_text(rgb,w,x+8,25,"Relations",w-12);
+    puppy_bar_rect(rgb,w,x,7,116,26,48,68,70);return puppy_bar_text(rgb,w,x+8,25,"Relations",w-54);
 }
 fn puppy_direction_name() {
     if puppy_direction_mode==2 {return "Parallel";}

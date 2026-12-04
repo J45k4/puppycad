@@ -105,7 +105,9 @@ fn puppy_step_can_open(project) {
 }
 fn puppy_step_prompt(project) {
     if !puppy_step_can_open(project) {return puppy_title(project,"Open STEP into a new drawing or a standalone PCAD design");}
-    puppy_step_path_entry=1;puppy_number_text=puppy_snapshot("");puppy_number_cursor=0;puppy_number_selected=0;
+    puppy_step_path_entry=1;if puppy_number_text {puppy_drop(puppy_number_text);}
+    puppy_number_text=puppy_snapshot("");puppy_number_cursor=0;puppy_number_anchor=0;puppy_number_scroll=0;puppy_number_drag=0;
+    puppy_number_click_time=0;puppy_number_click_count=0;puppy_caret_reset();
     gui_text_focus(load64(puppy_device),2);return puppy_title(project,"Open STEP file   |   Enter a path");
 }
 fn puppy_step_offer_assembly(project) {
@@ -152,7 +154,7 @@ fn puppy_step_event(event) {
         }
         if kind==GUI_MOUSE_MOVE && puppy_button {return puppy_view_move(x,y);}
         if puppy_button && (kind==GUI_MOUSE_UP || (kind==GUI_FOCUS && !gui_event_code(event))) {return puppy_view_end(0);}
-        if kind==GUI_WHEEL {puppy_zoom=puppy_limit(puppy_zoom-gui_event_dy(event)*15,120,800);}
+        if kind==GUI_WHEEL {puppy_zoom_wheel(gui_event_dy(event));}
     }
     return kind!=GUI_RESIZE && kind!=GUI_EXPOSE;
 }

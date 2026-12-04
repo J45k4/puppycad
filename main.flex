@@ -7,10 +7,99 @@ import "cad/project-access.flex";
 import "cad/studio-edit.flex";
 import "src/files.flex";
 import "src/editor.flex";
+import "src/mcp-server.flex";
 
 fn puppy_error(message) {m_print(2,m_cat("PuppyCAD: ",m_cat(message,"\n")));return 1;}
 
+fn puppy_load_pcad_source(path) {
+    let raw=puppy_read_bytes(path);
+    if !raw {return 0;}
+    let ptr=load64(raw);let len=load64(raw+8);
+    if puppy_is_binary_pcad(ptr,len) {
+        cg_begin();
+        let doc=puppy_bin_unpack_doc(ptr,len);
+        if !doc {return 0;}
+        puppy_file_binary=1;
+        return j_encode(doc);
+    }
+    puppy_file_binary=0;
+    return puppy_read(path);
+}
+
+fn puppy_live_cli(argc,argv) {
+    cg_begin();
+    let idx=2;let sock="";
+    if idx+1<argc && m_eq(load64(argv+idx*8),"--socket") {
+        sock=load64(argv+(idx+1)*8);idx=idx+2;
+    }
+    if idx>=argc {
+        return puppy_error("Usage: puppycad --live [--socket PATH] status|inspect|query|save|undo|redo|view PRESET|screenshot OUT.png [VIEW]|apply JSON_OR_FILE|set-doc JSON_OR_FILE|rpc JSON_OR_FILE");
+    }
+    let sub=load64(argv+idx*8);
+    let req=0;
+    if m_eq(sub,"status") || m_eq(sub,"inspect") || m_eq(sub,"query")
+        || m_eq(sub,"save") || m_eq(sub,"undo") || m_eq(sub,"redo") {
+        let o=j_object();cg_j_text(o,"cmd",sub);req=j_encode(o);
+    }else if m_eq(sub,"view") {
+        let o=j_object();cg_j_text(o,"cmd","view");
+        let preset="fit";if idx+1<argc {preset=load64(argv+(idx+1)*8);}
+        cg_j_text(o,"preset",preset);req=j_encode(o);
+    }else if m_eq(sub,"screenshot") {
+        if idx+1>=argc {return puppy_error("Expected output PNG path: puppycad --live screenshot OUT.png [VIEW]");}
+        let o=j_object();cg_j_text(o,"cmd","screenshot");
+        cg_j_text(o,"out",load64(argv+(idx+1)*8));
+        if idx+2<argc {cg_j_text(o,"view",load64(argv+(idx+2)*8));}
+        req=j_encode(o);
+    }else if m_eq(sub,"apply") || m_eq(sub,"set-doc") || m_eq(sub,"rpc") {
+        let src=0;
+        if idx+1>=argc || m_eq(load64(argv+(idx+1)*8),"-") {src=puppy_read_stdin();}
+        else {
+            let arg=load64(argv+(idx+1)*8);
+            let first=load8(arg);
+            if first==123 || first==91 {src=arg;}
+            else {src=puppy_load_pcad_source(arg);}
+        }
+        if !src || !m_len(src) {if cg_error {return puppy_error(cg_error);}return puppy_error("Cannot read JSON input");}
+        if m_eq(sub,"rpc") {req=src;}
+        else {
+            let parsed=j_parse(src);
+            if !parsed {return puppy_error("Invalid JSON payload");}
+            let o=j_object();
+            if m_eq(sub,"apply") {
+                cg_j_text(o,"cmd","apply");
+                if j_kind(parsed)==3 {j_add(o,"ops",parsed);}
+                else if j_kind(parsed)==4 && j_get(parsed,"ops") {
+                    j_add(o,"ops",j_get(parsed,"ops"));
+                    if j_get(parsed,"save") {j_add(o,"save",j_get(parsed,"save"));}
+                }else if j_kind(parsed)==4 {
+                    let arr=j_array();j_add(arr,0,parsed);j_add(o,"ops",arr);
+                }else {return puppy_error("Expected JSON op object or ops array");}
+            }else {
+                cg_j_text(o,"cmd","set_doc");
+                if j_kind(parsed)==4 && j_get(parsed,"document") {
+                    j_add(o,"document",j_get(parsed,"document"));
+                    if j_get(parsed,"save") {j_add(o,"save",j_get(parsed,"save"));}
+                    if j_get(parsed,"fit") {j_add(o,"fit",j_get(parsed,"fit"));}
+                }else {j_add(o,"document",parsed);}
+            }
+            req=j_encode(o);
+        }
+    }else {
+        return puppy_error(m_cat("Unknown --live subcommand: ",sub));
+    }
+    let resp=puppy_live_client_rpc(sock,req);
+    if !resp {return puppy_error(cg_error);}
+    m_print(1,resp);
+    let rlen=m_len(resp);
+    if !rlen || load8(resp+rlen-1)!=10 {m_print(1,"\n");}
+    let parsed_resp=j_parse(resp);
+    if parsed_resp && !j_value(j_get(parsed_resp,"ok")) {return 1;}
+    return 0;
+}
+
 fn main(argc,argv) {
+    if argc>=2 && m_eq(load64(argv+8),"--live") {return puppy_live_cli(argc,argv);}
+    if argc>=2 && m_eq(load64(argv+8),"--mcp") {return puppy_mcp_cli(argc,argv);}
     if argc==2 {
         let path=load64(argv+8);let ext=puppy_step_extension(path);
         if ext>=0 {
@@ -19,18 +108,34 @@ fn main(argc,argv) {
             while !syscall(6,destination,stat,0,0,0,0) {destination=m_cat(stem,m_cat("-",m_cat(m_int(n),".pcad")));n=n+1;}
             return puppy_editor(destination,0,cad_project_new(puppy_step_basename(stem)),0);
         }
-        let source=puppy_read(path);
+        cg_begin();
+        let source=puppy_load_pcad_source(path);
         if !source {
+            if cg_error {return puppy_error(cg_error);}
             if syscall(6,path,m_take(144),0,0,0,0)!=-2 {return puppy_error("Cannot read project file");}
             let start=0;let end=m_len(path);let i=0;
             while i<end {if load8(path+i)==47 {start=i+1;}i=i+1;}
-            if end-start>=5 && m_eq(path+end-5,".pcad") {end=end-5;}
+            if end-start>=5 && (m_eq(path+end-5,".pcad") || m_eq(path+end-5,".json")) {end=end-5;}
             let name="Untitled";if end>start {name=m_slice(path+start,end-start);}
             return puppy_editor(path,0,cad_project_new(name),0);
         }
         let report=cad_project_inspect_source(source);
         if !report {return puppy_error(cg_error);}
         return puppy_editor(path,source,j_get(report,"document"),report);
+    }
+    if argc==3 && (m_eq(load64(argv+8),"--inspect") || m_eq(load64(argv+8),"--dump")) {
+        let cmd=load64(argv+8);let path=load64(argv+16);
+        let raw=puppy_read_bytes(path);
+        if !raw {return puppy_error("Cannot open input file");}
+        cg_begin();
+        if m_eq(cmd,"--inspect") {
+            let summary=puppy_bin_inspect_text(load64(raw),load64(raw+8));
+            if !summary {return puppy_error(cg_error);}
+            m_print(1,summary);return 0;
+        }
+        let doc=puppy_bin_unpack_doc(load64(raw),load64(raw+8));
+        if !doc {return puppy_error(cg_error);}
+        m_print(1,j_encode(doc));m_print(1,"\n");return 0;
     }
     if argc==3 && m_eq(load64(argv+8),"--step-bodies") || (argc>=4 && argc<=6) && m_eq(load64(argv+8),"--import-step") {
         let path=load64(argv+16);let source=puppy_read_limit(path,2097152);if !source {return puppy_error("Choose a readable STEP file up to 2 MiB");}
@@ -54,9 +159,32 @@ fn main(argc,argv) {
         if !temp {return puppy_error("Cannot write imported drawing");}
         if syscall(316,-100,temp,-100,output,1,0) {syscall(87,temp,0,0,0,0,0);return puppy_error("Choose a new output file");}return 0;
     }
-    if argc!=4 && argc!=6 {return puppy_error("Usage: puppycad FILE.pcad | FILE.step\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]");}
-    let command=load64(argv+8);let source=puppy_read(load64(argv+16));let output=load64(argv+24);
-    if !source {return puppy_error("Cannot open input file");}
+    if argc!=4 && argc!=6 {return puppy_error("Usage: puppycad FILE.pcad | FILE.json | FILE.step\n       puppycad --live [--socket PATH] status|inspect|query|save|undo|redo|view|screenshot|apply|set-doc\n       puppycad --mcp [--socket PATH]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --pack INPUT.json OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json\n       puppycad --inspect FILE.pcad | --dump FILE.pcad\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]");}
+    let command=load64(argv+8);let in_path=load64(argv+16);let output=load64(argv+24);
+    cg_begin();
+    if argc==4 && m_eq(command,"--pack") {
+        let raw_in=puppy_read_bytes(in_path);
+        if !raw_in {return puppy_error("Cannot open input file");}
+        let src=puppy_load_pcad_source(in_path);
+        if !src {return puppy_error(cg_error);}
+        let doc=j_parse(src);if !doc {return puppy_error("Invalid PCAD document");}
+        let packed=puppy_bin_pack(doc,0);
+        if !packed {return puppy_error(cg_error);}
+        if !puppy_write(output,load64(packed),load64(packed+8)) {return puppy_error("Cannot write binary PCAD output");}
+        m_print(1,m_cat("Packed ",m_cat(m_int(load64(raw_in+8)),m_cat(" -> ",m_cat(m_int(load64(packed+8))," bytes\n")))));
+        return 0;
+    }
+    if argc==4 && m_eq(command,"--unpack") {
+        let raw_in=puppy_read_bytes(in_path);
+        if !raw_in {return puppy_error("Cannot open input file");}
+        let doc=puppy_bin_unpack_doc(load64(raw_in),load64(raw_in+8));
+        if !doc {return puppy_error(cg_error);}
+        let text=j_encode(doc);
+        if !puppy_write(output,text,m_len(text)) {return puppy_error("Cannot write JSON output");}
+        return 0;
+    }
+    let source=puppy_load_pcad_source(in_path);
+    if !source {if cg_error {return puppy_error(cg_error);}return puppy_error("Cannot open input file");}
     if argc==4 && m_eq(command,"--roundtrip") {
         let report=cad_project_inspect_source(source);
         if !report {return puppy_error(cg_error);}

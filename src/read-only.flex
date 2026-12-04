@@ -58,7 +58,7 @@ fn puppy_reader_begin(report,source) {
 }
 fn puppy_reader_bar(rgb,w) {
     puppy_bar_rect(rgb,w,0,0,w,76,30,43,47);
-    puppy_bar_text(rgb,w,12,25,"Read-only",92);puppy_bar_text(rgb,w,103,25,puppy_reader_reason(),w-8);
+    puppy_bar_text(rgb,w,12,25,"Read-only",92);puppy_bar_text(rgb,w,103,25,puppy_reader_reason(),w-54);
     if puppy_reader_preview {
         let switch="File source";if puppy_reader_source {switch="Preview";}
         puppy_bar_button(rgb,w,12,92,switch);
@@ -73,6 +73,7 @@ fn puppy_reader_bar(rgb,w) {
         puppy_bar_button(rgb,w,x,72,minus);puppy_bar_button(rgb,w,x+80,72,plus);
         puppy_bar_text(rgb,w,x+163,60,puppy_reader_view_name(),w-8);
     }
+    puppy_bar_close(rgb,w);
     puppy_bar_rect(rgb,w,0,75,w,1,73,96,95);return 1;
 }
 fn puppy_reader_index(w) {
@@ -97,7 +98,7 @@ fn puppy_reader_scroll(delta) {
     puppy_reader_line=puppy_limit(puppy_reader_line+delta,0,puppy_limit(puppy_reader_count-puppy_reader_page(),0,puppy_reader_count));
     return 1;
 }
-fn puppy_reader_draw_source(w,h) {
+fn puppy_reader_draw_source(w,h,do_swap) {
     let window=load64(puppy_device);let width=gui_width(window);let height=gui_height(window);
     if width<1 || height<1 {return 1;}
     puppy_reader_index(width);puppy_reader_scroll(0);
@@ -123,7 +124,7 @@ fn puppy_reader_draw_source(w,h) {
     puppy_ui_upload(pixels,width,height);puppy_toolbar_dirty=1;
     render_gl(puppy_device,"glViewport",0,0,w,h,0,0);
     render_gl(puppy_device,"glDisable",0x0b71,0,0,0,0,0);render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
-    return render_draw(puppy_device,puppy_toolbar_vao,4,0,3) && gui_gl_swap(window);
+    return render_draw(puppy_device,puppy_toolbar_vao,4,0,3) && puppy_finish_frame(window,do_swap);
 }
 fn puppy_reader_sketch_zoom(steps) {
     let step=puppy_limit(puppy_draft_scale/4,1,8000);
@@ -133,20 +134,33 @@ fn puppy_reader_event(event) {
     let kind=gui_event_kind(event);let key=gui_event_code(event);
     if kind==GUI_CLOSE || kind==GUI_QUIT {return 0;}
     if kind==GUI_RESIZE || kind==GUI_EXPOSE {return 2;}
+    if kind==GUI_MOUSE_MOVE {
+        let hid=0;
+        if puppy_close_button_hit(gui_width(load64(puppy_device)),gui_event_x(event),gui_event_y(event)) {hid=102;}
+        if hid!=puppy_toolbar_hover_id {puppy_toolbar_hover_id=hid;puppy_toolbar_dirty=1;return 2;}
+        return 1;
+    }
+    if kind==GUI_FOCUS && !key {
+        if puppy_toolbar_hover_id {puppy_toolbar_hover_id=0;puppy_toolbar_dirty=1;return 2;}
+        return 1;
+    }
     if kind==GUI_WHEEL {
         if !puppy_reader_source && puppy_reader_preview==2 {puppy_reader_sketch_zoom(gui_event_dy(event));}
         else if puppy_reader_source {puppy_reader_scroll(-3*gui_event_dy(event));}
-        else {puppy_zoom=puppy_limit(puppy_zoom-gui_event_dy(event)*15,120,800);}
+        else {puppy_zoom_wheel(gui_event_dy(event));}
         return 2;
     }
-    if kind==GUI_MOUSE_DOWN && gui_event_button(event)==1 && gui_event_y(event)>=42 && gui_event_y(event)<68 {
-        let x=gui_event_x(event);let left=12;if puppy_reader_preview {left=112;}
-        if puppy_reader_preview && x>=12 && x<104 {key=43;}
-        else {
-            let size=72;if puppy_reader_source {size=65;}
-            if x>=left && x<left+size {key=75;}
-            else if x>=left+size+8 && x<left+2*size+8 {key=78;}else {return 1;}
-        }
+    if kind==GUI_MOUSE_DOWN && gui_event_button(event)==1 {
+        if puppy_close_button_hit(gui_width(load64(puppy_device)),gui_event_x(event),gui_event_y(event)) {return 0;}
+        if gui_event_y(event)>=42 && gui_event_y(event)<68 {
+            let x=gui_event_x(event);let left=12;if puppy_reader_preview {left=112;}
+            if puppy_reader_preview && x>=12 && x<104 {key=43;}
+            else {
+                let size=72;if puppy_reader_source {size=65;}
+                if x>=left && x<left+size {key=75;}
+                else if x>=left+size+8 && x<left+2*size+8 {key=78;}else {return 1;}
+            }
+        }else {return 1;}
     }else if kind!=GUI_KEY_DOWN {return 1;}
     if key==GUI_KEY_ESCAPE {return 0;}
     if gui_event_modifiers(event)&0x3c0 {return 1;}

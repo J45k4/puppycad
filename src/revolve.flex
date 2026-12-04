@@ -99,7 +99,7 @@ fn puppy_revolve_key(project,key,mods) {
         let text=".";
         if key>=30 && key<=39 {text=m_int((key-29)%10);}
         if key>=89 && key<=98 {text=m_int((key-88)%10);}
-        puppy_text_open(project,text);puppy_number_selected=0;return puppy_revolve_preview(project);
+        puppy_text_open(project,text);puppy_number_anchor=puppy_number_cursor;return puppy_revolve_preview(project);
     }
     return 1;
 }

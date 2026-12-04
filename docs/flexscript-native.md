@@ -1,12 +1,12 @@
 # Native Flexscript editor
 
-The editor opens a single `.pcad` file in PuppyCAD v4 or Biscuit standalone schema version 1 per window on Linux.
+The editor opens a single `.pcad` file in PuppyCAD v4 or Biscuit standalone schema version 1 per window on Linux. Its shared 3D viewport primitives (orbit basis, ray unprojection/picking, studio shader, and OpenGL PNG capture) live upstream in Flexscript's `libs/render/`.
 Use `./run.sh drawing.pcad` to build and open a file, or `./run.sh` to open
 `untitled.pcad` in the current directory. Save writes back to that path.
 If a v4 drawing contains several top-level parts or assemblies, **Next item** or F6
 switches between them inside the same window. Save remembers the selection.
 
-**New part** (Shift+N) adds a part with a blank XY sketch to the open file.
+**New part** (Shift+N) adds a clean part containing only its default reference planes (**Top**, **Front**, **Right**) with no automatic empty sketch. Click **New sketch** (`Shift+S`) or click/right-click any reference plane (in the Design tree or directly in the 3D viewport during plane selection) to start a sketch.
 **New assembly** (Shift+A) adds an empty assembly to that file. In an
 assembly, click **Part** or press P to choose a part from the drawing.
 **Insert** or I places an instance. Repeated insertions reference the same
@@ -14,48 +14,100 @@ part and receive distinct instance IDs. Undo removes one insertion at a time.
 
 ## Workspaces
 
-- **Assembly** shows occurrences and mates. Select an assembly in the Design
-  tree and choose **Open assembly**. Use **Insert** (I) or drag a part directly
-  from the Design tree onto an assembly row or into the open assembly viewport
-  (where a live 3D preview follows the cursor and drops at that exact 3D
-  position) to place occurrences, left-click and drag any ungrounded occurrence
-  directly in the 3D viewport to move it (release to commit as one Undo step,
-  or press `Escape` while dragging to cancel), click the **Collision stop**
-  icon or press `K` to toggle live 3D collision prevention (enabled by default;
-  stops dragged parts and 3D drop previews flush against other solids with
-  smooth face sliding and a **Contact** indicator / amber highlight, or allows
-  free overlap when turned off; you can also enable or disable collision per
-  occurrence directly from its Design tree row icon or right-click menu), press
-  M to constrain how they
-  move, and click the **Fit view** icon (`Home`) to frame the assembly.
-- **Part** shows the solid and its features with an icon-only toolbar (**New
+- **Assembly** shows occurrences and mates with an icon-only toolbar
+  (**Fastened mate**, **Revolute mate**, **Slider mate**, **Collision stop**,
+  and **Fit view**) with hover tooltips explaining what each button does.
+  Select an assembly in the Design tree and choose **Open assembly**. Drag a
+  part directly from the Design tree onto an assembly row or into the open
+  assembly viewport (where a live 3D preview follows the cursor and drops at
+  that exact 3D position) — or press `I` (`P` cycles the part) — to place
+  occurrences. Left-click and drag any ungrounded occurrence directly in the
+  3D viewport to move it (if it is mated to other ungrounded occurrences, the
+  whole connected mated group moves together in lockstep; release to commit as
+  one Undo step, or press `Escape` while dragging to cancel). Click **Fastened**, **Revolute**, or
+  **Slider** mate in the toolbar to open the floating **Mate** panel beside the
+  Design tree: hovering any part shows a live 3D mate connector gizmo (ring,
+  quadrant disc, RGB local X/Y/Z axes, and face corner/midpoint snap
+  indicators), clicking picks connectors 1 and 2 into the panel's **Mate
+  connectors** list with a live solved 3D preview, and the panel lets you
+  switch mate type, remove/re-pick either connector, **Flip** the primary axis
+  (`F`), **Rotate 90°** (`R`), **Solve**, **Ground** (`G`), or accept (`✓` /
+  `Enter`) and cancel (`✕` / `Escape`). Pressing `M` or `J` opens quick
+  keyboard mate mode for all 5 mate types including **Planar** and **Ball**
+  (`V` re-solves). Scroll the mouse wheel in any 3D viewport to zoom smoothly
+  toward the pointer down to close-up detail level. Both Part and Assembly 3D
+  viewports use camera-relative three-point CAD studio lighting (key light with
+  dual-lobe specular highlights, cool fill light, back rim light, Fresnel edge
+  sheen, and hemisphere ambient) so planar faces, fillets, and curved surfaces
+  stay clearly shaded from every orbit angle. Right-click any part or assembly
+  occurrence in the Design tree — or right-click an occurrence directly in the
+  3D assembly viewport (which opens the occurrence context menu with **Replace
+  part**, **Disable/Enable collision**, **Rename**, **Properties**, **Mate**,
+  **Fit view**, and **Clear selection**), click the material/color bar in the
+  Design sidebar details panel, or right-click a solid face in Part view — and
+  choose **Properties** to open the floating **Properties** panel: pick from 10
+  physically shaded CAD materials (**Default**, **Aluminum**, **Steel**,
+  **Brass**, **Copper**, **ABS Plastic**, **PLA Matte**, **Rubber**, **Wood**,
+  **Acrylic**), 16 color swatches, or a custom `#RRGGBB` hex color with live 3D
+  updates and full Undo/Redo. Occurrences inherit their source part's material
+  and color by default and can override them individually (with **Reset to
+  part** to clear an override). Click the **Collision
+  stop** icon or press `K` to toggle live 3D collision prevention (enabled by
+  default; stops dragged parts and 3D drop previews flush against other solids
+  with smooth face sliding and a **Contact** indicator / amber highlight, or
+  allows free overlap when turned off; you can also enable or disable collision
+  per occurrence directly from its Design tree row icon or right-click menu),
+  and click the **Fit view** icon (`Home`) to frame the assembly.
+- **Part** shows the solid, visible default reference planes (**Top**, **Front**, **Right**) with a center Origin middle point, and its features with an icon-only toolbar (**New
   sketch**, **Edit sketch**, **Fillet / Chamfer edges**, **Loft**, **Feature
   history**, **Dimensions**, **− / + / Set value**, **Export STL**, **Export
   STEP**, **Fit view**, and **Objects**) and hover tooltips showing each
-  action's name and shortcut.
-  Clicking an already-selected 3D face, edge, or vertex a second time unselects
-  it. Select a part in the tree and choose **Open part**, or click the **Edit
-  sketch** icon to open its current sketch.
-- **Sketch** provides an icon-only 2D drawing toolbar (**Select**, **Line**,
+  action's name and shortcut. Each reference plane has a visibility eye icon in
+  the Design tree (plus **Hide/Show plane** and **New sketch** on right-click)
+  matching sketch visibility controls. Hovering any reference plane in the 3D
+  viewport or Design tree highlights it with a golden-yellow tint and crisp thin
+  yellow outline; clicking a plane in 3D selects it with a warm amber fill and
+  circular steel-blue corner handles synchronized with the Design tree (drag any
+  corner handle to resize the plane, with full Undo/Redo persistence), and
+  clicking an already-selected 3D plane, face, edge, or vertex a second time
+  unselects it. Select a part in the tree and choose **Open part**, or click the
+  **Edit sketch** icon to open its current sketch.
+- **Sketch** provides an icon-only drawing toolbar (**Select**, **Line**,
   **Rectangle** dropdown: Corner / Center / 3-point / 3-point center rectangle,
   **Circle** dropdown: Center / Diameter / 3-point circle / Ellipse, **Arc**
   dropdown: 3-point / Tangent arc, **Polygon / Slot** dropdown, **Spline**
   dropdown: Fit / Control / Periodic spline, **Point** dropdown: Point /
   Construction point, plus **Extrude**, **Profile**, **Dimensions**, **Solid**,
-  and **Patterns**) with hover tooltips showing each active tool's name and
+  **Patterns**, and **Dimension** (`D`)) with hover tooltips showing each active tool's name and
   shortcut; clicking any chevron (`⌄`) or right-clicking a split tool button
   opens its variant menu and remembers the chosen tool icon.
+  The sketch origin (`(0, 0)`) renders with a center middle-point dot and
+  participates in hover highlighting, snapping, and horizontal/vertical dashed
+  alignment guides. Editing a sketch renders the evaluated solids and visible
+  sketches strictly above it in the feature tree (in both normal-to-sketch and
+  3D orbited sketch views) while dimming later features below it in the Design
+  tree. **Right-drag** or use the **View Cube** directly inside
+  Sketch mode to orbit and draw/snap in 3D while seeing the light-blue sketch
+  plane frame and visible reference planes/solids above the active sketch; press
+  **`N`** to return normal to the sketch plane.
+  Press **`D`** (or click the **Dimension** icon) in Sketch mode to enter interactive **Dimension** mode: hover any side or curve (line, corner or rotated rectangle side, circle, arc, ellipse, polygon, or slot) to highlight it with witness lines and its current measurement, then click it to edit its driving dimension constraint directly inline on the dimension label (in millimetres or `#var` expressions; press **Enter** or click outside on the canvas to apply, click inside to place the cursor). Dimension mode stays active for consecutive side constraints; press **Escape** once to cancel an open inline value entry or again to return to **Select**.
   Overlapping shapes and cutting lines automatically subdivide into separate
   selectable profile regions (highlighted with a translucent fill and orange
   outline). Click **Select**, press `Escape` while using a sketch primitive
-  tool, or press Shift+P to hover and left-click any cut or sketch vertex
-  directly (clicking an already-selected cut unselects it); click the
-  **Profile** icon (`P`) to cycle cuts, or right-click inside any cut for
-  **Extrude profile N** / **Select profile N**. Drag with the **middle mouse
-  button** to pan the 2D sketch canvas (and use the scroll wheel to zoom or
+  tool, or press Shift+P to hover and left-click any cut, open curve/point,
+  closed entity, or sketch vertex directly (clicking an already-selected
+  item unselects it, and **Shift+Click** toggles items in a multi-selection);
+  click the **Profile** icon (`P`) to cycle cuts, or right-click any
+  selected cut, sketch item, vertex, or Design-tree geometry row for
+  **Delete** (or **Delete N items**), **Extrude profile N**, or
+  **Select profile N**. Pressing **`Delete`** on selected sketch item(s),
+  a selected profile cut, or a selected sketch geometry row in the Design
+  tree removes them along with any referencing sketch constraints and pushes
+  an Undo step (`Ctrl+Z`). Drag with the **middle mouse
+  button** to pan the sketch canvas (and use the scroll wheel to zoom or
   **Fit** / `Home` to re-center). Inside the 3D **Extrude** preview you can
   also click **Profile N** (`P`) to switch cuts live before applying.
-  Right-clicking while drawing cancels the in-progress shape. Choose **Done
+  Right-clicking (without dragging) while drawing cancels the in-progress shape. Choose **Done
   sketch** or click the underlined **Part** breadcrumb to return to the owning
   part, even if the sketch has no solid. F12 switches between Part and Sketch.
   Extrude and Revolve create a feature and return to Part.
@@ -87,6 +139,8 @@ Save writes all of the items and their sketches to the same PCAD file. The
 there are unsaved changes, and dims once all changes are saved.
 The curved arrows in the toolbar undo and redo edits. A dim arrow marks
 an unavailable action. Ctrl+Z and Ctrl+Y are available from the keyboard.
+The top-right **Close (`×`)** button closes the window; when unsaved edits exist,
+clicking it once warns and a second click discards and closes.
 
 The shared Flexscript CAD library evaluates the selected part or assembly.
 The native editor draws the resulting
@@ -100,13 +154,13 @@ The default part appears as **Part 1** when its name comes from the filename.
 Click a disclosure triangle to expand a part, sketch or group. Creating or switching to another part or assembly preserves the current expand/collapse state of already open items rather than collapsing them. Search by
 name, type or ID to reveal matching records and their parents. Click a
 part, assembly or sketch row to open its workspace and update the
-breadcrumb. Other rows show their ID and available action.
+breadcrumb. Other rows show their ID and available action. Selection sync works both ways: clicking a 3D feature face, edge, or vertex, visible Part-view sketch edge or vertex, reference plane, assembly occurrence, Studio part/instance, or 2D sketch item/region in the viewport highlights and scrolls to its matching row(s) in the **Design** sidebar (including multi-selected 2D sketch items, unfolding its owning container when collapsed); clearing the selection in the viewport clears the tree highlight. Conversely, selecting a Part feature (`Extrusion`, `Revolve`, `Loft`, `Fillet`, `Chamfer`, `Cut`, etc.), sketch/geometry row, reference plane, assembly occurrence/mate/connector, or Studio part/feature in the **Design** tree highlights it directly in the 3D viewport (in orange for features, 3D sketch curves, and occurrences).
 Right-click a sketch to choose
-**Edit sketch** or **Rename**, or right-click a part, assembly, folder, feature, or occurrence to **Rename** it or see its available actions. Design tree item renames edit the name directly in place inside the row (also triggered by double-clicking a renameable row's name, or pressing F2 when no numeric field is active; press Enter or click outside to apply, Escape to cancel). Right-click empty space below the rows in the **Design** sidebar to create a **New part**, create a **New assembly**, create a **New folder** (created inside the selected folder when a folder is selected, or at the top level otherwise, with **New top-level folder** offered when a folder is selected), or **Rename file** (for standalone Biscuit studio files, **Rename file** is offered). Right-click a folder to create a nested **New folder**, **New part**, or **New assembly**, collapse/expand it, or **Rename** it. Drag a part directly onto an assembly row or into an open assembly viewport to insert an occurrence; drag a part, assembly, or folder onto a folder row (or empty space below rows) to organize items into folders. Right-click a top-level part or assembly (or right-click **Save** / press Ctrl+Shift+S) to **Rename file** and save to a new `.pcad` filename without overwriting existing files.
+**Edit sketch** or **Rename**, or right-click a part, assembly, folder, feature, or occurrence to **Rename** it or see its available actions. Design tree item renames edit the name directly in place inside the row (also triggered by double-clicking a renameable row's name, or pressing F2 when no numeric field is active; press Enter or click outside to apply, Escape to cancel). Right-click empty space below the rows in the **Design** sidebar to create a **New part**, create a **New assembly**, create a **New folder** (created inside the selected folder when a folder is selected, or at the top level otherwise, with **New top-level folder** offered when a folder is selected), or **Rename file** (for standalone Biscuit studio files, **Rename file** is offered). Right-click a folder to create a nested **New folder**, **New part**, or **New assembly**, collapse/expand it, or **Rename** it. Drag a part directly onto an assembly row or into an open assembly viewport to insert an occurrence; drag a part, assembly, or folder onto a folder row (or empty space below rows) to organize items into folders. Right-click a top-level part or assembly, press Ctrl+Shift+S, press Ctrl+N, or click the **Save** split-button dropdown arrow (or right-click **Save**) to choose **Save** (`Ctrl+S`), **Save as...** (saves a new copy while keeping the original file on disk), **Save as binary (.pcad)...** / **Save as JSON (.json)...** (converts between `.json` project files and chunked binary `.pcad` v1 containers with `META`, string-interned `IR01`, and GPU-ready `MESH` cache chunks + CRC-32 checksums), **Rename file...** (`Ctrl+Shift+S`, renames the current project file without overwriting existing files), or **New project...** (`Ctrl+N`, starts a fresh blank `.pcad` or `.json` document). From the CLI, use `--pack INPUT.json OUTPUT.pcad`, `--unpack INPUT.pcad OUTPUT.json`, `--inspect FILE.pcad`, and `--dump FILE.pcad` to convert or inspect binary containers; opening or exporting `.pcad` and `.json` files auto-detects binary vs JSON seamlessly.
 Press Escape to dismiss the menu. With the tree focused, Up and Down
 select rows, Left and Right navigate branches, and Enter opens the selected
 action. Collapse the panel with **‹** or
-F3 and reopen it with **Design ›** or F3.
+F3 and reopen it with **Design ›** or F3. Drag the right border of the **Design**, **Objects**, or **Feature history** sidebar to resize it (press **Escape** during a drag to cancel, or double-click the border to reset to the default width); collapsing and reopening preserves the resized width.
 
 In a v4 part, reference planes (**Top**, **Front**, **Right**) appear directly at the part level above sketches and features; expand a sketch to select its geometry or inspect its
 constraints and dimensions. **Edit sketch** opens that sketch in its
@@ -160,8 +214,10 @@ Press F2 or click **Set value** to edit the selected field. Lengths use
 millimetres. Revolve and joint angles use degrees. Type a signed decimal with up to six fractional places.
 Enter or **Apply** rebuilds the drawing and records one undo step. An invalid
 value stays in the input for correction. Escape or **Cancel** discards the
-pending entry. Ctrl+A selects the value, Ctrl+C copies the selection, and
-Ctrl+V pastes at the cursor.
+pending entry. Text inputs support Left/Right/Home/End navigation, Ctrl+Left/Right
+word jumps, Shift+Arrows/Home/End and click/double-click/triple-click/drag
+selection, Ctrl+A to select all, Ctrl+C/X/V for clipboard copy/cut/paste, and
+Ctrl+Backspace/Delete to erase a word.
 
 In an assembly, choose a row under **Part definitions** to highlight its
 placed copies. The inspector shows the occurrence name and full path.
@@ -551,7 +607,7 @@ The **Profiles** toolbar provides these placement modes.
 
 | Tool | Picks |
 | --- | --- |
-| **Diameter circle** (D) | Two opposite points on the rim |
+| **Diameter circle** (Shift+D) | Two opposite points on the rim |
 | **Center rectangle** (Shift+R) | The center and a corner |
 | **3-point rectangle** (T) | Two points on the first edge, then a point setting the height |
 | **3-point centered** (Shift+T) | The center, a side midpoint, then a point setting the perpendicular half-height |
@@ -636,8 +692,8 @@ turns selected geometry into guides and excludes it from the profile.
 | Click + or − | Change the selected dimension by 1 mm. The keyboard also accepts keypad + and −. |
 | **Extrusion options** in the Design tree or F4 in Part mode | Reopen the extrusion preview to edit its operation, depth, direction or end condition. |
 | Sketch / Solid or V | Switch between the selected profile’s outer and inner outlines and the shaded solid. |
-| Left-click a solid | Select and highlight the clicked sharp corner vertex, straight or curved 3D edge (including circular rims and visible Part-view sketch edges, with measured length), planar face, or smooth curved surface (such as a cylinder wall or fillet, with its boundary outline) on the nearest body or occurrence. Click empty space or click the selected item again to clear the selection. Hovering over a visible 3D vertex, edge, face, or curved surface (or a sketch vertex, edge, or outline midpoint in 2D) highlights it live — edge midpoints show a yellow square marker, and moving horizontally or vertically from hovered reference points shows yellow dashed alignment guides and snaps while drawing. |
-| Right-click a selection | Open a context menu with available actions for a selected 3D vertex (**Center view here**, **Copy coordinates**, **New sketch...**, **Mate**, **Fix/Unfix**, **Fit view**, **Clear selection**), 3D edge (**Fillet edge**, **Chamfer edge**, **Copy length**), 3D face (**New sketch on face**, **Normal to face**), or 2D sketch vertex (**Line from vertex**, **Circle at vertex**, **Rectangle from vertex**, **Dimensions & constraints**, **Center view here**, **Copy coordinates**). Right-clicking directly on an unselected 3D vertex or edge selects it and opens its context menu. |
+| Left-click a solid | Select and highlight the clicked sharp corner vertex, straight or curved 3D edge (including circular rims and visible Part-view sketch edges, with measured length), planar face, or smooth curved surface (such as a cylinder wall or fillet, with its boundary outline) on the nearest body or occurrence, and highlight and scroll to its matching feature, sketch entity, reference plane, or occurrence row in the **Design** tree. Click empty space or click the selected item again to clear the selection and tree highlight. Hovering over a visible 3D vertex, edge, face, or curved surface (or a sketch vertex, edge, or outline midpoint in 2D) highlights it live — edge midpoints show a yellow square marker, and moving horizontally or vertically from hovered reference points shows yellow dashed alignment guides and snaps while drawing. |
+| Right-click a selection | Open a context menu with available actions for a selected 3D vertex (**Center view here**, **Copy coordinates**, **New sketch...**, **Mate**, **Fix/Unfix**, **Fit view**, **Clear selection**), 3D edge (**Fillet edge**, **Chamfer edge**, **Copy length**), 3D face (**New sketch on face**, **Normal to face**), 2D sketch item/region (**Delete** / **Delete N items**, **Extrude profile N**, **Select profile N**, **Dimensions & constraints**, **Fit view**), or 2D sketch vertex (**Line from vertex**, **Circle at vertex**, **Rectangle from vertex**, **Dimensions & constraints**, **Center view here**, **Copy coordinates**, **Delete**). Right-clicking directly on an unselected 3D vertex, 3D edge, or 2D sketch item selects it and opens its context menu. |
 | Middle-drag | Pan the 3D view. |
 | Right-drag | Orbit freely in 3D around the surface under the pointer (without a Z-up lock). A tangential drag at the viewport rim rolls the camera. |
 | Arrow keys, mouse wheel | Orbit and zoom the solid view. |
@@ -663,6 +719,37 @@ suppression and rollback. Width and height edits preserve the rectangle centre
 or the fixed corner. Unsupported sketch dependencies produce an edit error.
 General sketch solving, additional solid features and edge and vertex picks
 for assembly mates are tracked in the [migration plan](flexscript-migration.md).
+
+## Live AI Agent Bridge & MCP Server
+
+Every running PuppyCAD GUI opens a local owner-only (`0600`) Unix domain socket at `/tmp/puppycad-live-<pid>.sock` (and publishes `/tmp/puppycad-active.json`, overridable via `PUPPYCAD_LIVE_SOCK` / `PUPPYCAD_LIVE_REGISTRY`) so an AI coding agent (Claude Code, Codex, Antigravity) or script running side-by-side can inspect and edit the open design in real time. Every agent batch commits as a single `Ctrl+Z` Undo step and redraws the 3D viewport immediately. Auto-discovery connects directly to the active Unix socket (so it works across PID namespaces/sandboxes), and `screenshot` renders off the back buffer without waiting on compositor swaps while auto-downsampling HiDPI framebuffers (`<= 1600×1200`).
+
+### Live CLI commands
+
+```bash
+puppycad --live status                                  # Open file, mode, active item, current GUI selection
+puppycad --live inspect                                 # Full live document JSON
+puppycad --live query                                   # Live 3D bounding boxes, sizes, materials/colors
+puppycad --live apply '[{"op":"set_appearance","target":"Base","material":"aluminum"}]'
+puppycad --live set-doc updated.json                    # Replace full live document as one Undo step
+puppycad --live screenshot preview.png iso              # Native OpenGL PNG capture of live 3D view
+puppycad --live undo | redo | save | view iso|top|front|right|fit
+```
+
+Supported `apply` operations: `create_part`, `create_assembly`, `open_item`, `add_sketch`, `add_rectangle`, `add_circle`, `add_line`, `extrude`, `set_dimension`, `insert_occurrence`, `move_occurrence`, `set_collision`, `set_appearance`, `rename`, `view`, `undo`, `redo`, and `save`.
+
+### MCP Server (`puppycad --mcp`)
+
+PuppyCAD includes a built-in native Flexscript stdio MCP server (`puppycad --mcp [--socket PATH]`) with zero runtime dependencies, exposing 7 tools (`cad_status`, `cad_inspect`, `cad_query`, `cad_apply`, `cad_set_doc`, `cad_screenshot` returning streamed inline base64 PNGs, and `cad_export`). Point any MCP client (Claude, Codex, Antigravity) directly at the native binary:
+
+```json
+{
+  "command": "/path/to/puppycad/workdir/flexscript/puppycad",
+  "args": ["--mcp"]
+}
+```
+
+(`mcp/puppycad_mcp.py` also provides an equivalent zero-dependency Python 3 stdio MCP server.)
 
 ## File operations and tests
 
@@ -710,7 +797,7 @@ show its saved curves in local sketch coordinates. **File source** displays
 the original JSON.
 Tab switches between source and preview when both are available. In the
 source view, use the wheel, arrows, Page Up, Page Down, Home or End. In the
-preview, the arrows rotate and the wheel zooms. Escape closes the file.
+preview, the arrows rotate and the wheel zooms. Escape or the top-right **Close (`×`)** button closes the file.
 A newer schema opens directly to source. Removing an unsupported record in
 a capable editor allows PuppyCAD to reassess the drawing on its next open.
 When the source inspector identifies an unsupported record or schema,

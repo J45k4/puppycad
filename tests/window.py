@@ -33,7 +33,8 @@ with tempfile.TemporaryDirectory() as tmp:
     display = f':{number}'
     subprocess.run(['xauth', '-f', auth, 'add', display, '.', secrets.token_hex(16)], check=True)
     server = subprocess.Popen([xvfb, display, '-screen', '0', '990x720x24', '-noreset', '-nolisten', 'tcp', '-auth', auth], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)
-    os.environ.update(DISPLAY=display, XAUTHORITY=str(auth))
+    os.environ.update(DISPLAY=display, XAUTHORITY=str(auth),
+                      PUPPYCAD_LIVE_REGISTRY=str(Path(tmp) / 'live-active.json'))
     app = None
     try:
         xlib = C.CDLL('libX11.so.6')
@@ -169,7 +170,10 @@ with tempfile.TemporaryDirectory() as tmp:
                     if crossing_y is None or sum(pixels.getpixel((x, crossing_y)) == (143, 217, 184)
                                                   for x in range(pixels.width)) == 4:
                         return
-                if not sketch and colors.get(surface, 0) > 1000:
+                if not sketch and sum(
+                    c for rgb, c in colors.items()
+                    if max(abs(rgb[0] - surface[0]), abs(rgb[1] - surface[1]), abs(rgb[2] - surface[2])) <= 45
+                ) > 1000:
                     return
                 time.sleep(0.1)
             raise AssertionError((name, sorted(colors.items(), key=lambda kv: -kv[1])[:8]))
@@ -555,7 +559,7 @@ with tempfile.TemporaryDirectory() as tmp:
         click(window,part_link,20)
         verify(window,"Part workspace")
         assert "  |  Base  |  Solid" in title(window)
-        click(window,85,238)
+        click(window,85,preview_sketch_y)
         verify(window,"Editing Preview sketch")
         key("w")
         verify(window,"Pick sketch geometry, then Apply")
@@ -595,6 +599,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+s")
         verify(window,"Saved")
         assert pattern_path.read_bytes()==pattern_original
+        key("Escape")
         key("Escape")
         app.wait(3)
 
@@ -6395,7 +6400,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert world["position"]==dict(x=100,y=0,z=0) and abs(world["rotation"]["z"]-15)<.001
         assert grounded["mates"][0]["type"]=="fasten"
         key("Control_L+z")
-        click(window,780,55)
+        key("m")
         verify(window,"Pick a vertex, edge or face on the first instance")
         click(window,left,y)
         verify(window,"Pick on the second instance")
@@ -6409,7 +6414,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for digit,kind in [("2","revolute"),("3","prismatic"),("4","planar"),("5","ball")]:
             key("3")
             verify(window,"Top view")
-            click(window,780,55)
+            key("j")
             verify(window,"Pick a vertex, edge or face on the first instance")
             click(window,left,y)
             verify(window,"Pick on the second instance")
@@ -8517,7 +8522,7 @@ with tempfile.TemporaryDirectory() as tmp:
         original = free_mate_document('revolute')
         path.write_text(json.dumps(original))
         app, window = open_app(path, 'Assembly opened')
-        click(window, 326, 55)
+        key('v')
         verify(window, 'Solved placements')
         key('Control_L+z')
         key('Control_L+s')
@@ -9831,6 +9836,28 @@ with tempfile.TemporaryDirectory() as tmp:
         saved_renamed = json.loads(rename_dst.read_text())
         assert saved_renamed['items'][0]['name'] == 'bracket'
         assert any(n.get('name') == 'profile' for n in saved_renamed['items'][0]['data']['cad']['nodes'])
+        # Open the Save split-button dropdown, move across all 3 options after an idle pause, and Save as a new copy.
+        time.sleep(1.6)
+        click(window, 172, 55)
+        for k in range(18):
+            xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 190 + (k % 4) * 10, 86 + (k % 3) * 28)
+            xlib.XSync(connection, 0)
+            time.sleep(.02)
+        save_menu_img = output_dir / 'save-dropdown-hover.png'
+        subprocess.run(['magick', 'import', '-window', hex(window), save_menu_img], check=True)
+        with Image.open(save_menu_img) as sim:
+            srgb = sim.convert('RGB')
+            sborders = [y for y in range(60, 240)
+                        if sum(1 for x in range(120, 390) if srgb.getpixel((x, y)) == (89, 111, 109)) > 200]
+            assert len(sborders) == 2 and (sborders[1] - sborders[0] + 1) == 142, sborders
+        click(window, 200, 117)  # Save as...
+        verify(window, 'Save as')
+        type_value('housing-copy')
+        key('Return')
+        verify(window, 'Saved as housing-copy.pcad')
+        save_as_dst = Path(tmp) / 'housing-copy.pcad'
+        assert rename_dst.exists() and save_as_dst.exists()
+        assert json.loads(save_as_dst.read_text())['items'][0]['name'] == 'bracket'
         # Zooming out and dragging a large rectangle keeps the preview visible and clamps cleanly.
         key('F3')
         for _ in range(10):
@@ -10138,6 +10165,527 @@ with tempfile.TemporaryDirectory() as tmp:
         assert b2_off['x'] < part_w - 10.0, (part_w, b2_off)
         key('k')
         verify(window, 'Collision stop enabled')
+        # Assembly Row 2 mate icons + floating Mate panel: Fastened (211), Revolute (251), Slider (291)
+        # show the live 3D hover mate connector gizmo, list chosen connectors, preview live, support Flip/Rotate, and apply on Enter/✓.
+        key('Control_L+z')
+        time.sleep(.15)
+        for mx, expected_prompt, expected_kind in [(211, 'Fastened mate', 'fasten'), (251, 'Revolute mate', 'revolute'), (291, 'Slider mate', 'prismatic')]:
+            click(window, mx, 55)
+            verify(window, expected_prompt)
+            click(window, b1x, b1y)
+            verify(window, 'Pick on the second instance')
+            click(window, b2x2, b2y2)
+            verify(window, 'preview')
+            if expected_kind == 'fasten':
+                key('f')
+                verify(window, 'preview')
+            key('Return')
+            verify(window, 'Created mate   ' + expected_kind)
+            if expected_kind == 'fasten':
+                # Dragging one occurrence of a mated pair moves BOTH mated occurrences together in lockstep.
+                key('Control_L+s')
+                verify(window, 'Saved')
+                d0 = json.loads(col_path.read_text())['items'][1]['data']
+                ma, mb = d0['mates'][0]['a']['instanceId'], d0['mates'][0]['b']['instanceId']
+                y0 = {inst['id']: inst['transform']['translation']['y'] for inst in d0['instances']}
+                drag(window, 1, (b1x, b1y), (b1x, b1y - 80))
+                verify(window, 'Moved')
+                key('Control_L+s')
+                verify(window, 'Saved')
+                d1 = json.loads(col_path.read_text())['items'][1]['data']
+                y1 = {inst['id']: inst['transform']['translation']['y'] for inst in d1['instances']}
+                dya, dyb = y1[ma] - y0[ma], y1[mb] - y0[mb]
+                assert abs(dya) > 10.0 and abs(dya - dyb) < 0.01, (ma, mb, dya, dyb)
+                for oid in y0:
+                    if oid not in (ma, mb):
+                        assert abs(y1[oid] - y0[oid]) < 0.01, (oid, y1[oid] - y0[oid])
+                key('Control_L+z')
+                time.sleep(.15)
+            key('Control_L+z')
+            time.sleep(.15)
+        # Verify close-up 3D scroll zoom toward cursor goes well beyond the old 120 zoom limit.
+        before_zoom = grab_viewport('zoom-before.png')
+        nz0 = sum(1 for sy in range(100, before_zoom.height - 20, 4) for sx in range(270, before_zoom.width - 140, 4)
+                  if (p := before_zoom.getpixel((sx, sy)))[1] > p[0] + 15 and p[1] > 85)
+        click(window, b2x2, b2y2, button=4, count=12)
+        after_zoom = grab_viewport('zoom-closeup.png')
+        nz1 = sum(1 for sy in range(100, after_zoom.height - 20, 4) for sx in range(270, after_zoom.width - 140, 4)
+                  if (p := after_zoom.getpixel((sx, sy)))[1] > p[0] + 15 and p[1] > 85)
+        assert nz1 > nz0 * 2, (nz0, nz1)
+        # Verify 3-point CAD studio lighting produces distinct face shading levels.
+        lit_lums = {
+            (p[0] * 3 + p[1] * 6 + p[2]) // 10
+            for sy in range(100, after_zoom.height - 20, 4)
+            for sx in range(270, after_zoom.width - 140, 4)
+            if (p := after_zoom.getpixel((sx, sy)))[1] > p[0] + 15 and p[1] > 85
+        }
+        assert len(lit_lums) >= 3 and max(lit_lums) - min(lit_lums) >= 20, sorted(lit_lums)
+        key('Home')
+        verify(window, 'View fitted')
+        # Verify Properties panel (color & material) from occurrence right-click menu.
+        click(window, 90, 368, button=3)
+        time.sleep(.15)
+        click(window, 110, 457)  # Properties (4th menu entry)
+        verify(window, 'Properties:')
+        # Pick Brass material preset (col 1, row 1 -> screen 460, 198).
+        click(window, 460, 198)
+        verify(window, 'Material: Brass')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        inst_brass = json.loads(col_path.read_text())['items'][1]['data']['instances'][1]
+        assert inst_brass.get('material') == 'brass' and inst_brass.get('color') == '#cca858', inst_brass
+        # Pick Crimson swatch (col 0, row 1 -> screen 291, 363) while preserving Brass material.
+        click(window, 291, 363)
+        verify(window, 'Color: #cf4d4d')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        inst_red = json.loads(col_path.read_text())['items'][1]['data']['instances'][1]
+        assert inst_red.get('material') == 'brass' and inst_red.get('color') == '#cf4d4d', inst_red
+        red_img = grab_viewport('props-red-occ.png')
+        red_px = sum(1 for sy in range(100, red_img.height - 20, 4) for sx in range(550, red_img.width - 60, 4)
+                     if (p := red_img.getpixel((sx, sy)))[0] > p[1] + 40 and p[0] > 120)
+        assert red_px > 20, red_px
+        # Reset occurrence override back to inheriting from its part, then close Properties.
+        click(window, 330, 435)  # Reset to part
+        verify(window, 'Reset appearance to part')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        inst_reset = json.loads(col_path.read_text())['items'][1]['data']['instances'][1]
+        assert 'material' not in inst_reset and 'color' not in inst_reset, inst_reset
+        key('Escape')
+        verify(window, 'Properties closed')
+        # Right-clicking directly on an occurrence in the 3D Assembly viewport opens the occurrence context menu.
+        occ_img = grab_viewport('asm-rmenu-scan.png')
+        occ_pts = [(sx, sy + 76) for sy in range(100, occ_img.height - 20, 4) for sx in range(280, occ_img.width - 140, 4)
+                   if (p := occ_img.getpixel((sx, sy)))[1] > p[0] + 15 and p[1] > 85]
+        rx, ry = occ_pts[len(occ_pts) // 2]
+        click(window, rx, ry, button=3)
+        verify(window, 'Replace part')
+        click(window, rx + 40, ry + 1 + 3 * 26 + 13)  # Properties (4th entry in 3D occurrence menu)
+        verify(window, 'Properties:')
+        key('Escape')
+        verify(window, 'Properties closed')
+        # Save as chunked binary PCAD (with META + IR01 + MESH chunks), inspect via CLI, and verify lossless dump.
+        click(window, 172, 55)
+        click(window, 200, 145)  # Save as binary...
+        verify(window, 'Save as binary')
+        type_value('collision-bin')
+        key('Return')
+        verify(window, 'Saved binary: collision-bin.pcad')
+        bin_dst = Path(tmp) / 'collision-bin.pcad'
+        assert bin_dst.exists() and bin_dst.read_bytes()[:4] == b'PCAD'
+        insp = subprocess.run([output_dir / 'puppycad', '--inspect', bin_dst], text=True, capture_output=True, check=True).stdout
+        assert '[META v1]' in insp and '[IR01 v1]' in insp and '[MESH v1]' in insp, insp
+        dumped = json.loads(subprocess.run([output_dir / 'puppycad', '--dump', bin_dst], text=True, capture_output=True, check=True).stdout)
+        assert len(dumped['items'][1]['data']['instances']) == 3
+        # Verify the live AF_UNIX bridge (--live CLI + MCP server) updates this open GUI live with single-step Undo.
+        live_sock = f'/tmp/puppycad-live-{app.pid}.sock'
+        assert Path(live_sock).exists(), live_sock
+        live_st = json.loads(subprocess.run([output_dir / 'puppycad', '--live', '--socket', live_sock, 'status'], text=True, capture_output=True, check=True).stdout)
+        assert live_st['ok'] and live_st['mode'] == 'assembly', live_st
+        live_ops = json.dumps([{"op": "set_appearance", "target": "collision 2", "material": "copper"}])
+        live_ap = json.loads(subprocess.run([output_dir / 'puppycad', '--live', '--socket', live_sock, 'apply', live_ops], text=True, capture_output=True, check=True).stdout)
+        assert live_ap['ok'] and live_ap['applied'] == 1, live_ap
+        live_q = json.loads(subprocess.run([output_dir / 'puppycad', '--live', '--socket', live_sock, 'query'], text=True, capture_output=True, check=True).stdout)
+        assert any(o.get('material') == 'copper' for o in live_q['objects']), live_q
+        live_png = output_dir / 'live-bridge-shot.png'
+        live_sc = json.loads(subprocess.run([output_dir / 'puppycad', '--live', '--socket', live_sock, 'screenshot', str(live_png)], text=True, capture_output=True, check=True).stdout)
+        assert live_sc['ok'] and live_png.exists() and live_png.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n', live_sc
+        mcp_env = os.environ.copy()
+        mcp_env['PUPPYCAD_LIVE_SOCK'] = live_sock
+        mcp_in = '\n'.join([
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}),
+            json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}),
+            json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "cad_status", "arguments": {}}}),
+        ]) + '\n'
+        mcp_out = subprocess.run(['python3', str(root / 'mcp/puppycad_mcp.py')], input=mcp_in, text=True, capture_output=True, env=mcp_env, check=True).stdout
+        mcp_replies = [json.loads(line) for line in mcp_out.splitlines() if line.strip()]
+        assert len(mcp_replies) == 3 and len(mcp_replies[1]['result']['tools']) == 7 and json.loads(mcp_replies[2]['result']['content'][0]['text'])['ok']
+        subprocess.run([output_dir / 'puppycad', '--live', '--socket', live_sock, 'undo'], check=True, stdout=subprocess.DEVNULL)
+        # Convert the binary .pcad back to a .json project file via Save as JSON (.json)...
+        click(window, 172, 55)
+        click(window, 200, 145)  # Save as JSON (.json)...
+        verify(window, 'Save as JSON')
+        key('Return')  # Accept default collision-bin.json
+        verify(window, 'Saved JSON: collision-bin.json')
+        json_dst = Path(tmp) / 'collision-bin.json'
+        assert json_dst.exists() and len(json.loads(json_dst.read_text())['items'][1]['data']['instances']) == 3
+        # Create a brand-new project with Ctrl+N, verifying toolbar prompt renders in a servo-less assembly, existing-file protection, and fresh document save.
+        key('Control_L+n')
+        verify(window, 'New project')
+        new_bar_img = output_dir / 'new-project-bar.png'
+        subprocess.run(['magick', 'import', '-window', hex(window), new_bar_img], check=True)
+        with Image.open(new_bar_img) as nbim:
+            assert nbim.convert('RGB').getpixel((300, 55)) == (20, 30, 34)
+        type_value('collision')
+        key('Return')
+        verify(window, 'File already exists')
+        key('Control_L+a')
+        type_value('fresh-proj')
+        key('Return')
+        verify(window, 'New project: fresh-proj.pcad')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        fresh_dst = Path(tmp) / 'fresh-proj.pcad'
+        assert fresh_dst.exists() and col_path.exists()
+        fresh_saved = json.loads(fresh_dst.read_text())
+        assert fresh_saved['items'][0]['name'] == 'fresh-proj'
+        assert [n['name'] for n in fresh_saved['items'][0]['data']['cad']['nodes']] == ['Top', 'Front', 'Right']
+        # Shift+N creates a new Part with 0 automatic sketches, visible reference planes with Design-tree eye toggle, and 3D sketch orbit + N normal view.
+        key('Shift_L+n')
+        verify(window, 'Created Part 2')
+        live_sock2 = f'/tmp/puppycad-live-{app.pid}.sock'
+        p2_insp = json.loads(subprocess.run([output_dir / 'puppycad', '--live', '--socket', live_sock2, 'inspect'], text=True, capture_output=True, check=True).stdout)
+        assert [n['name'] for n in p2_insp['document']['items'][1]['data']['cad']['nodes']] == ['Top', 'Front', 'Right']
+        click(window, 232, 290)  # Toggle Top plane visibility eye icon under Part 2
+        verify(window, 'Hidden Top')
+        key('Control_L+z')
+        verify(window, 'Part 2  |  Solid')
+        p2_undone = json.loads(subprocess.run([output_dir / 'puppycad', '--live', '--socket', live_sock2, 'inspect'], text=True, capture_output=True, check=True).stdout)
+        assert p2_undone['document']['items'][1]['data']['tree'].get('planeVisibility', {}).get('plane-top', True) is True
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 300, 110)
+        xlib.XSync(connection, 0)
+        time.sleep(.12)
+        plane_rest = grab_viewport('plane-rest.png')
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 540, 240)
+        xlib.XSync(connection, 0)
+        time.sleep(.15)
+        plane_hov = grab_viewport('plane-hover-3d.png')
+        assert sum(1 for a, b in zip(plane_rest.getdata(), plane_hov.getdata()) if a != b) > 500
+        click(window, 540, 240)
+        verify(window, 'Selected Front')
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 300, 110)
+        xlib.XSync(connection, 0)
+        time.sleep(.12)
+        plane_sel = grab_viewport('plane-selected-3d.png')
+        assert sum(1 for a, b in zip(plane_rest.getdata(), plane_sel.getdata()) if a != b) > 2000
+        ring_pts = [
+            (sx, sy + 76)
+            for sy in range(134, 194)
+            for sx in range(545, 595)
+            if plane_sel.getpixel((sx, sy))[2] > plane_sel.getpixel((sx, sy))[0] + 40
+        ]
+        assert ring_pts
+        hx = sum(px for px, _ in ring_pts) // len(ring_pts)
+        hy = sum(py for _, py in ring_pts) // len(ring_pts)
+        drag(window, 1, (hx, hy), (hx + 72, hy - 36))
+        verify(window, 'Resized Front')
+        plane_res = grab_viewport('plane-resized-3d.png')
+        ring_pts2 = [
+            (sx, sy + 76)
+            for sy in range(74, 194)
+            for sx in range(590, 700)
+            if plane_res.getpixel((sx, sy))[2] > plane_res.getpixel((sx, sy))[0] + 40
+        ]
+        assert ring_pts2, "Resized top-right corner ring did not stay moved outward"
+        hx2 = sum(px for px, _ in ring_pts2) // len(ring_pts2)
+        hy2 = sum(py for _, py in ring_pts2) // len(ring_pts2)
+        assert hx2 > hx + 30 and hy2 < hy - 15, ((hx, hy), (hx2, hy2))
+        p2_resized = json.loads(subprocess.run([output_dir / 'puppycad', '--live', '--socket', live_sock2, 'inspect'], text=True, capture_output=True, check=True).stdout)
+        pb = p2_resized['document']['items'][1]['data']['tree'].get('planeBounds', {}).get('plane-front')
+        assert pb and len(pb) == 4 and pb[1] > 60 and pb[3] > 60, pb
+        key('Control_L+z')
+        verify(window, 'Part 2  |  Solid')
+        p2_unresized = json.loads(subprocess.run([output_dir / 'puppycad', '--live', '--socket', live_sock2, 'inspect'], text=True, capture_output=True, check=True).stdout)
+        assert 'plane-front' not in p2_unresized['document']['items'][1]['data']['tree'].get('planeBounds', {}), p2_unresized['document']['items'][1]['data']['tree']
+        click(window, 300, 110)
+        verify(window, 'Selection cleared')
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 80, 290)
+        xlib.XSync(connection, 0)
+        time.sleep(.15)
+        plane_tree = grab_viewport('plane-hover-tree.png')
+        assert sum(1 for a, b in zip(plane_rest.getdata(), plane_tree.getdata()) if a != b) > 500
+        click(window, 70, 290)
+        verify(window, 'Selected Top')
+        click(window, 100, 622)  # New sketch on Top plane
+        verify(window, 'Editing Sketch 1')
+        click(window, 460, 320)
+        click(window, 560, 400)
+        verify(window, 'Sketch edited')
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 620, 360)
+        xlib.XSync(connection, 0)
+        xtest.XTestFakeButtonEvent(connection, 3, 1, 0)
+        xlib.XSync(connection, 0)
+        for step in range(1, 9):
+            xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 620 - step * 18, 360 - step * 12)
+            xlib.XSync(connection, 0)
+            time.sleep(.02)
+        xtest.XTestFakeButtonEvent(connection, 3, 0, 0)
+        xlib.XSync(connection, 0)
+        time.sleep(.15)
+        click(window, 600, 350)
+        click(window, 680, 410)
+        verify(window, 'Sketch edited')
+        key('n')
+        verify(window, 'Normal to sketch')
+        p2_sk = json.loads(subprocess.run([output_dir / 'puppycad', '--live', '--socket', live_sock2, 'inspect'], text=True, capture_output=True, check=True).stdout)
+        assert len([n for n in p2_sk['document']['items'][1]['data']['cad']['nodes'] if n['type'] == 'sketchCornerRectangle']) == 2
+        key('F12')
+        verify(window, 'Part workspace')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        key('Escape')
+        key('Escape')
+        app.wait(3)
+
+        # Interactive Dimension mode (D) lets the user hover and select any side or curve to set its constraint.
+        dim_path = Path(tmp) / 'Dimension mode.pcad'
+        app, window = open_app(dim_path, 'Click two rectangle corners')
+        click(window, 440, 318)
+        click(window, 520, 398)
+        verify(window, 'Sketch edited')
+        key('d')
+        verify(window, 'Click a side or curve to set its dimension')
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 480, 318)
+        xlib.XSync(connection, 0)
+        time.sleep(0.18)
+        subprocess.run(['magick', 'import', '-window', hex(window), root / 'workdir/sketch-dimension-hover.png'], check=True)
+        click(window, 480, 318)
+        verify(window, 'Set value')
+        type_value('60')
+        inline_img = root / 'workdir/sketch-dimension-inline-edit.png'
+        subprocess.run(['magick', 'import', '-window', hex(window), inline_img], check=True)
+        from PIL import Image
+        with Image.open(inline_img) as iim:
+            assert iim.convert('RGB').getpixel((300, 55)) != (20, 30, 34)
+        key('Return')
+        verify(window, 'Width set to 60 mm')
+        click(window, 600, 358)
+        verify(window, 'Set value')
+        type_value('30')
+        click(window, 200, 200)
+        verify(window, 'Height set to 30 mm')
+        subprocess.run(['magick', 'import', '-window', hex(window), root / 'workdir/sketch-dimension-mode.png'], check=True)
+        click(window, 480, 298)
+        verify(window, 'Set value')
+        click(window, 480, 268)
+        key('BackSpace')
+        key('BackSpace')
+        type_value('80')
+        key('Return')
+        verify(window, 'Width set to 80 mm')
+        key('Control_L+z')
+        verify(window, ' |  Sketch')
+        click(window, 480, 298)
+        verify(window, 'Set value')
+        key('Escape')
+        verify(window, 'Edit cancelled')
+        click(window, 480, 418)
+        verify(window, 'Set value')
+        key('Escape')
+        verify(window, 'Edit cancelled')
+        key('Escape')
+        verify(window, 'Click a sketch region to select')
+        click(window, 891, 55)
+        verify(window, 'Click a side or curve to set its dimension')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        dim_nodes = json.loads(dim_path.read_text())['items'][0]['data']['cad']['nodes']
+        dim_sketch = next(n for n in dim_nodes if n['type'] == 'sketch')
+        dim_rect = next(n for n in dim_nodes if n['type'] == 'sketchCornerRectangle')
+        assert math.isclose(abs(dim_rect['p1']['x'] - dim_rect['p0']['x']), 60, abs_tol=1e-6)
+        assert math.isclose(abs(dim_rect['p1']['y'] - dim_rect['p0']['y']), 30, abs_tol=1e-6)
+        assert sorted((r['type'], r['value']) for r in dim_sketch['relations']) == [('height', 30), ('width', 60)]
+        key('e')
+        verify(window, 'Extruded')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        key('Escape')
+        app.wait(3)
+
+        line_dim_path = Path(tmp) / 'Line and curves dim.pcad'
+        app, window = open_app(line_dim_path, 'Click two rectangle corners')
+        key('l')
+        click(window, 440, 358)
+        click(window, 520, 358)
+        verify(window, 'Sketch edited')
+        key('Shift_L+r')
+        click(window, 480, 258)
+        click(window, 520, 278)
+        verify(window, 'Curve added')
+        key('c')
+        click(window, 480, 458)
+        click(window, 500, 458)
+        verify(window, 'Sketch edited')
+        key('d')
+        verify(window, 'Click a side or curve to set its dimension')
+        click(window, 480, 358)
+        verify(window, 'Set value')
+        type_value('45')
+        key('Return')
+        verify(window, 'Length set to 45 mm')
+        click(window, 480, 238)
+        verify(window, 'Set value')
+        type_value('50')
+        key('Return')
+        verify(window, 'Width set to 50 mm')
+        click(window, 580, 258)
+        verify(window, 'Set value')
+        type_value('24')
+        key('Return')
+        verify(window, 'Height set to 24 mm')
+        click(window, 500, 458)
+        verify(window, 'Set value')
+        type_value('14')
+        key('Return')
+        verify(window, 'Diameter set to 14 mm')
+        key('Shift_L+d')
+        verify(window, 'Click one end of the diameter')
+        key('Escape')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        lc_nodes = json.loads(line_dim_path.read_text())['items'][0]['data']['cad']['nodes']
+        lc_sketch = next(n for n in lc_nodes if n['type'] == 'sketch')
+        lc_line = next(n for n in lc_nodes if n['type'] == 'sketchLine')
+        lc_rect = next(n for n in lc_nodes if n['type'] == 'sketchPrimitive' and n['primitive']['type'] == 'rectangle')['primitive']
+        lc_circle = next(n for n in lc_nodes if n['type'] == 'sketchPrimitive' and n['primitive']['type'] == 'circle')['primitive']
+        assert math.isclose(math.hypot(lc_line['p1']['x'] - lc_line['p0']['x'], lc_line['p1']['y'] - lc_line['p0']['y']), 45, abs_tol=1e-6)
+        assert (lc_rect['width'], lc_rect['height']) == (50, 24)
+        assert lc_circle['radius'] == 7
+        assert sorted((r['type'], r['value']) for r in lc_sketch['relations']) == [
+            ('diameter', 14), ('height', 24), ('length', 45), ('width', 50)
+        ]
+        key('Escape')
+        app.wait(3)
+
+        # Sketch items can be selected (single or Shift+Click multi-select, regions or entities) and removed with Delete or the right-click context menu.
+        del_path = Path(tmp) / 'Delete sketch items.pcad'
+        app, window = open_app(del_path, 'Click two rectangle corners')
+        click(window, 360, 200)
+        click(window, 620, 480)
+        verify(window, 'Sketch edited')
+        click(window, 440, 260)
+        click(window, 456, 495)
+        verify(window, 'Sketch edited')
+        key('Escape')
+        verify(window, 'Click a sketch region to select')
+        click(window, 280, 150)
+        verify(window, 'Selection cleared')
+        click(window, 448, 360)
+        verify(window, 'Profile ')
+        subprocess.run(['magick', 'import', '-window', hex(window), root / 'workdir/sketch-delete-selected.png'], check=True)
+        click(window, 448, 360, button=3)
+        verify(window, 'Extrude profile ')
+        subprocess.run(['magick', 'import', '-window', hex(window), root / 'workdir/sketch-delete-menu.png'], check=True)
+        for _ in range(3):
+            key('Down')
+        verify(window, 'Delete')
+        key('Return')
+        verify(window, 'Deleted Rectangle')
+        subprocess.run(['magick', 'import', '-window', hex(window), root / 'workdir/sketch-delete-after.png'], check=True)
+        key('Control_L+s')
+        verify(window, 'Saved')
+        del_nodes = json.loads(del_path.read_text())['items'][0]['data']['cad']['nodes']
+        assert len([n for n in del_nodes if n['type'] == 'sketchCornerRectangle']) == 1
+        key('Control_L+z')
+        verify(window, ' |  Sketch')
+        key('l')
+        click(window, 360, 160)
+        click(window, 500, 160)
+        verify(window, 'Sketch edited')
+        key('d')
+        click(window, 430, 160)
+        verify(window, 'Set value')
+        type_value('35')
+        key('Return')
+        verify(window, 'Length set to 35 mm')
+        key('Escape')
+        verify(window, 'Click a sketch region to select')
+        click(window, 410, 160)
+        verify(window, 'Selected Line')
+        key('Delete')
+        verify(window, 'Deleted Line')
+        click(window, 280, 150)
+        verify(window, 'Selection cleared')
+        click(window, 448, 360)
+        verify(window, 'Profile ')
+        shift_code = xlib.XKeysymToKeycode(connection, xlib.XStringToKeysym(b'Shift_L'))
+        xtest.XTestFakeKeyEvent(connection, shift_code, 1, 0)
+        xlib.XSync(connection, 0)
+        try:
+            click(window, 560, 320)
+        finally:
+            xtest.XTestFakeKeyEvent(connection, shift_code, 0, 0)
+            xlib.XSync(connection, 0)
+        verify(window, '2 items selected')
+        subprocess.run(['magick', 'import', '-window', hex(window), root / 'workdir/sketch-delete-multiselect.png'], check=True)
+        key('Delete')
+        verify(window, 'Deleted 2 items')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        del_nodes = json.loads(del_path.read_text())['items'][0]['data']['cad']['nodes']
+        assert len([n for n in del_nodes if n.get('sketchId') == 'native-sketch-1']) == 0
+        key('Escape')
+        app.wait(3)
+
+        # Selecting items in the 3D/2D viewer highlights and scrolls to their matching rows in the Design treeview.
+        sync_path = Path(tmp) / 'Tree sync.pcad'
+        app, window = open_app(sync_path, 'Click two rectangle corners', design_tree=True)
+        click(window, 380, 260)
+        click(window, 600, 500)
+        verify(window, 'Sketch edited')
+        key('Escape')
+        verify(window, 'Click a sketch region to select')
+        click(window, 280, 150)
+        verify(window, 'Selection cleared')
+        click(window, 490, 380)
+        verify(window, 'Profile 1')
+        sync_img = root / 'workdir/tree-sync-sketch.png'
+        subprocess.run(['magick', 'import', '-window', hex(window), sync_img], check=True)
+        from PIL import Image
+        with Image.open(sync_img) as sim:
+            srgb = sim.convert('RGB')
+            # Row 5 (y = 148 + 5 * 26 + 12 = 290) is Corner rectangle under expanded Sketch 1.
+            assert srgb.getpixel((6, 290)) == (143, 217, 184)
+        key('e')
+        verify(window, 'Extruded')
+        click(window, 500, 355)
+        verify(window, 'Selected Extrusion 1   |   Face')
+        sync_part_img = root / 'workdir/tree-sync-part.png'
+        subprocess.run(['magick', 'import', '-window', hex(window), sync_part_img], check=True)
+        with Image.open(sync_part_img) as pim:
+            prgb = pim.convert('RGB')
+            # Row 5 (y = 290) is Extrusion 1.
+            assert prgb.getpixel((6, 290)) == (143, 217, 184)
+        key('Escape')
+        app.wait(3)
+
+        # Selecting features or sketch geometry rows in the Design treeview highlights them in the 3D viewport.
+        t3d_path = Path(tmp) / 'Tree to 3D.pcad'
+        app, window = open_app(t3d_path, 'Click two rectangle corners', design_tree=True)
+        click(window, 360, 260)
+        click(window, 630, 520)
+        verify(window, 'Sketch edited')
+        key('e')
+        verify(window, 'Extruded')
+        click(window, 495, 345)
+        verify(window, 'Selected Extrusion 1   |   Face')
+        key('Shift_L+s')
+        verify(window, 'Click two rectangle corners')
+        key('c')
+        click(window, 495, 398)
+        click(window, 525, 398)
+        verify(window, 'Sketch edited')
+        key('e')
+        verify(window, 'Extruded')
+        click(window, 80, 290)  # Extrusion 1 in Design tree
+        verify(window, 'Selected Extrusion 1')
+        t3d_e1 = grab_viewport('tree-to-3d-extrude1.png')
+        assert sum(1 for y in range(t3d_e1.height) for x in range(260, t3d_e1.width)
+                   if t3d_e1.getpixel((x, y)) == (255, 166, 0)) > 80
+        click(window, 80, 342)  # Extrusion 2 in Design tree
+        verify(window, 'Selected Extrusion 2')
+        key('F12')
+        verify(window, 'Editing Sketch')
+        key('Escape')
+        key('F12')
+        verify(window, 'Part workspace')
+        click(window, 80, 290)  # Extrusion 1 selected from tree still supports F12 cleanly
+        verify(window, 'Selected Extrusion 1')
+        key('F12')
+        verify(window, 'Sketch 1')
+        key('Escape')
+        key('Escape')
         key('Escape')
         app.wait(3)
 
@@ -10151,6 +10699,336 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Escape')
         verify(window, 'Click a sketch region to select')
         key('Escape')
+        app.wait(3)
+
+        # Top-right close button (x): hover feedback, immediate close when clean, two-step guard when dirty, and read-only close.
+        from PIL import Image
+        close_part = Path(tmp) / 'close-part.pcad'
+        close_part.write_bytes((root / 'rust/fixtures/extruded-rectangle.pcad').read_bytes())
+        app, window = open_app(close_part, design_tree=True)
+        part_shot = root / 'workdir/close-button-part.png'
+        subprocess.run(['magick', 'import', '-window', hex(window), part_shot], check=True)
+        with Image.open(part_shot) as pim:
+            assert pim.convert('RGB').getpixel((931, 8)) == (45, 64, 67)
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 931, 20)
+        xlib.XSync(connection, 0)
+        hover_shot = root / 'workdir/close-button-hover.png'
+        for _ in range(40):
+            subprocess.run(['magick', 'import', '-window', hex(window), hover_shot], check=True)
+            with Image.open(hover_shot) as him:
+                if him.convert('RGB').getpixel((931, 8)) == (116, 48, 52):
+                    break
+            time.sleep(0.05)
+        with Image.open(hover_shot) as him:
+            assert him.convert('RGB').getpixel((931, 8)) == (116, 48, 52)
+        click(window, 931, 20)
+        assert app.wait(3) == 0
+
+        close_sketch = Path(tmp) / 'close-sketch.pcad'
+        app, window = open_app(close_sketch, 'Click two rectangle corners')
+        sketch_shot = root / 'workdir/close-button-sketch.png'
+        subprocess.run(['magick', 'import', '-window', hex(window), sketch_shot], check=True)
+        click(window, 440, 398)
+        click(window, 520, 318)
+        verify(window, 'Sketch edited')
+        click(window, 931, 20)
+        verify(window, 'Unsaved edits. Save or close again to discard.')
+        assert app.poll() is None
+        click(window, 931, 20)
+        assert app.wait(3) == 0
+        assert not close_sketch.exists()
+
+        ro_close = Path(tmp) / 'ro-close.pcad'
+        ro_close.write_text(json.dumps({'format': 'puppycorp.pcad', 'schema_version': 2, 'units': 'mm', 'nodes': []}))
+        app, window = open_app(ro_close, 'Read-only  |  File source')
+        click(window, 931, 20)
+        assert app.wait(3) == 0
+
+        # Resizable left sidebar (Design & Objects): hover/drag border feedback, width clamping,
+        # collapse/reopen preservation, Properties offset, Escape cancel, and double-click reset.
+        resize_part = Path(tmp) / 'resize-part.pcad'
+        resize_part.write_bytes((root / 'rust/fixtures/extruded-rectangle.pcad').read_bytes())
+        app, window = open_app(resize_part, design_tree=True)
+
+        def grab_shot(name):
+            out = root / 'workdir' / name
+            subprocess.run(['magick', 'import', '-window', hex(window), out], check=True)
+            with Image.open(out) as im:
+                return im.convert('RGB')
+
+        def wait_pixel(x, y, wanted, name):
+            for _ in range(40):
+                rgb = grab_shot(name)
+                if rgb.getpixel((x, y)) == wanted:
+                    return rgb
+                time.sleep(0.05)
+            raise AssertionError((name, x, y, wanted, rgb.getpixel((x, y))))
+
+        # Default Design panel width is 254 (border at x=253).
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 500, 300)
+        xlib.XSync(connection, 0)
+        def_img = wait_pixel(253, 300, (74, 96, 95), 'left-panel-resize-default.png')
+        assert def_img.getpixel((250, 300)) == (30, 43, 47)
+
+        # Hovering the right border highlights it.
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 254, 300)
+        xlib.XSync(connection, 0)
+        hov_img = wait_pixel(253, 300, (114, 174, 158), 'left-panel-resize-hover.png')
+        assert hov_img.getpixel((252, 300)) == (114, 174, 158)
+
+        # Drag right to 394; verify active drag highlight during drag and persisted width after release.
+        def check_active_drag():
+            act_img = wait_pixel(393, 300, (143, 217, 184), 'left-panel-resize-active.png')
+            assert act_img.getpixel((391, 300)) == (143, 217, 184)
+
+        drag(window, 1, (254, 300), (394, 300), preview=check_active_drag)
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 500, 300)
+        xlib.XSync(connection, 0)
+        wide_img = wait_pixel(393, 300, (74, 96, 95), 'left-panel-resize-wide.png')
+        assert wide_img.getpixel((390, 300)) == (30, 43, 47)
+
+        # Collapse via moved '‹' button and reopen via F3; custom width 394 is preserved.
+        click(window, 394 - 24, 92)
+        col_img = wait_pixel(10, 92, (42, 61, 64), 'left-panel-resize-collapsed.png')
+        assert col_img.getpixel((390, 300)) != (30, 43, 47)
+        key('F3')
+        wait_pixel(393, 300, (74, 96, 95), 'left-panel-resize-reopened.png')
+
+        # Properties panel shifts right of the resized Design sidebar (px = 394 + 12 = 406).
+        click(window, 60, 160)
+        verify(window, 'Opened ')
+        click(window, 60, 588)
+        verify(window, 'Properties:')
+        props_img = wait_pixel(406, 88, (89, 111, 109), 'left-panel-resize-props.png')
+        assert props_img.getpixel((405, 88)) != (89, 111, 109)
+        key('Escape')
+        verify(window, 'Properties closed')
+
+        # Pressing Escape mid-drag cancels the resize and restores width 394.
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 394, 300)
+        xlib.XSync(connection, 0)
+        time.sleep(0.1)
+        xtest.XTestFakeButtonEvent(connection, 1, 1, 0)
+        xlib.XSync(connection, 0)
+        time.sleep(0.1)
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 480, 300)
+        xlib.XSync(connection, 0)
+        wait_pixel(479, 300, (143, 217, 184), 'left-panel-resize-esc-preview.png')
+        key('Escape')
+        xtest.XTestFakeButtonEvent(connection, 1, 0, 0)
+        xlib.XSync(connection, 0)
+        time.sleep(0.1)
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 500, 300)
+        xlib.XSync(connection, 0)
+        wait_pixel(393, 300, (74, 96, 95), 'left-panel-resize-esc-restored.png')
+
+        # Min-width clamping (150px -> border at x=149).
+        drag(window, 1, (394, 300), (40, 300))
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 500, 300)
+        xlib.XSync(connection, 0)
+        narrow_img = wait_pixel(149, 300, (74, 96, 95), 'left-panel-resize-narrow.png')
+        assert narrow_img.getpixel((146, 300)) == (30, 43, 47)
+
+        # Max-width clamping (960 * 2/3 = 640px -> border at x=639).
+        drag(window, 1, (150, 300), (900, 300))
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 750, 300)
+        xlib.XSync(connection, 0)
+        wait_pixel(639, 300, (74, 96, 95), 'left-panel-resize-max.png')
+
+        # Double-clicking the border resets width back to default 254 (border at x=253).
+        click(window, 640, 300, count=2)
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 500, 300)
+        xlib.XSync(connection, 0)
+        wait_pixel(253, 300, (74, 96, 95), 'left-panel-resize-reset.png')
+
+        # Objects panel (T) is also resizable (default border at x=287 -> drag to 360 -> border at x=359).
+        key('t')
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 500, 300)
+        xlib.XSync(connection, 0)
+        wait_pixel(287, 300, (74, 96, 95), 'left-panel-objects-default.png')
+        drag(window, 1, (288, 300), (360, 300))
+        xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 500, 300)
+        xlib.XSync(connection, 0)
+        wait_pixel(359, 300, (74, 96, 95), 'left-panel-objects-wide.png')
+
+        key('Escape')
+        app.terminate()
+        app.wait(3)
+
+        # Editing a sketch renders solids and visible sketches strictly above it in the project tree
+        # (both normal-to-sketch and 3D orbited), and dims later Design-tree rows below the edited sketch.
+        ctx_path = Path(tmp) / 'sketch-context.pcad'
+        ctx_doc = {
+            'version': 4,
+            'revision': 0,
+            'items': [{
+                'id': 'native-part-1',
+                'type': 'part',
+                'name': 'Context part',
+                'data': {
+                    'features': [],
+                    'cad': {
+                        'nodes': [
+                            {'id': 'plane-top', 'type': 'referencePlane', 'name': 'Top', 'plane': 'XY'},
+                            {'id': 'plane-front', 'type': 'referencePlane', 'name': 'Front', 'plane': 'XZ'},
+                            {'id': 'plane-right', 'type': 'referencePlane', 'name': 'Right', 'plane': 'YZ'},
+                            {'id': 'native-sketch-1', 'type': 'sketch', 'name': 'Sketch 1', 'targetId': 'plane-top', 'relations': [], 'variables': [], 'dimensions': []},
+                            {'id': 'native-entity-1', 'type': 'sketchCornerRectangle', 'sketchId': 'native-sketch-1', 'p0': {'x': -20, 'y': -20}, 'p1': {'x': 20, 'y': 20}},
+                            {'id': 'extrude-1', 'type': 'extrude', 'name': 'Extrusion 1', 'sketchId': 'native-sketch-1', 'profileId': 'native-sketch-1-profile-1', 'operation': 'newBody', 'depth': 20},
+                            {'id': 'face-extrude-1-extrude-1-solid-face-6', 'type': 'face', 'sourceId': 'extrude-1', 'faceId': 'extrude-1-solid-face-6'},
+                            {'id': 'native-sketch-2', 'type': 'sketch', 'name': 'Sketch 2', 'targetId': 'face-extrude-1-extrude-1-solid-face-6', 'relations': [], 'variables': [], 'dimensions': []},
+                            {'id': 'native-entity-2', 'type': 'sketchCornerRectangle', 'sketchId': 'native-sketch-2', 'p0': {'x': -10, 'y': -10}, 'p1': {'x': 10, 'y': 10}},
+                            {'id': 'extrude-2', 'type': 'extrude', 'name': 'Extrusion 2', 'sketchId': 'native-sketch-2', 'profileId': 'native-sketch-2-profile-1', 'operation': 'join', 'depth': 15},
+                            {'id': 'native-sketch-3', 'type': 'sketch', 'name': 'Sketch 3', 'targetId': 'plane-right', 'relations': [], 'variables': [], 'dimensions': []},
+                            {'id': 'native-entity-3', 'type': 'sketchCornerRectangle', 'sketchId': 'native-sketch-3', 'p0': {'x': 24, 'y': 22}, 'p1': {'x': 36, 'y': 34}},
+                            {'id': 'native-sketch-4', 'type': 'sketch', 'name': 'Sketch 4', 'targetId': 'plane-right', 'relations': [], 'variables': [], 'dimensions': []},
+                            {'id': 'native-entity-4', 'type': 'sketchCornerRectangle', 'sketchId': 'native-sketch-4', 'p0': {'x': -42, 'y': -4}, 'p1': {'x': 42, 'y': 44}},
+                            {'id': 'extrude-3', 'type': 'extrude', 'name': 'Extrusion 3', 'sketchId': 'native-sketch-4', 'profileId': 'native-sketch-4-profile-1', 'operation': 'join', 'depth': 35},
+                        ],
+                        'rootNodeIds': ['plane-top', 'plane-front', 'plane-right', 'native-sketch-1', 'extrude-1', 'native-sketch-2', 'extrude-2', 'native-sketch-3', 'native-sketch-4', 'extrude-3'],
+                    },
+                    'tree': {
+                        'orderedNodeIds': ['native-sketch-1', 'extrude-1', 'native-sketch-2', 'extrude-2', 'native-sketch-3', 'native-sketch-4', 'extrude-3'],
+                        'dirtySketchIds': [],
+                    },
+                },
+            }],
+            'selectedPath': [0],
+        }
+        ctx_path.write_text(json.dumps(ctx_doc))
+        app, window = open_app(ctx_path, design_tree=True)
+
+        def ctx_grab(name):
+            out = root / 'workdir' / name
+            subprocess.run(['magick', 'import', '-window', hex(window), out], check=True)
+            with Image.open(out) as im:
+                return im.convert('RGB')
+
+        def ctx_solid_pixels(im):
+            vp = im.crop((255, 77, im.width, im.height))
+            return sum(
+                c for c, rgb in vp.getcolors(vp.width * vp.height)
+                if rgb[1] > rgb[0] + 15 and rgb[1] > rgb[2] + 5 and rgb[1] < 200
+            )
+
+        def ctx_sky_pixels(im):
+            vp = im.crop((255, 77, im.width, im.height))
+            return sum(c for c, rgb in vp.getcolors(vp.width * vp.height) if rgb == (138, 215, 232))
+
+        def ctx_row_peak(im, row_index):
+            y0 = 152 + row_index * 26
+            crop = im.crop((38, y0, 180, y0 + 18))
+            return max(max(rgb) for _, rgb in crop.getcolors(crop.width * crop.height))
+
+        # 1. Editing Sketch 1 (0 features above it): NO solid behind Sketch 1 (2D or 3D) and rows below are dimmed.
+        click(window, 80, 264)  # Sketch 1 (row 4)
+        verify(window, 'Editing Sketch 1')
+        s1_2d = ctx_grab('sketch-ctx-sketch1-2d.png')
+        assert ctx_solid_pixels(s1_2d) == 0, ctx_solid_pixels(s1_2d)
+        assert ctx_row_peak(s1_2d, 4) > 190
+        assert ctx_row_peak(s1_2d, 5) < 150  # Extrusion 1 dimmed
+        assert ctx_row_peak(s1_2d, 6) < 150  # Sketch 2 dimmed
+        assert ctx_row_peak(s1_2d, 10) < 150  # Extrusion 3 dimmed
+        drag(window, 3, (560, 320), (650, 260))
+        time.sleep(0.15)
+        s1_3d = ctx_grab('sketch-ctx-sketch1-3d.png')
+        assert ctx_solid_pixels(s1_3d) == 0, ctx_solid_pixels(s1_3d)
+        key('n')
+        verify(window, 'Normal to sketch')
+
+        # 2. Editing Sketch 2 (Extrusion 1 above it; Extrusion 2 & 3 below it).
+        click(window, 80, 316)  # Sketch 2 (row 6)
+        verify(window, 'Editing Sketch 2')
+        s2_2d = ctx_grab('sketch-ctx-sketch2-2d.png')
+        assert ctx_solid_pixels(s2_2d) > 5000, ctx_solid_pixels(s2_2d)
+        assert ctx_row_peak(s2_2d, 5) > 190  # Extrusion 1 bright
+        assert ctx_row_peak(s2_2d, 6) > 190  # Sketch 2 bright
+        assert ctx_row_peak(s2_2d, 7) < 150  # Extrusion 2 dimmed
+        drag(window, 3, (560, 320), (650, 260))
+        time.sleep(0.15)
+        s2_3d = ctx_grab('sketch-ctx-sketch2-3d.png')
+        assert ctx_solid_pixels(s2_3d) > 3000, ctx_solid_pixels(s2_3d)
+
+        # 3. Editing Sketch 4 (Extrusion 1 + Extrusion 2 + visible Sketch 3 above it; Extrusion 3 below it).
+        click(window, 80, 394)  # Sketch 4 (row 9)
+        verify(window, 'Editing Sketch 4')
+        s4_2d = ctx_grab('sketch-ctx-sketch4-2d.png')
+        assert ctx_solid_pixels(s4_2d) > 5000, ctx_solid_pixels(s4_2d)
+        assert ctx_sky_pixels(s4_2d) > 150, ctx_sky_pixels(s4_2d)
+        # Extrusion 2 boss (v=28 -> y=272) is rendered, while Extrusion 3 above it (v=39 -> y=154) is not.
+        assert s4_2d.getpixel((500, 272))[1] > s4_2d.getpixel((500, 272))[0] + 15, s4_2d.getpixel((500, 272))
+        assert s4_2d.getpixel((500, 154)) == (20, 29, 33), s4_2d.getpixel((500, 154))
+        assert ctx_row_peak(s4_2d, 8) > 190  # Sketch 3 bright
+        assert ctx_row_peak(s4_2d, 9) > 190  # Sketch 4 bright
+        assert ctx_row_peak(s4_2d, 10) < 150  # Extrusion 3 dimmed
+        drag(window, 3, (560, 320), (650, 260))
+        time.sleep(0.15)
+        s4_3d = ctx_grab('sketch-ctx-sketch4-3d.png')
+        assert ctx_solid_pixels(s4_3d) > 3000, ctx_solid_pixels(s4_3d)
+        assert ctx_sky_pixels(s4_3d) > 100, ctx_sky_pixels(s4_3d)
+
+        # Toggling Sketch 3's eye icon while editing Sketch 4 hides/shows Sketch 3 immediately.
+        click(window, 232, 368)
+        verify(window, 'Hidden Sketch 3')
+        s4_hidden = ctx_grab('sketch-ctx-sketch4-hidden.png')
+        assert ctx_sky_pixels(s4_hidden) == 0, ctx_sky_pixels(s4_hidden)
+        click(window, 232, 368)
+        verify(window, 'Shown Sketch 3')
+        s4_shown = ctx_grab('sketch-ctx-sketch4-shown.png')
+        assert ctx_sky_pixels(s4_shown) > 100, ctx_sky_pixels(s4_shown)
+
+        key('n')
+        verify(window, 'Normal to sketch')
+        s4_norm = ctx_grab('sketch-ctx-sketch4-normal.png')
+        assert ctx_solid_pixels(s4_norm) > 5000, ctx_solid_pixels(s4_norm)
+        assert ctx_sky_pixels(s4_norm) > 150, ctx_sky_pixels(s4_norm)
+
+        # Exiting back to Part workspace restores all solids (including Extrusion 3) and un-dims all rows.
+        key('F12')
+        verify(window, 'Part workspace')
+        part_after = ctx_grab('sketch-ctx-part.png')
+        assert ctx_solid_pixels(part_after) > 5000, ctx_solid_pixels(part_after)
+        assert ctx_row_peak(part_after, 10) > 190
+
+        # Text editor regression: inline rename caret, word navigation/deletion, selection, and toolbar bar.
+        click(window, 80, 294, count=2)
+        verify(window, 'Rename Extrusion 1')
+        sel_all_img = ctx_grab('text-editor-inline-selected.png')
+        sel_all_px = sum(1 for sy in range(282, 306) for sx in range(36, 220) if sel_all_img.getpixel((sx, sy)) == (54, 102, 98))
+        assert sel_all_px > 100, sel_all_px
+        click(window, 80, 294)  # Click mid-word ("Extrus|ion 1")
+        time.sleep(0.1)
+        caret_img = ctx_grab('text-editor-inline-caret.png')
+        caret_cols = [sx for sx in range(40, 210) if sum(1 for sy in range(284, 304) if caret_img.getpixel((sx, sy)) == (230, 248, 240)) >= 10]
+        assert len(caret_cols) == 1, caret_cols
+        key('Control_L+a')
+        type_value('main body boss')
+        key('Control_L+Left')
+        key('Control_L+BackSpace')
+        key('End')
+        key('Shift_L+Control_L+Left')
+        time.sleep(0.1)
+        ctx_grab('text-editor-inline-selection.png')
+        type_value('housing')
+        key('Return')
+        verify(window, 'Renamed to main housing')
+        key('Control_L+s')
+        verify(window, 'Saved')
+        renamed_nodes = json.loads(ctx_path.read_text())['items'][0]['data']['cad']['nodes']
+        assert next(n['name'] for n in renamed_nodes if n['id'] == 'extrude-1') == 'main housing'
+        click(window, 500, 300)
+        key('F2')
+        verify(window, 'Set value')
+        type_value('25.5')
+        key('Left')
+        key('Left')
+        time.sleep(0.1)
+        ctx_grab('text-editor-toolbar-bar.png')
+        key('Escape')
+        verify(window, 'Edit cancelled')
+
+        key('Escape')
+        app.terminate()
         app.wait(3)
     finally:
         if app and app.poll() is None:

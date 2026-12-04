@@ -1,0 +1,374 @@
+// Native zero-dependency MCP (Model Context Protocol, JSON-RPC 2.0 over stdio) server
+// in Flexscript. Invoked via `puppycad --mcp [--socket PATH]`.
+
+global puppy_mcp_rbuf=0;
+global puppy_mcp_rpos=0;
+global puppy_mcp_rlen=0;
+global puppy_mcp_eof=0;
+
+fn puppy_mcp_write_all(fd,ptr,len) {
+    let sent=0;
+    while sent<len {
+        let w=syscall(1,fd,ptr+sent,len-sent,0,0,0);
+        if w>0 {sent=sent+w;}
+        else if w!=-4 {return 0;}
+    }
+    return 1;
+}
+fn puppy_mcp_write_str(s) {
+    if !s {return 1;}
+    return puppy_mcp_write_all(1,s,m_len(s));
+}
+fn puppy_mcp_json_str(s) {
+    let b=m_buffer();
+    m_escape(b,s,1);
+    return m_data(b);
+}
+fn puppy_mcp_b64_encode(src,len,dst) {
+    let alpha="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let i=0;let j=0;
+    while i<len {
+        let b0=load8(src+i);
+        let b1=0;let has1=0;
+        if i+1<len {b1=load8(src+i+1);has1=1;}
+        let b2=0;let has2=0;
+        if i+2<len {b2=load8(src+i+2);has2=1;}
+        let n=(b0<<16)|(b1<<8)|b2;
+        store8(dst+j,load8(alpha+((n>>18)&63)));
+        store8(dst+j+1,load8(alpha+((n>>12)&63)));
+        if has1 {store8(dst+j+2,load8(alpha+((n>>6)&63)));}else {store8(dst+j+2,61);}
+        if has2 {store8(dst+j+3,load8(alpha+(n&63)));}else {store8(dst+j+3,61);}
+        i=i+3;j=j+4;
+    }
+    return j;
+}
+
+// Reads one newline-terminated line from stdin using the persistent 64 KiB heap buffer.
+// Returns NUL-terminated string inside the current UI arena, or 0 on EOF.
+fn puppy_mcp_read_line() {
+    if puppy_mcp_eof && puppy_mcp_rpos>=puppy_mcp_rlen {return 0;}
+    let line=m_buffer();
+    while 1 {
+        if puppy_mcp_rpos>=puppy_mcp_rlen {
+            if puppy_mcp_eof {
+                let sz=load64(line+8);
+                if sz<=0 {return 0;}
+                if load8(m_data(line)+sz-1)==13 {store8(m_data(line)+sz-1,0);}
+                return m_data(line);
+            }
+            let n=syscall(0,0,puppy_mcp_rbuf,65536,0,0,0);
+            if n== -4 {n=0;}
+            else if n<=0 {puppy_mcp_eof=1;}
+            else {puppy_mcp_rpos=0;puppy_mcp_rlen=n;}
+        }else {
+            let start=puppy_mcp_rpos;
+            let cur=start;
+            let nl=0;
+            while cur<puppy_mcp_rlen && !nl {
+                if load8(puppy_mcp_rbuf+cur)==10 {nl=1;}
+                else {cur=cur+1;}
+            }
+            if cur>start {
+                let chunk=cur-start;
+                if load64(line+8)+chunk<4194304 {
+                    m_append(line,puppy_mcp_rbuf+start,chunk);
+                }
+            }
+            if nl {
+                puppy_mcp_rpos=cur+1;
+                let sz=load64(line+8);
+                let data=m_data(line);
+                if sz>0 && load8(data+sz-1)==13 {store8(data+sz-1,0);}
+                return data;
+            }
+            puppy_mcp_rpos=cur;
+        }
+    }
+    return 0;
+}
+
+fn puppy_mcp_send_result_raw(id_json,result_json) {
+    puppy_mcp_write_str("{\"jsonrpc\":\"2.0\",\"id\":");
+    puppy_mcp_write_str(id_json);
+    puppy_mcp_write_str(",\"result\":");
+    puppy_mcp_write_str(result_json);
+    puppy_mcp_write_str("}\n");
+    return 1;
+}
+fn puppy_mcp_send_error(id_json,code,msg) {
+    puppy_mcp_write_str("{\"jsonrpc\":\"2.0\",\"id\":");
+    puppy_mcp_write_str(id_json);
+    puppy_mcp_write_str(",\"error\":{\"code\":");
+    puppy_mcp_write_str(j_signed(code));
+    puppy_mcp_write_str(",\"message\":");
+    puppy_mcp_write_str(puppy_mcp_json_str(msg));
+    puppy_mcp_write_str("}}\n");
+    return 1;
+}
+fn puppy_mcp_send_tool_text(id_json,text,is_error) {
+    puppy_mcp_write_str("{\"jsonrpc\":\"2.0\",\"id\":");
+    puppy_mcp_write_str(id_json);
+    puppy_mcp_write_str(",\"result\":{\"content\":[{\"type\":\"text\",\"text\":");
+    puppy_mcp_write_str(puppy_mcp_json_str(text));
+    puppy_mcp_write_str("}],\"isError\":");
+    if is_error {puppy_mcp_write_str("true");}else {puppy_mcp_write_str("false");}
+    puppy_mcp_write_str("}}\n");
+    return 1;
+}
+fn puppy_mcp_is_blank(s) {
+    if !s {return 1;}
+    let i=0;
+    while load8(s+i) {
+        let c=load8(s+i);
+        if c!=32 && c!=9 && c!=13 && c!=10 {return 0;}
+        i=i+1;
+    }
+    return 1;
+}
+
+fn puppy_mcp_tools_json() {
+    let b=m_buffer();
+    m_text(b,"{\"tools\":[");
+    m_text(b,"{\"name\":\"cad_status\",\"description\":\"Get the live PuppyCAD GUI status: open file path, format (binary/json), workspace mode, active Part/Assembly, and currently selected occurrence/face/edge.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}},");
+    m_text(b,"{\"name\":\"cad_inspect\",\"description\":\"Read the full live PuppyCAD document (parts, sketches, features, assemblies, occurrences, mates, materials, colors).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}},");
+    m_text(b,"{\"name\":\"cad_query\",\"description\":\"Query live evaluated 3D geometry: scene bounding box, per-body/occurrence bounding boxes and sizes in mm, colors/materials, and current selection.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}},");
+    m_text(b,"{\"name\":\"cad_apply\",\"description\":\"Apply an atomic batch of CAD operations directly to the live open PuppyCAD GUI (commits as one Ctrl+Z Undo step and updates the 3D viewport immediately). Supported ops: create_part, create_assembly, open_item, add_sketch, add_rectangle, add_circle, add_line, extrude, set_dimension, insert_occurrence, move_occurrence, set_collision, set_appearance (material: default|aluminum|steel|brass|copper|abs|pla|rubber|wood|acrylic, color: #rrggbb), rename, view (iso|top|front|right|back|left|bottom|fit), undo, redo, save.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"ops\":{\"type\":\"array\",\"items\":{\"type\":\"object\"},\"description\":\"Ordered list of operation objects, each with an 'op' field.\"},\"save\":{\"type\":\"boolean\",\"description\":\"Optional: save to disk after applying the batch.\"}},\"required\":[\"ops\"]}},");
+    m_text(b,"{\"name\":\"cad_set_doc\",\"description\":\"Replace the full live PuppyCAD document atomically (for advanced features like splines, lofts, revolves, mates, fillets/chamfers). Updates the live 3D GUI immediately as one Undo step.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"document\":{\"type\":\"object\",\"description\":\"Full PuppyCAD v4 or studio-v1 document JSON.\"},\"fit\":{\"type\":\"boolean\",\"description\":\"Optional: fit camera to updated geometry.\"},\"save\":{\"type\":\"boolean\",\"description\":\"Optional: save to disk after updating.\"}},\"required\":[\"document\"]}},");
+    m_text(b,"{\"name\":\"cad_screenshot\",\"description\":\"Capture a PNG screenshot directly from the live PuppyCAD 3D viewport so you can visually inspect your CAD edits.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"view\":{\"type\":\"string\",\"enum\":[\"current\",\"iso\",\"top\",\"front\",\"right\",\"back\",\"left\",\"bottom\",\"fit\"],\"description\":\"Optional camera preset to switch to before capturing.\"},\"out\":{\"type\":\"string\",\"description\":\"Optional output PNG path (defaults to a temporary file).\"}}}},");
+    m_text(b,"{\"name\":\"cad_export\",\"description\":\"Export a saved .pcad or .json file to .step, .stl, .3mf, or .pdf, or pack/unpack between binary .pcad and .json.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\",\"description\":\"Input .pcad or .json path (defaults to currently open GUI file).\"},\"output\":{\"type\":\"string\",\"description\":\"Output file path (.step, .stl, .3mf, .pdf, .pcad, or .json).\"},\"mode\":{\"type\":\"string\",\"enum\":[\"export\",\"pack\",\"unpack\"],\"description\":\"Default 'export'. Use 'pack' to convert JSON->binary .pcad, 'unpack' for binary .pcad->.json.\"}},\"required\":[\"output\"]}}");
+    m_text(b,"]}");
+    return m_data(b);
+}
+
+fn puppy_mcp_load_doc_source(path) {
+    let raw=puppy_read_bytes(path);
+    if !raw {return 0;}
+    let ptr=load64(raw);let len=load64(raw+8);
+    if puppy_is_binary_pcad(ptr,len) {
+        let doc=puppy_bin_unpack_doc(ptr,len);
+        if !doc {return 0;}
+        return j_encode(doc);
+    }
+    return puppy_read(path);
+}
+
+fn puppy_mcp_resp_ok(resp) {
+    let p=j_parse(resp);
+    if !p {return 0;}
+    return j_value(j_get(p,"ok"))!=0;
+}
+
+fn puppy_mcp_screenshot(sock,id_json,args) {
+    let out_path=j_string(args,"out");
+    let is_temp=0;
+    if !m_len(out_path) {
+        is_temp=1;
+        out_path=m_cat("/tmp/puppycad-mcp-",m_cat(m_int(syscall(39,0,0,0,0,0,0)),".png"));
+    }
+    let req=j_object();
+    cg_j_text(req,"cmd","screenshot");
+    cg_j_text(req,"out",out_path);
+    let view=j_string(args,"view");
+    if m_len(view) {cg_j_text(req,"view",view);}
+    let resp=puppy_live_client_rpc(sock,j_encode(req));
+    if !resp {
+        if cg_error {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
+        return puppy_mcp_send_tool_text(id_json,"Failed to communicate with live PuppyCAD GUI",1);
+    }
+    if !puppy_mcp_resp_ok(resp) {return puppy_mcp_send_tool_text(id_json,resp,1);}
+    let fd=syscall(2,out_path,0x80000,0,0,0,0);
+    if fd<0 {
+        if is_temp {syscall(87,out_path,0,0,0,0,0);}
+        return puppy_mcp_send_tool_text(id_json,"Cannot read captured PNG screenshot",1);
+    }
+    // Stream PNG -> base64 directly to stdout in 3072-byte (exact 3-byte aligned) chunks.
+    puppy_mcp_write_str("{\"jsonrpc\":\"2.0\",\"id\":");
+    puppy_mcp_write_str(id_json);
+    puppy_mcp_write_str(",\"result\":{\"content\":[{\"type\":\"text\",\"text\":");
+    puppy_mcp_write_str(puppy_mcp_json_str(resp));
+    puppy_mcp_write_str("},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"");
+    let in_buf=m_take(3072);
+    let b64_buf=m_take(4096);
+    let eof=0;
+    while !eof {
+        let have=0;
+        while have<3072 && !eof {
+            let n=syscall(0,fd,in_buf+have,3072-have,0,0,0);
+            if n>0 {have=have+n;}
+            else if n==0 {eof=1;}
+            else if n!=-4 {eof=1;}
+        }
+        if have>0 {
+            let enc_len=puppy_mcp_b64_encode(in_buf,have,b64_buf);
+            puppy_mcp_write_all(1,b64_buf,enc_len);
+        }
+    }
+    puppy_mcp_write_str("\"}],\"isError\":false}}\n");
+    syscall(3,fd,0,0,0,0,0);
+    if is_temp {syscall(87,out_path,0,0,0,0,0);}
+    return 1;
+}
+
+fn puppy_mcp_export(sock,id_json,args) {
+    let output=j_string(args,"output");
+    if !m_len(output) {return puppy_mcp_send_tool_text(id_json,"Missing 'output' path",1);}
+    let in_path=j_string(args,"input");
+    if !m_len(in_path) {
+        let st_resp=puppy_live_client_rpc(sock,"{\"cmd\":\"status\"}");
+        if !st_resp {
+            if cg_error {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
+            return puppy_mcp_send_tool_text(id_json,"No input path provided and no live PuppyCAD session found.",1);
+        }
+        let st=j_parse(st_resp);
+        in_path=j_string(st,"path");
+        if !st || !j_value(j_get(st,"ok")) || !m_len(in_path) {
+            return puppy_mcp_send_tool_text(id_json,"No input path provided and no open GUI path found.",1);
+        }
+    }
+    let mode=j_string(args,"mode");
+    if !m_len(mode) {mode="export";}
+    if m_eq(mode,"pack") {
+        let src=puppy_mcp_load_doc_source(in_path);
+        if !src {
+            if cg_error {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
+            return puppy_mcp_send_tool_text(id_json,"Cannot read input file",1);
+        }
+        let doc=j_parse(src);
+        if !doc {return puppy_mcp_send_tool_text(id_json,"Invalid PCAD document",1);}
+        let packed=puppy_bin_pack(doc,0);
+        if !packed {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
+        if !puppy_write(output,load64(packed),load64(packed+8)) {
+            return puppy_mcp_send_tool_text(id_json,"Cannot write binary PCAD output",1);
+        }
+        let res=j_object();j_add(res,"ok",j_new(5,1));cg_j_text(res,"output",output);
+        cg_j_text(res,"detail",m_cat("Packed ",m_cat(m_int(load64(packed+8))," bytes")));
+        return puppy_mcp_send_tool_text(id_json,j_encode(res),0);
+    }
+    if m_eq(mode,"unpack") {
+        let raw_in=puppy_read_bytes(in_path);
+        if !raw_in {return puppy_mcp_send_tool_text(id_json,"Cannot open input file",1);}
+        let doc=puppy_bin_unpack_doc(load64(raw_in),load64(raw_in+8));
+        if !doc {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
+        let text=j_encode(doc);
+        if !puppy_write(output,text,m_len(text)) {
+            return puppy_mcp_send_tool_text(id_json,"Cannot write JSON output",1);
+        }
+        let res=j_object();j_add(res,"ok",j_new(5,1));cg_j_text(res,"output",output);
+        cg_j_text(res,"detail",m_cat("Unpacked ",m_cat(m_int(m_len(text))," bytes")));
+        return puppy_mcp_send_tool_text(id_json,j_encode(res),0);
+    }
+    if !m_eq(mode,"export") {
+        return puppy_mcp_send_tool_text(id_json,m_cat("Unknown export mode: ",mode),1);
+    }
+    let src=puppy_mcp_load_doc_source(in_path);
+    if !src {
+        if cg_error {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
+        return puppy_mcp_send_tool_text(id_json,"Cannot open input file",1);
+    }
+    let project=cad_project_open(src);
+    if !project {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
+    if !puppy_export(project,output,0) {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
+    let res=j_object();j_add(res,"ok",j_new(5,1));cg_j_text(res,"output",output);
+    return puppy_mcp_send_tool_text(id_json,j_encode(res),0);
+}
+
+fn puppy_mcp_call_tool(sock,id_json,name,args) {
+    if !args {args=j_object();}
+    if m_eq(name,"cad_status") || m_eq(name,"cad_inspect") || m_eq(name,"cad_query") {
+        let cmd="status";
+        if m_eq(name,"cad_inspect") {cmd="inspect";}
+        else if m_eq(name,"cad_query") {cmd="query";}
+        let req=j_object();cg_j_text(req,"cmd",cmd);
+        let resp=puppy_live_client_rpc(sock,j_encode(req));
+        if !resp {
+            if cg_error {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
+            return puppy_mcp_send_tool_text(id_json,"Live PuppyCAD RPC failed",1);
+        }
+        return puppy_mcp_send_tool_text(id_json,resp,!puppy_mcp_resp_ok(resp));
+    }
+    if m_eq(name,"cad_apply") {
+        let req=j_object();cg_j_text(req,"cmd","apply");
+        let ops=j_get(args,"ops");
+        if !ops || j_kind(ops)!=3 {ops=j_array();}
+        j_add(req,"ops",ops);
+        if j_value(j_get(args,"save")) {j_add(req,"save",j_new(5,1));}
+        let resp=puppy_live_client_rpc(sock,j_encode(req));
+        if !resp {
+            if cg_error {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
+            return puppy_mcp_send_tool_text(id_json,"Live PuppyCAD RPC failed",1);
+        }
+        return puppy_mcp_send_tool_text(id_json,resp,!puppy_mcp_resp_ok(resp));
+    }
+    if m_eq(name,"cad_set_doc") {
+        let doc=j_get(args,"document");
+        if !doc || j_kind(doc)!=4 {
+            return puppy_mcp_send_tool_text(id_json,"Missing 'document' object",1);
+        }
+        let req=j_object();cg_j_text(req,"cmd","set_doc");
+        j_add(req,"document",doc);
+        if j_value(j_get(args,"fit")) {j_add(req,"fit",j_new(5,1));}
+        if j_value(j_get(args,"save")) {j_add(req,"save",j_new(5,1));}
+        let resp=puppy_live_client_rpc(sock,j_encode(req));
+        if !resp {
+            if cg_error {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
+            return puppy_mcp_send_tool_text(id_json,"Live PuppyCAD RPC failed",1);
+        }
+        return puppy_mcp_send_tool_text(id_json,resp,!puppy_mcp_resp_ok(resp));
+    }
+    if m_eq(name,"cad_screenshot") {return puppy_mcp_screenshot(sock,id_json,args);}
+    if m_eq(name,"cad_export") {return puppy_mcp_export(sock,id_json,args);}
+    return puppy_mcp_send_tool_text(id_json,m_cat("Unknown tool: ",name),1);
+}
+
+fn puppy_mcp_cli(argc,argv) {
+    let sock="";
+    if argc>=4 && m_eq(load64(argv+16),"--socket") {sock=load64(argv+24);}
+    else if argc!=2 {
+        m_print(2,"PuppyCAD: Usage: puppycad --mcp [--socket PATH]\n");
+        return 1;
+    }
+    puppy_mcp_rbuf=alloc(65536);
+    if puppy_mcp_rbuf<=0 {
+        m_print(2,"PuppyCAD: Cannot allocate MCP stdin buffer\n");
+        return 1;
+    }
+    puppy_mcp_rpos=0;puppy_mcp_rlen=0;puppy_mcp_eof=0;
+    let running=1;
+    while running {
+        let mark=m_mark();cg_begin();
+        let line=puppy_mcp_read_line();
+        if !line {running=0;}
+        else if !puppy_mcp_is_blank(line) {
+            let req=j_parse(line);
+            if req && j_kind(req)==4 {
+                let req_id=j_get(req,"id");
+                let method=j_string(req,"method");
+                if req_id && j_kind(req_id)>0 && !m_eq(method,"notifications/initialized") {
+                    let id_json=j_encode(req_id);
+                    let params=j_get(req,"params");
+                    if m_eq(method,"initialize") {
+                        let proto=j_string(params,"protocolVersion");
+                        if !m_len(proto) {proto="2024-11-05";}
+                        let res=j_object();
+                        cg_j_text(res,"protocolVersion",proto);
+                        let caps=j_object();j_add(caps,"tools",j_object());j_add(res,"capabilities",caps);
+                        let info=j_object();cg_j_text(info,"name","puppycad-mcp");cg_j_text(info,"version","0.1.0");
+                        j_add(res,"serverInfo",info);
+                        puppy_mcp_send_result_raw(id_json,j_encode(res));
+                    }else if m_eq(method,"tools/list") {
+                        puppy_mcp_send_result_raw(id_json,puppy_mcp_tools_json());
+                    }else if m_eq(method,"tools/call") {
+                        puppy_mcp_call_tool(sock,id_json,j_string(params,"name"),j_get(params,"arguments"));
+                    }else if m_eq(method,"ping") {
+                        puppy_mcp_send_result_raw(id_json,"{}");
+                    }else {
+                        puppy_mcp_send_error(id_json,-32601,m_cat("Method not found: ",method));
+                    }
+                }
+            }
+        }
+        m_reset(mark);
+    }
+    syscall(11,puppy_mcp_rbuf,65536,0,0,0,0);puppy_mcp_rbuf=0;
+    return 0;
+}

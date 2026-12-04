@@ -24,10 +24,11 @@ fn puppy_edge_preview(project) {
     let triangles=j_integer(mesh,"triangles");if !triangles {return 0;}
     let data=m_take(triangles*48);let at=0;let part=pc_first(j_get(mesh,"parts"));
     while part {
-        let rgb=puppy_part_rgb(part);let id=pc_first(j_get(part,"triangles"));
+        let rgb=puppy_part_rgb_in(project,part);let mat_id=puppy_part_mat_in(project,part);
+        let id=pc_first(j_get(part,"triangles"));
         while id {
             m_copy(data+at,vertices+j_value(id)*12,12);
-            puppy_vertex_color(data+at,rgb);at=at+16;id=load64(id+24);
+            puppy_vertex_color_mat(data+at,rgb,mat_id);at=at+16;id=load64(id+24);
         }
         part=load64(part+24);
     }

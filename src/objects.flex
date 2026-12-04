@@ -14,12 +14,27 @@ global puppy_tree_folded=0;
 global puppy_folded_paths=0;
 global puppy_search=0;
 global puppy_search_active=0;
+global puppy_search_cursor=0;
+global puppy_search_anchor=0;
+global puppy_search_scroll=0;
 global puppy_definition=0;
 global puppy_copy_index=0;
 global puppy_copy_focus=0;
 global puppy_definition_click_time=0;
 global puppy_pointer_x=0;
 global puppy_pointer_y=0;
+global puppy_design_custom_width=0;
+global puppy_objects_custom_width=0;
+global puppy_panel_resize_mode=0;
+global puppy_panel_resize_hover=0;
+global puppy_panel_resize_start_x=0;
+global puppy_panel_resize_start_w=0;
+global puppy_panel_resize_prev_custom=0;
+global puppy_panel_resize_moved=0;
+global puppy_panel_resize_click_time=0;
+global puppy_panel_resize_click_kind=0;
+global puppy_panel_cursor=0;
+global PUPPY_PANEL_RESIZE_HIT=4;
 
 fn puppy_objects_button(x) {
     let left=12;if puppy_isolated {left=108;}
@@ -32,16 +47,192 @@ fn puppy_objects_button(x) {
 fn puppy_search_focus(active) {
     if active!=puppy_search_active {
         puppy_search_active=active;gui_text_focus(load64(puppy_device),active);puppy_tree_dirty=1;
+        if active {
+            let n=m_len(puppy_query());
+            puppy_search_cursor=n;puppy_search_anchor=0;puppy_search_scroll=0;puppy_caret_reset();
+        }
     }
     return 1;
 }
 fn puppy_objects_toggle() {
+    puppy_panel_resize_clear();
     puppy_design_focus=0;puppy_search_focus(0);puppy_query_set("");puppy_tree_open=!puppy_tree_open;
     if !puppy_tree_open {puppy_search_focus(0);}
     puppy_tree_dirty=1;return 1;
 }
+fn puppy_panel_max_width(win_w) {
+    let max_w=win_w*2/3;
+    if win_w-180<max_w {max_w=win_w-180;}
+    return puppy_limit(max_w,130,win_w);
+}
+fn puppy_panel_clamp_width(kind,target) {
+    let win_w=gui_width(load64(puppy_device));
+    let max_w=puppy_panel_max_width(win_w);
+    let min_w=150;if kind==2 {min_w=180;}
+    if max_w<min_w {min_w=max_w;}
+    return puppy_limit(target,min_w,max_w);
+}
 fn puppy_objects_width() {
+    if puppy_objects_custom_width {return puppy_panel_clamp_width(2,puppy_objects_custom_width);}
     let w=gui_width(load64(puppy_device));return puppy_limit(w*2/3,1,288);
+}
+fn puppy_panel_cursor_set(kind) {
+    if kind!=puppy_panel_cursor {
+        puppy_panel_cursor=kind;
+        if puppy_device && load64(puppy_device) {gui_cursor(load64(puppy_device),kind);}
+    }
+    return 1;
+}
+fn puppy_panel_resize_kind() {
+    if puppy_reader_report || puppy_step_input || puppy_extrusion_view_active || puppy_extrusion_open || puppy_revolve_open || puppy_shell_open {return 0;}
+    if puppy_design_available() {
+        if puppy_design_open {return 1;}
+        return 0;
+    }
+    if puppy_history_rows || (puppy_tree_open && !puppy_sketch && !puppy_empty && puppy_catalog) {return 2;}
+    return 0;
+}
+fn puppy_panel_resize_width(kind) {
+    if kind==1 {return puppy_design_width();}
+    if kind==2 {return puppy_objects_width();}
+    return 0;
+}
+fn puppy_panel_resize_can_hover() {
+    if !puppy_panel_resize_kind() {return 0;}
+    if puppy_design_menu_count || puppy_tmenu_group || puppy_vmenu_open || puppy_menu_rows || puppy_mate_type_open || puppy_views_open
+        || puppy_number_text || puppy_button || puppy_design_drag_armed || puppy_design_drag_active || puppy_draft_panning
+        || puppy_draft_orbit_down || puppy_anchor || puppy_join_drag || puppy_line_drag || puppy_pattern_drag || puppy_planes_drag_active {
+        return 0;
+    }
+    return 1;
+}
+fn puppy_panel_resize_hit(x,y) {
+    let kind=puppy_panel_resize_kind();
+    if !kind || y<76 {return 0;}
+    if puppy_props_panel_contains(x,y) || puppy_mate_panel_contains(x,y) {return 0;}
+    let pw=puppy_panel_resize_width(kind);
+    if x>=pw-PUPPY_PANEL_RESIZE_HIT && x<pw+PUPPY_PANEL_RESIZE_HIT {return kind;}
+    return 0;
+}
+fn puppy_panel_resize_clear() {
+    let changed=puppy_panel_resize_mode || puppy_panel_resize_hover;
+    if puppy_panel_resize_mode && puppy_device && load64(puppy_device) {
+        gui_pointer_capture(load64(puppy_device),0);
+    }
+    puppy_panel_resize_mode=0;puppy_panel_resize_hover=0;puppy_panel_resize_moved=0;
+    puppy_panel_cursor_set(GUI_CURSOR_DEFAULT);
+    if changed {puppy_tree_dirty=1;}
+    return changed;
+}
+fn puppy_panel_resize_sync_hover(x,y) {
+    if puppy_panel_resize_mode {
+        puppy_panel_cursor_set(GUI_CURSOR_SIZE_HORIZONTAL);
+        return 0;
+    }
+    let want=puppy_panel_resize_can_hover() && puppy_panel_resize_hit(x,y)!=0;
+    let cur_c=GUI_CURSOR_DEFAULT;if want {cur_c=GUI_CURSOR_SIZE_HORIZONTAL;}
+    puppy_panel_cursor_set(cur_c);
+    if want!=puppy_panel_resize_hover {
+        puppy_panel_resize_hover=want;puppy_tree_dirty=1;return 1;
+    }
+    return 0;
+}
+fn puppy_panel_draw_border(rgb,w,h) {
+    if puppy_panel_resize_mode {
+        puppy_ui_rect(rgb,w,h,w-3,0,3,h,143,217,184);
+    }else if puppy_panel_resize_hover {
+        puppy_ui_rect(rgb,w,h,w-2,0,2,h,114,174,158);
+    }else {
+        puppy_ui_rect(rgb,w,h,w-1,0,1,h,74,96,95);
+    }
+    return 1;
+}
+fn puppy_panel_resize_apply(kind,x) {
+    let clamped=puppy_panel_clamp_width(kind,puppy_panel_resize_start_w+(x-puppy_panel_resize_start_x));
+    if kind==1 {
+        if puppy_design_custom_width!=clamped {puppy_design_custom_width=clamped;puppy_tree_dirty=1;}
+    }else if kind==2 {
+        if puppy_objects_custom_width!=clamped {puppy_objects_custom_width=clamped;puppy_tree_dirty=1;}
+    }
+    return 1;
+}
+fn puppy_panel_resize_event(event) {
+    let kind=gui_event_kind(event);
+    let x=puppy_pointer_x;let y=puppy_pointer_y;
+    if kind==GUI_MOUSE_MOVE || kind==GUI_MOUSE_DOWN || kind==GUI_MOUSE_UP {
+        x=gui_event_x(event);y=gui_event_y(event);
+    }
+    if puppy_panel_resize_mode {
+        if kind==GUI_MOUSE_MOVE {
+            if !puppy_panel_resize_moved && cg_abs(x-puppy_panel_resize_start_x)>=2 {
+                puppy_panel_resize_moved=1;
+            }
+            puppy_panel_resize_apply(puppy_panel_resize_mode,x);
+            return 1;
+        }
+        if kind==GUI_MOUSE_UP && gui_event_button(event)==1 {
+            let mode=puppy_panel_resize_mode;
+            let moved=puppy_panel_resize_moved;
+            if moved {
+                puppy_panel_resize_apply(mode,x);
+                puppy_panel_resize_click_time=0;puppy_panel_resize_click_kind=0;
+            }else {
+                let now=gui_ticks();
+                if puppy_panel_resize_click_time && puppy_panel_resize_click_kind==mode && now-puppy_panel_resize_click_time<=420 {
+                    if mode==1 {puppy_design_custom_width=0;}
+                    else if mode==2 {puppy_objects_custom_width=0;}
+                    puppy_panel_resize_click_time=0;puppy_panel_resize_click_kind=0;
+                }else {
+                    puppy_panel_resize_click_time=now;puppy_panel_resize_click_kind=mode;
+                }
+            }
+            puppy_panel_resize_mode=0;puppy_panel_resize_moved=0;
+            if puppy_device && load64(puppy_device) {gui_pointer_capture(load64(puppy_device),0);}
+            puppy_panel_resize_sync_hover(x,y);
+            puppy_tree_dirty=1;
+            return 1;
+        }
+        if kind==GUI_KEY_DOWN && gui_event_code(event)==GUI_KEY_ESCAPE {
+            if puppy_panel_resize_mode==1 {puppy_design_custom_width=puppy_panel_resize_prev_custom;}
+            else if puppy_panel_resize_mode==2 {puppy_objects_custom_width=puppy_panel_resize_prev_custom;}
+            puppy_panel_resize_mode=0;puppy_panel_resize_moved=0;
+            puppy_panel_resize_click_time=0;puppy_panel_resize_click_kind=0;
+            if puppy_device && load64(puppy_device) {gui_pointer_capture(load64(puppy_device),0);}
+            puppy_panel_resize_sync_hover(puppy_pointer_x,puppy_pointer_y);
+            puppy_tree_dirty=1;
+            return 1;
+        }
+        if kind==GUI_FOCUS && !gui_event_code(event) {
+            puppy_panel_resize_clear();
+            return 1;
+        }
+        if kind==GUI_CLOSE || kind==GUI_QUIT {
+            puppy_panel_resize_clear();
+            return 0;
+        }
+        return kind==GUI_MOUSE_DOWN || kind==GUI_MOUSE_UP || kind==GUI_WHEEL;
+    }
+    if !puppy_panel_resize_can_hover() {return 0;}
+    if kind==GUI_MOUSE_DOWN && gui_event_button(event)==1 {
+        let hit=puppy_panel_resize_hit(x,y);
+        if !hit {return 0;}
+        puppy_design_menu_close();puppy_design_eye_clear();puppy_search_focus(0);
+        puppy_hover_clear();puppy_sketch_hover_clear();
+        puppy_panel_resize_mode=hit;puppy_panel_resize_hover=1;
+        puppy_panel_resize_start_x=x;puppy_panel_resize_start_w=puppy_panel_resize_width(hit);
+        if hit==1 {puppy_panel_resize_prev_custom=puppy_design_custom_width;}
+        else {puppy_panel_resize_prev_custom=puppy_objects_custom_width;}
+        puppy_panel_resize_moved=0;
+        if puppy_device && load64(puppy_device) {gui_pointer_capture(load64(puppy_device),1);}
+        puppy_panel_cursor_set(GUI_CURSOR_SIZE_HORIZONTAL);
+        puppy_tree_dirty=1;
+        return 1;
+    }
+    if kind==GUI_MOUSE_MOVE && puppy_panel_resize_hover {
+        puppy_design_eye_clear();puppy_hover_clear();puppy_sketch_hover_clear();
+        return 1;
+    }
+    return 0;
 }
 fn puppy_select_entry(entry) {
     puppy_clear_pick();puppy_pick_id=puppy_snapshot(j_string(entry,"id"));
@@ -61,6 +252,8 @@ fn puppy_query() {if puppy_search {return puppy_search+24;}return "";}
 fn puppy_query_set(text) {
     let next=0;if m_len(text) {next=puppy_snapshot(text);}
     if puppy_search {puppy_drop(puppy_search);}puppy_search=next;
+    let n=m_len(puppy_query());
+    puppy_search_cursor=n;puppy_search_anchor=n;puppy_search_scroll=0;
     puppy_assembly_choice_cursor=-1;
     puppy_tree_scroll=0;puppy_design_scroll=0;puppy_tree_dirty=1;return 1;
 }
@@ -310,11 +503,16 @@ fn puppy_panel_build(w,h) {
     let project=cad_project_open(puppy_history+24);let parts=j_parse(puppy_catalog+24);
     let rows=puppy_panel_rows(project,parts);let first=puppy_panel_offset(rows,h);let query=puppy_query();
     let rgb=m_take(w*h*4);puppy_ui_rect(rgb,w,h,0,0,w,h,32,45,49);
-    puppy_ui_rect(rgb,w,h,w-1,0,1,h,74,96,95);
     puppy_ui_rect(rgb,w,h,10,8,w-20,31,20,30,34);
     if puppy_search_active {puppy_ui_rect(rgb,w,h,10,37,w-20,2,143,217,184);}
-    let text=query;if !load8(query) {text="Search names or IDs";}puppy_ui_text(rgb,w,h,18,29,text,w-42);
-    if load8(query) {puppy_ui_text(rgb,w,h,w-34,29,"×",w-12);}
+    if !load8(query) {
+        puppy_ui_tinted_text(rgb,w,h,18,29,"Search names or IDs",w-42,puppy_toolbar_font,142);
+        if puppy_search_active && puppy_caret_visible() {puppy_ui_rect(rgb,w,h,18,14,1,19,230,248,240);}
+    }else {
+        puppy_search_scroll=puppy_text_scroll_update(query,puppy_search_cursor,w-58,puppy_search_scroll);
+        puppy_ui_text_field(rgb,w,h,18,w-38,29,14,19,query,puppy_search_cursor,puppy_search_anchor,puppy_search_scroll,puppy_search_active,puppy_caret_visible());
+        puppy_ui_text(rgb,w,h,w-34,29,"×",w-12);
+    }
     let j=0;while j<puppy_panel_capacity(h) && first+j<cg_count(rows) {
         let row=cg_at(rows,first+j);let kind=load64(row);let y=48+j*28;let label=load64(row+8);
         if !kind {
@@ -336,9 +534,11 @@ fn puppy_panel_build(w,h) {
     if !cg_count(rows) {puppy_ui_text(rgb,w,h,12,68,"No matches",w-8);}
     if puppy_definition && h>=175 {puppy_definition_inspector(rgb,w,h,parts);}
     else if puppy_pick_id && h>=175 {puppy_panel_inspector(rgb,w,h,pc_find(parts,puppy_pick_id+24),project);}
+    puppy_panel_draw_border(rgb,w,h);
     puppy_ui_upload(rgb,w,h);puppy_tree_width=w;puppy_tree_height=h;puppy_tree_dirty=0;return 1;
 }
 fn puppy_objects_draw(w,h) {
+    puppy_panel_resize_sync_hover(puppy_pointer_x,puppy_pointer_y);
     let design=puppy_design_available();
     if !design && !puppy_history_rows && (!puppy_tree_open || puppy_sketch || puppy_empty || !puppy_catalog) {return 1;}
     let window=load64(puppy_device);let width=puppy_objects_width();let height=gui_height(window)-76;
@@ -362,7 +562,12 @@ fn puppy_panel_click(x,y) {
     puppy_forget_click();let w=puppy_objects_width();let h=gui_height(load64(puppy_device))-76;y=y-76;
     let previous=puppy_definition_click_time;puppy_definition_click_time=0;puppy_copy_focus=0;
     if y>=8 && y<40 {
-        if x>=w-40 {puppy_query_set("");}return puppy_search_focus(1);
+        if x>=w-40 {puppy_query_set("");}
+        else if puppy_search_active {
+            let pos=puppy_text_hit_offset(puppy_query(),x-18+puppy_search_scroll);
+            puppy_search_cursor=pos;puppy_search_anchor=pos;puppy_caret_reset();puppy_tree_dirty=1;
+        }
+        return puppy_search_focus(1);
     }
     puppy_search_focus(0);let project=cad_project_open(puppy_history+24);
     let parts=j_parse(puppy_catalog+24);
@@ -442,6 +647,13 @@ fn puppy_objects_event(event) {
         if inside && kind==GUI_WHEEL && puppy_design_open {puppy_design_scroll=puppy_design_scroll-gui_event_dy(event)*3;puppy_tree_dirty=1;return 1;}
         if kind==GUI_KEY_DOWN && puppy_design_focus && puppy_sheet_setting<0 && !puppy_search_active && !(gui_event_modifiers(event)&0x3c3) {
             let key=gui_event_code(event);
+            if key==76 && puppy_design_open && !puppy_assembly_choice_kind {
+                let project=cad_project_open(puppy_history+24);
+                let row=puppy_design_selected(puppy_design_rows(project));
+                if row && m_eq(load64(row+16),"geometry") && puppy_design_owner(row)==cad_project_part(project) {
+                    return puppy_design_delete_geometry(project,row);
+                }
+            }
             if key==59 && puppy_design_open && !puppy_assembly_choice_kind {
                 let project=cad_project_open(puppy_history+24);
                 if !puppy_active_field(project) {
@@ -475,28 +687,89 @@ fn puppy_objects_event(event) {
     }
     return puppy_search_event(event);
 }
+fn puppy_search_replace(add,remove_left,remove_right) {
+    let cur=puppy_query();let n=m_len(cur);
+    let at=puppy_limit(puppy_search_cursor,0,n);let end=at;
+    if puppy_search_anchor!=at {
+        let a=puppy_limit(puppy_search_anchor,0,n);
+        if a<at {at=a;}else {end=a;}
+    }else {
+        end=puppy_limit(at+remove_right,0,n);at=puppy_limit(at-remove_left,0,n);
+        while at>0 && (load8(cur+at)&192)==128 {at=at-1;}
+        while end<n && (load8(cur+end)&192)==128 {end=end+1;}
+    }
+    let len=m_len(add);
+    if len+n-(end-at)>120 {return 1;}
+    let next=m_cat(m_slice(cur,at),m_cat(add,cur+end));
+    puppy_query_set(next);
+    puppy_search_cursor=at+len;puppy_search_anchor=puppy_search_cursor;
+    puppy_caret_reset();
+    return 1;
+}
 fn puppy_search_event(event) {
     if !puppy_search_active {return 0;}let kind=gui_event_kind(event);
     if kind==GUI_FOCUS && !gui_event_code(event) {puppy_search_focus(0);return 0;}
-    if kind==GUI_TEXT {
-        let text=m_cat(puppy_query(),gui_event_text(event));if m_len(text)<=120 {puppy_query_set(text);}return 1;
-    }
+    if kind==GUI_TEXT {return puppy_search_replace(gui_event_text(event),0,0);}
     if kind==GUI_IME {
         let data=gui_ime_data(gui_event_code(event));
-        if data && load64(data+64) && !load64(data+80) {
-            let text=m_cat(puppy_query(),load64(data+96));if m_len(text)<=120 {puppy_query_set(text);}
-        }
+        if data && load64(data+64) && !load64(data+80) {puppy_search_replace(load64(data+96),0,0);}
         return 1;
     }
     if kind==GUI_KEY_DOWN {
         let key=gui_event_code(event);
+        if key>=224 && key<=231 {return 1;}
         if key==60 && puppy_design_available() {return puppy_design_toggle();}
         if key==GUI_KEY_ESCAPE || key==40 {return puppy_search_focus(0);}
-        if key==42 {
-            let text=puppy_query();let n=m_len(text);
-            if n {n=n-1;while n>0 && (load8(text+n)&192)==128 {n=n-1;}puppy_query_set(m_slice(text,n));}
+        let mods=gui_event_modifiers(event);let ctrl=(mods&192)!=0;let shift=(mods&3)!=0;
+        let cur=puppy_query();let n=m_len(cur);
+        if ctrl {
+            if key==4 {puppy_search_anchor=0;puppy_search_cursor=n;puppy_caret_reset();puppy_tree_dirty=1;return 1;}
+            if key==6 || key==27 {
+                if puppy_search_anchor!=puppy_search_cursor {
+                    let low=puppy_limit(puppy_search_anchor,0,n);let high=puppy_limit(puppy_search_cursor,0,n);
+                    if high<low {let t=low;low=high;high=t;}
+                    gui_clipboard_copy(m_slice(cur+low,high-low));
+                    if key==27 {return puppy_search_replace("",0,0);}
+                }
+                return 1;
+            }
+            if key==42 {
+                if puppy_search_anchor!=puppy_search_cursor {return puppy_search_replace("",0,0);}
+                puppy_search_anchor=puppy_text_word_prev(cur,puppy_search_cursor);
+                return puppy_search_replace("",0,0);
+            }
+            if key==76 {
+                if puppy_search_anchor!=puppy_search_cursor {return puppy_search_replace("",0,0);}
+                puppy_search_anchor=puppy_text_word_next(cur,puppy_search_cursor,n);
+                return puppy_search_replace("",0,0);
+            }
+            if key!=74 && key!=77 && key!=GUI_KEY_LEFT && key!=GUI_KEY_RIGHT {puppy_search_focus(0);return 0;}
         }
-        if gui_event_modifiers(event)&192 {puppy_search_focus(0);return 0;}return 1;
+        if key==42 || key==76 {return puppy_search_replace("",key==42,key==76);}
+        if key==74 || key==77 || key==GUI_KEY_LEFT || key==GUI_KEY_RIGHT {
+            let pos=puppy_limit(puppy_search_cursor,0,n);
+            let has_sel=puppy_search_anchor!=pos;
+            if key==74 {pos=0;}
+            else if key==77 {pos=n;}
+            else if key==GUI_KEY_LEFT {
+                if !shift && has_sel && !ctrl {
+                    let a=puppy_limit(puppy_search_anchor,0,n);
+                    if a<pos {pos=a;}
+                }else if ctrl {pos=puppy_text_word_prev(cur,pos);}
+                else {pos=puppy_utf8_prev(cur,pos);}
+            }else {
+                if !shift && has_sel && !ctrl {
+                    let a=puppy_limit(puppy_search_anchor,0,n);
+                    if a>pos {pos=a;}
+                }else if ctrl {pos=puppy_text_word_next(cur,pos,n);}
+                else {pos=puppy_utf8_next(cur,pos,n);}
+            }
+            puppy_search_cursor=pos;
+            if !shift {puppy_search_anchor=pos;}
+            puppy_caret_reset();puppy_tree_dirty=1;
+            return 1;
+        }
+        return 1;
     }
     return 0;
 }

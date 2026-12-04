@@ -1,6 +1,7 @@
 // Native text and hit targets are composed in logical window pixels. The
 // toolbar texture is uploaded when its content or window width changes.
 import "gui/text/font.flex";
+import "text-input.flex";
 global puppy_toolbar_font=0;
 global puppy_toolbar_context=0;
 global puppy_toolbar_program=0;
@@ -61,10 +62,13 @@ fn puppy_ui_font_text(rgb,w,h,x,baseline,text,right,font) {
     return puppy_ui_tinted_text(rgb,w,h,x,baseline,text,right,font,236);
 }
 fn puppy_ui_tinted_text(rgb,w,h,x,baseline,text,right,font,tone) {
+    return puppy_ui_clipped_text(rgb,w,h,x,baseline,text,x,right,font,tone);
+}
+fn puppy_ui_clipped_text(rgb,w,h,x,baseline,text,clip_left,clip_right,font,tone) {
     let shape=tf_shape(font,text,m_len(text),0);
     if !shape {return 0;}
     let i=0;let pen=x*64;
-    while i<load64(shape) && pen/64<right {
+    while i<load64(shape) && pen/64<clip_right+16 {
         let glyph=shape+64+i*48;let slot=tf_glyph_bitmap(font,load64(glyph));
         if slot {
             let bitmap=slot+152;let cols=bytes_load32(bitmap+4);let rows=bytes_load32(bitmap);
@@ -73,7 +77,7 @@ fn puppy_ui_tinted_text(rgb,w,h,x,baseline,text,right,font,tone) {
             while dy<rows && load8(bitmap+26)==2 {
                 let dx=0;while dx<cols {
                     let px=left+dx;let py=top+dy;
-                    if px>=0 && px>=x && px<w && px<right && py>=0 && py<h {
+                    if px>=0 && px>=clip_left && px<w && px<clip_right && py>=0 && py<h {
                         let alpha=load8(load64(bitmap+16)+dy*tf_i32(bitmap+8)+dx);
                         let dst=rgb+(py*w+px)*4;let k=0;
                         while k<3 {store8(dst+k,(load8(dst+k)*(255-alpha)+tone*alpha)/255);k=k+1;}
@@ -181,6 +185,41 @@ fn puppy_bar_row1_icon(rgb,w,x,width,id,mask) {
     puppy_bar_rect(rgb,w,x,6,width,28,r,g,b);
     return puppy_bar_icon(rgb,w,x+(width-16)/2,12,mask,236,0);
 }
+fn puppy_close_button_left(w) {return w-46;}
+fn puppy_close_button_hit(w,x,y) {return w>=58 && x>=w-46 && x<w-12 && y>=6 && y<34;}
+fn puppy_icon_close() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"   #+      +#   ");
+    cg_push(mask,"   +#+    +#+   ");
+    cg_push(mask,"    +#+  +#+    ");
+    cg_push(mask,"     +#++#+     ");
+    cg_push(mask,"      +##+      ");
+    cg_push(mask,"      +##+      ");
+    cg_push(mask,"     +#++#+     ");
+    cg_push(mask,"    +#+  +#+    ");
+    cg_push(mask,"   +#+    +#+   ");
+    cg_push(mask,"   #+      +#   ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_bar_close(rgb,w) {
+    if w<58 {return 0;}
+    let x=puppy_close_button_left(w);
+    let r=45;let g=64;let b=67;
+    if puppy_toolbar_hover_id==102 {r=116;g=48;b=52;}
+    puppy_bar_rect(rgb,w,x,6,34,28,r,g,b);
+    return puppy_bar_icon(rgb,w,x+9,12,puppy_icon_close(),236,0);
+}
+fn puppy_toolbar_finish(rgb,w) {
+    puppy_bar_close(rgb,w);
+    puppy_ui_upload(rgb,w,76);
+    puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
+}
 fn puppy_bar_icon_only(rgb,w,x,width,id,mask,active) {
     puppy_bar_icon_bg(rgb,w,x,width,id);
     puppy_bar_icon(rgb,w,x+(width-16)/2,47,mask,236,0);
@@ -249,20 +288,94 @@ fn puppy_icon_save_clean() {
     cg_push(mask,"                ");
     return mask;
 }
+fn puppy_icon_save_as() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask," #########      ");
+    cg_push(mask," # BBB # ##     ");
+    cg_push(mask," # B B #  #     ");
+    cg_push(mask," # ####   #     ");
+    cg_push(mask," #        #     ");
+    cg_push(mask," # ###### #  B  ");
+    cg_push(mask," # #bbbb# # BBB ");
+    cg_push(mask," # #bbbb# #  B  ");
+    cg_push(mask," # #bbbb# #     ");
+    cg_push(mask," # #bbbb# #     ");
+    cg_push(mask," ##########     ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_rename_file() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"          BB    ");
+    cg_push(mask,"         B##B   ");
+    cg_push(mask,"        B##B    ");
+    cg_push(mask,"       B##B     ");
+    cg_push(mask,"      B##B      ");
+    cg_push(mask,"     B##B       ");
+    cg_push(mask,"    B##B        ");
+    cg_push(mask,"   B#BB         ");
+    cg_push(mask,"   BBB  ######  ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_new_file() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"  ########      ");
+    cg_push(mask,"  #      ##     ");
+    cg_push(mask,"  #      # #    ");
+    cg_push(mask,"  #      ###    ");
+    cg_push(mask,"  #        #    ");
+    cg_push(mask,"  #        # B  ");
+    cg_push(mask,"  #        #BBB ");
+    cg_push(mask,"  #        # B  ");
+    cg_push(mask,"  #        #    ");
+    cg_push(mask,"  #        #    ");
+    cg_push(mask,"  ##########    ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    return mask;
+}
 fn puppy_bar_save(rgb,w,x,width) {
+    let main_w=width-16;let drop_x=x+main_w;let drop_w=16;
+    let open=puppy_tmenu_group==7;
+    let dhover=open || puppy_toolbar_hover_id==303;
     if puppy_has_unsaved_changes() {
-        puppy_bar_icon_bg(rgb,w,x,width,3);
-        puppy_bar_icon(rgb,w,x+(width-16)/2,47,puppy_icon_save(),236,0);
-        let dx=x+width-10;let dy=46;
+        puppy_bar_icon_bg(rgb,w,x,main_w,3);
+        let dr=44;let dg=62;let db=65;
+        if dhover {dr=66;dg=92;db=96;}
+        puppy_bar_rect(rgb,w,drop_x,42,drop_w,26,dr,dg,db);
+        puppy_bar_rect(rgb,w,drop_x,46,1,18,74,98,100);
+        puppy_bar_icon(rgb,w,x+(main_w-16)/2,47,puppy_icon_save(),236,0);
+        let dx=drop_x-7;let dy=46;
         puppy_bar_rect(rgb,w,dx+1,dy,2,4,255,178,56);
         puppy_bar_rect(rgb,w,dx,dy+1,4,2,255,178,56);
+        puppy_bar_chevron(rgb,w,drop_x+6,54,dhover);
         puppy_bar_rect(rgb,w,x,66,width,2,255,178,56);
         return 1;
     }
     let r=40;let g=56;let b=59;
     if puppy_toolbar_hover_id==3 {r=52;g=72;b=75;}
-    puppy_bar_rect(rgb,w,x,42,width,26,r,g,b);
-    return puppy_bar_icon(rgb,w,x+(width-16)/2,47,puppy_icon_save_clean(),126,0);
+    puppy_bar_rect(rgb,w,x,42,main_w,26,r,g,b);
+    let dr=37;let dg=52;let db=55;
+    if dhover {dr=58;dg=80;db=84;}
+    puppy_bar_rect(rgb,w,drop_x,42,drop_w,26,dr,dg,db);
+    puppy_bar_rect(rgb,w,drop_x,46,1,18,62,82,86);
+    puppy_bar_icon(rgb,w,x+(main_w-16)/2,47,puppy_icon_save_clean(),126,0);
+    puppy_bar_chevron(rgb,w,drop_x+6,54,dhover);
+    return 1;
 }
 fn puppy_icon_fit() {
     let mask=cg_array();
@@ -301,6 +414,66 @@ fn puppy_icon_collision() {
     cg_push(mask,"       BB       ");
     cg_push(mask,"       BB       ");
     cg_push(mask,"                ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_mate_fasten() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"     ######     ");
+    cg_push(mask,"   ##++++++##   ");
+    cg_push(mask,"  #++++++++++#  ");
+    cg_push(mask,"  ###++++++###  ");
+    cg_push(mask,"  #  ######  #  ");
+    cg_push(mask,"  #          #  ");
+    cg_push(mask,"  ###      ###  ");
+    cg_push(mask,"  #bb#    #bb#  ");
+    cg_push(mask,"  #bb#    #bb#  ");
+    cg_push(mask,"  #bbb####bbb#  ");
+    cg_push(mask,"  #bbbbbbbbbb#  ");
+    cg_push(mask,"  #bbbbbbbbbb#  ");
+    cg_push(mask,"   ##bbbbbb##   ");
+    cg_push(mask,"     ######     ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_mate_revolute() {
+    let mask=cg_array();
+    cg_push(mask,"                ");
+    cg_push(mask,"     ######     ");
+    cg_push(mask,"    #++++++#    ");
+    cg_push(mask,"    #++++++#    ");
+    cg_push(mask,"    ########    ");
+    cg_push(mask,"    #      #    ");
+    cg_push(mask,"  BB#      #BB  ");
+    cg_push(mask," B  #      #  B ");
+    cg_push(mask," B  # B  B #  B ");
+    cg_push(mask," BB #BB  BB# BB ");
+    cg_push(mask,"  BBBB    BBBB  ");
+    cg_push(mask,"    # B  B #    ");
+    cg_push(mask,"    #      #    ");
+    cg_push(mask,"    #      #    ");
+    cg_push(mask,"     ######     ");
+    cg_push(mask,"                ");
+    return mask;
+}
+fn puppy_icon_mate_slider() {
+    let mask=cg_array();
+    cg_push(mask,"       BB       ");
+    cg_push(mask,"      BBBB      ");
+    cg_push(mask,"     B BB B     ");
+    cg_push(mask,"     # BB #     ");
+    cg_push(mask," B  #++BB++#  B ");
+    cg_push(mask," B  #++++++#  B ");
+    cg_push(mask," B  ########  B ");
+    cg_push(mask," B  #      #  B ");
+    cg_push(mask," B  #      #  B ");
+    cg_push(mask," B  #      #  B ");
+    cg_push(mask," B  #      #  B ");
+    cg_push(mask," B  #      #  B ");
+    cg_push(mask," B  #      #  B ");
+    cg_push(mask,"     #    #     ");
+    cg_push(mask,"      ####      ");
     cg_push(mask,"                ");
     return mask;
 }
@@ -870,7 +1043,7 @@ fn puppy_label_for_tool(tool) {
     if tool==11 {return "3-point rectangle (T)";}
     if tool==12 {return "3-point center rectangle (Shift+T)";}
     if tool==1 {return "Center circle (C)";}
-    if tool==9 {return "Diameter circle (D)";}
+    if tool==9 {return "Diameter circle (Shift+D)";}
     if tool==8 {return "3-point circle (Shift+C)";}
     if tool==7 {return "Ellipse (Shift+E)";}
     if tool==3 {return "3-point arc (A)";}
@@ -1158,8 +1331,11 @@ fn puppy_part_step_x(project) {
 }
 fn puppy_toolbar_hover_info(project,w,x,y) {
     if !project {return 0;}
+    if !puppy_design_drag_active && !puppy_reader_report && puppy_close_button_hit(w,x,y) {
+        return cg_v(102,w-29,"Close window");
+    }
     if puppy_number_text || puppy_design_drag_active || puppy_tmenu_group || puppy_patterns || puppy_line_report || puppy_history_rows || puppy_edge_kind || puppy_loft_open
-        || puppy_extrusion_open || puppy_revolve_open || puppy_shell_open || puppy_mating || puppy_step_input
+        || puppy_extrusion_open || puppy_revolve_open || puppy_shell_open || (puppy_mating && !puppy_mate_preset) || puppy_step_input
         || puppy_plane_chooser || puppy_support_stage || puppy_sheet_scene || puppy_construction_ids || puppy_reader_report {
         return 0;
     }
@@ -1175,15 +1351,26 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
     if y<42 || y>=68 {return 0;}
     if x>=12 && x<64 {return cg_v(1,38,"Undo (Ctrl+Z)");}
     if x>=70 && x<122 {return cg_v(2,96,"Redo (Ctrl+Y)");}
-    if x>=128 && x<180 {
-        if puppy_has_unsaved_changes() {return cg_v(3,154,"Save unsaved changes (Ctrl+S)");}
-        return cg_v(3,154,"All changes saved (Ctrl+S)");
+    if x>=128 && x<164 {
+        if puppy_has_unsaved_changes() {return cg_v(3,146,"Save unsaved changes (Ctrl+S)");}
+        return cg_v(3,146,"All changes saved (Ctrl+S)");
     }
+    if x>=164 && x<180 {return cg_v(303,172,"File options (Save as, Rename, New)");}
     if (puppy_draft || puppy_camera_available()) && x>=w-46 && x<w-12 {return cg_v(4,w-29,"Fit view (Home)");}
-    if !puppy_draft && !cad_project_is_studio(project) && m_eq(j_string(cad_project_item(project),"type"),"assembly")
-        && x>=w-86 && x<w-52 {
-        if puppy_collision_mode {return cg_v(41,w-69,"Collision stop: ON (K)");}
-        return cg_v(41,w-69,"Collision stop: OFF (K)");
+    if !puppy_draft && !cad_project_is_studio(project) && m_eq(j_string(cad_project_item(project),"type"),"assembly") {
+        if x>=194 && x<228 {return cg_v(42,211,"Fastened mate — lock two parts rigidly together");}
+        if x>=234 && x<268 {return cg_v(43,251,"Revolute mate — rotate around one shared axis");}
+        if x>=274 && x<308 {return cg_v(44,291,"Slider mate — slide along one axis");}
+        if x>=w-86 && x<w-52 {
+            if puppy_collision_mode {return cg_v(41,w-69,"Collision stop: ON (K)");}
+            return cg_v(41,w-69,"Collision stop: OFF (K)");
+        }
+        let servo=puppy_servo(j_get(cad_project_item(project),"data"));
+        if servo && !puppy_mating {
+            if x>=324 && x<354 {return cg_v(45,339,"Decrease servo angle (-)");}
+            if x>=360 && x<390 {return cg_v(46,375,"Increase servo angle (+)");}
+        }
+        return 0;
     }
     if is_part {
         let part=cad_project_part(project);let feature=puppy_feature(project);
@@ -1207,6 +1394,7 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
         return 0;
     }
     if !puppy_draft || puppy_revolve_axis || puppy_curves_page {return 0;}
+    if x>=w-86 && x<w-52 {return cg_v(24,w-69,"Dimension (D)");}
     if x>=194 && x<228 {return cg_v(10,211,"Select (Esc / Shift+P)");}
     if x>=234 && x<268 {return cg_v(11,251,"Line (L)");}
     if x>=274 && x<300 {return cg_v(12,287,puppy_label_for_tool(puppy_rect_tool));}
@@ -1455,10 +1643,10 @@ fn puppy_toolbar_breadcrumbs(project,rgb,w,x,right) {
 fn puppy_toolbar_workspace_status(rgb,w,project,label) {
     let x=12;let part=cad_project_part(project);
     if part && (puppy_sketch || puppy_workspace_parent(project,part)) {
-        let path_edge=puppy_limit(w-20-puppy_toolbar_text_width(label),w/2,w-8);
+        let path_edge=puppy_limit(w-66-puppy_toolbar_text_width(label),w/2,w-54);
         x=puppy_toolbar_breadcrumbs(project,rgb,w,x,path_edge)+8;
     }
-    return puppy_bar_text(rgb,w,x,25,label,w-8);
+    return puppy_bar_text(rgb,w,x,25,label,w-54);
 }
 fn puppy_toolbar_build(w) {
     puppy_breadcrumb_assembly_right=0;puppy_breadcrumb_part_right=0;
@@ -1478,19 +1666,18 @@ fn puppy_toolbar_build(w) {
             if w<800 {puppy_compact_bar(rgb,w,project,-1);}
             else {puppy_action_bar(puppy_feature_preview_actions(),rgb,w,-1);}
         }
-        puppy_ui_upload(rgb,w,76);puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
+        return puppy_toolbar_finish(rgb,w);
     }
     if puppy_plane_chooser || puppy_assembly_choice_kind {
         if puppy_status {puppy_toolbar_workspace_status(rgb,w,project,puppy_status+24);}
         let actions=0;if puppy_assembly_choice_kind {actions=puppy_assembly_choice_actions();}else {actions=puppy_plane_actions();}
         puppy_action_bar(actions,rgb,w,-1);
-        puppy_ui_upload(rgb,w,76);puppy_toolbar_width=w;puppy_toolbar_dirty=0;
-        return 1;
+        return puppy_toolbar_finish(rgb,w);
     }
     if puppy_support_stage {
         if puppy_status {puppy_toolbar_workspace_status(rgb,w,project,puppy_status+24);}
         puppy_action_bar(puppy_support_actions(),rgb,w,-1);
-        puppy_ui_upload(rgb,w,76);puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
+        return puppy_toolbar_finish(rgb,w);
     }
     if puppy_sheet_scene {
         let scene=j_parse(puppy_sheet_scene+24);
@@ -1498,50 +1685,46 @@ fn puppy_toolbar_build(w) {
         if puppy_status {title=puppy_status+24;}
         if puppy_sheet_entry {puppy_number_bar(rgb,w,project,0);}
         else {
-            puppy_bar_text(rgb,w,12,25,title,w-10);
+            puppy_bar_text(rgb,w,12,25,title,w-54);
             puppy_action_bar(puppy_sheet_actions(),rgb,w,-1);
         }
-        puppy_ui_upload(rgb,w,76);puppy_toolbar_width=w;puppy_toolbar_dirty=0;
-        return 1;
+        return puppy_toolbar_finish(rgb,w);
     }
-    if puppy_step_input || puppy_mating || puppy_construction_ids {
+    if puppy_step_input || (puppy_mating && !puppy_mate_preset) || puppy_construction_ids {
         if puppy_status {puppy_toolbar_workspace_status(rgb,w,project,puppy_status+24);}
         let rows=0;if puppy_construction_ids {rows=puppy_construction_actions();}else if puppy_mating {rows=puppy_mate_actions();}else {rows=puppy_step_actions(project);}
-        puppy_action_bar(rows,rgb,w,-1);puppy_ui_upload(rgb,w,76);
-        puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
+        puppy_action_bar(rows,rgb,w,-1);return puppy_toolbar_finish(rgb,w);
     }
     if puppy_history_rows {
         let label="Feature history";if puppy_history_preview {label="Feature preview";}
         if puppy_status {label=m_cat(label,m_cat("  /  ",puppy_status+24));}
         puppy_toolbar_workspace_status(rgb,w,project,label);
-        puppy_compact_bar(rgb,w,project,-1);puppy_ui_upload(rgb,w,76);
-        puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
+        puppy_compact_bar(rgb,w,project,-1);return puppy_toolbar_finish(rgb,w);
     }
     if puppy_edge_kind && !puppy_number_text {
         let label=puppy_edge_label();
         if puppy_status && !m_eq(label,puppy_status+24) {label=m_cat(label,m_cat("  /  ",puppy_status+24));}
         puppy_toolbar_workspace_status(rgb,w,project,label);
         if w<800 {puppy_compact_bar(rgb,w,project,-1);}else {puppy_action_bar(puppy_edge_actions(),rgb,w,-1);}
-        puppy_ui_upload(rgb,w,76);puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
+        return puppy_toolbar_finish(rgb,w);
     }
     if puppy_loft_open {
         let label="";if puppy_status {label=puppy_status+24;}
         puppy_toolbar_workspace_status(rgb,w,project,label);
         if w<800 {puppy_compact_bar(rgb,w,project,-1);}else {puppy_action_bar(puppy_loft_actions(),rgb,w,-1);}
-        puppy_ui_upload(rgb,w,76);puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
+        return puppy_toolbar_finish(rgb,w);
     }
-    if puppy_number_text && puppy_rename_mode!=1 {
-        puppy_number_bar(rgb,w,project,1);puppy_ui_upload(rgb,w,76);
-        puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
+    if puppy_number_text && puppy_rename_mode!=1 && !puppy_dim_target_id {
+        puppy_number_bar(rgb,w,project,1);return puppy_toolbar_finish(rgb,w);
     }
     if puppy_patterns {
         let label=puppy_pattern_hint(project);if puppy_status {label=puppy_status+24;}
         puppy_toolbar_workspace_status(rgb,w,project,label);
         if w<800 {puppy_compact_bar(rgb,w,project,-1);}else {puppy_action_bar(puppy_pattern_actions(project),rgb,w,-1);}
-        puppy_ui_upload(rgb,w,76);puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
+        return puppy_toolbar_finish(rgb,w);
     }
     if puppy_line_report {
-        let status_right=w-8;
+        let status_right=w-54;
         if puppy_direction_available() {status_right=puppy_direction_button_left(w)-8;puppy_direction_draw(rgb,w);}
         let path_edge=puppy_limit(w/2,12,status_right);
         let status_x=puppy_toolbar_breadcrumbs(project,rgb,w,12,path_edge)+8;
@@ -1555,7 +1738,7 @@ fn puppy_toolbar_build(w) {
         }
         puppy_bar_text(rgb,w,status_x,25,label,status_right);
         if w<800 {puppy_compact_bar(rgb,w,project,-1);}else {puppy_action_bar(puppy_line_actions(),rgb,w,-1);}
-        puppy_ui_upload(rgb,w,76);puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
+        return puppy_toolbar_finish(rgb,w);
     }
     let compact=puppy_workspace_toolbar_compact(project,w);
     let is_part=!puppy_draft && !cad_project_is_studio(project) && cad_project_part(project);
@@ -1580,25 +1763,25 @@ fn puppy_toolbar_build(w) {
         puppy_bar_rect(rgb,w,title_x,6,76,28,45,64,67);puppy_bar_text(rgb,w,title_x+8,25,"Set value",title_x+76);
         title_x=title_x+86;
     }
-    let status_edge=w-8;
+    let status_edge=w-54;
     if cad_project_is_studio(project) {
-        status_edge=w-268;if pc_first(j_get(project,"nodes")) {status_edge=w-356;}
+        status_edge=w-310;if pc_first(j_get(project,"nodes")) {status_edge=w-398;}
     }else if cad_project_part(project) && !is_part {
         status_edge=w-513;
     }
-    if compact {status_edge=w-8;}
+    if compact {status_edge=w-54;}
     let title_end=puppy_toolbar_breadcrumbs(project,rgb,w,title_x,status_edge);
     if !cad_project_is_studio(project) && !compact && puppy_draft {
-        puppy_bar_rect(rgb,w,w-109,6,97,28,45,64,67);
-        puppy_bar_text(rgb,w,w-102,25,"Done sketch",w-12);
+        puppy_bar_rect(rgb,w,w-151,6,97,28,45,64,67);
+        puppy_bar_text(rgb,w,w-144,25,"Done sketch",w-54);
     }else if cad_project_is_studio(project) && !compact {
         if pc_first(j_get(project,"nodes")) {
-            puppy_bar_rect(rgb,w,w-348,6,80,28,45,64,67);puppy_bar_text(rgb,w,w-340,25,"History",w-268);
+            puppy_bar_rect(rgb,w,w-390,6,80,28,45,64,67);puppy_bar_text(rgb,w,w-382,25,"History",w-310);
         }
-        puppy_bar_rect(rgb,w,w-260,6,112,28,45,64,67);puppy_bar_text(rgb,w,w-252,25,"Import STEP",w-148);
+        puppy_bar_rect(rgb,w,w-302,6,112,28,45,64,67);puppy_bar_text(rgb,w,w-294,25,"Import STEP",w-190);
         let label="Perspective";if puppy_orthographic {label="Orthographic";}
-        puppy_bar_rect(rgb,w,w-140,6,128,28,45,64,67);
-        puppy_bar_text(rgb,w,w-132,25,label,w-12);
+        puppy_bar_rect(rgb,w,w-182,6,128,28,45,64,67);
+        puppy_bar_text(rgb,w,w-174,25,label,w-54);
     }
     if compact {
         let info="";if puppy_status {info=puppy_status+24;}
@@ -1609,9 +1792,8 @@ fn puppy_toolbar_build(w) {
                 let data=j_get(part,"data");let servo=puppy_servo(data);if servo {info=puppy_servo_label(data,servo);}
             }
         }
-        puppy_bar_text(rgb,w,title_end+4,25,info,w-8);
-        puppy_compact_bar(rgb,w,project,-1);puppy_ui_upload(rgb,w,76);
-        puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
+        puppy_bar_text(rgb,w,title_end+4,25,info,w-54);
+        puppy_compact_bar(rgb,w,project,-1);return puppy_toolbar_finish(rgb,w);
     }
     if puppy_draft {
         let label="More tools";if puppy_curves_page==1 {label="Curves";}if puppy_curves_page==2 {label="Conics";}if puppy_curves_page==3 {label="Profiles";}
@@ -1682,18 +1864,21 @@ fn puppy_toolbar_build(w) {
         if w>=860 {
             puppy_bar_icon_only(rgb,w,label_x,34,23,puppy_icon_patterns(),0);label_x=label_x+42;
         }
-        puppy_bar_text(rgb,w,label_x+4,60,j_string(puppy_draft_sketch(project),"name"),w-68);
+        puppy_bar_icon_only(rgb,w,w-86,34,24,puppy_icon_dimensions(),puppy_tool==-11);
+        puppy_bar_text(rgb,w,label_x+4,60,j_string(puppy_draft_sketch(project),"name"),w-94);
     }else if m_eq(j_string(part,"type"),"assembly") {
         let data=j_get(part,"data");let servo=puppy_servo(data);
-        if !puppy_empty {puppy_bar_button(rgb,w,288,78,"Solve");puppy_bar_button(rgb,w,376,68,"Export");}
-        puppy_bar_button(rgb,w,452,69,"Insert");
-        let choice_width=puppy_limit(w-747,0,170);if servo {choice_width=puppy_limit(choice_width,0,96);}
-        puppy_bar_button(rgb,w,529,choice_width,m_cat("Part: ",j_string(puppy_insert_part_choice(project),"name")));
-        puppy_bar_icon_only(rgb,w,w-86,34,41,puppy_icon_collision(),puppy_collision_mode);
-        if servo {
-            puppy_bar_button(rgb,w,194,38,"-");puppy_bar_button(rgb,w,238,38,"+");
-            puppy_bar_text(rgb,w,537+choice_width,60,puppy_servo_label(data,servo),w-94);
+        puppy_bar_rect(rgb,w,186,45,1,20,68,92,96);
+        puppy_bar_icon_only(rgb,w,194,34,42,puppy_icon_mate_fasten(),puppy_mating && puppy_mate_preset==1);
+        puppy_bar_icon_only(rgb,w,234,34,43,puppy_icon_mate_revolute(),puppy_mating && puppy_mate_preset==2);
+        puppy_bar_icon_only(rgb,w,274,34,44,puppy_icon_mate_slider(),puppy_mating && puppy_mate_preset==3);
+        if !puppy_mating && servo {
+            puppy_bar_rect(rgb,w,316,45,1,20,68,92,96);
+            puppy_bar_icon_only(rgb,w,324,30,45,puppy_icon_minus(),0);
+            puppy_bar_icon_only(rgb,w,360,30,46,puppy_icon_plus(),0);
+            puppy_bar_text(rgb,w,398,60,puppy_servo_label(data,servo),w-94);
         }
+        puppy_bar_icon_only(rgb,w,w-86,34,41,puppy_icon_collision(),puppy_collision_mode);
     }else if is_part {
         let part_node=cad_project_part(project);
         puppy_bar_rect(rgb,w,186,45,1,20,68,92,96);
@@ -1743,8 +1928,7 @@ fn puppy_toolbar_build(w) {
     if puppy_draft || puppy_camera_available() {
         puppy_bar_icon_only(rgb,w,w-46,34,4,puppy_icon_fit(),0);
     }
-    puppy_ui_upload(rgb,w,76);
-    puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
+    return puppy_toolbar_finish(rgb,w);
 }
 fn puppy_breadcrumb_target(x,y) {
     if y<6 || y>=34 {return 0;}
@@ -1803,7 +1987,7 @@ fn puppy_curve_buttons(rows) {
     puppy_compact_button(rows,"Tangent arc",13,3);puppy_compact_button(rows,"Smooth",13,0);
 }
 fn puppy_profile_buttons(rows) {
-    puppy_compact_button(rows,"Diameter circle",7,0);
+    puppy_compact_button(rows,"Diameter circle",7,3);
     puppy_compact_button(rows,"Center rectangle",21,3);
     puppy_compact_button(rows,"3-pt rectangle",23,0);
     puppy_compact_button(rows,"3-pt centered",23,3);
@@ -1933,6 +2117,7 @@ fn puppy_compact_actions(project) {
             puppy_profile_buttons(rows);
             puppy_compact_button(rows,"Next profile",19,0);puppy_compact_button(rows,"Patterns",62,0);
             puppy_compact_button(rows,"Trim",20,0);puppy_compact_button(rows,"Extend",20,3);
+            puppy_compact_button(rows,"Dimension",7,0);
             if puppy_draft_on_face(project) {
                 puppy_compact_button(rows,puppy_operation(project),18,0);
                 puppy_compact_button(rows,"Use edges",24,3);puppy_compact_button(rows,"Pick edge",24,0);

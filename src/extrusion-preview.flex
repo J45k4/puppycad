@@ -119,7 +119,7 @@ fn puppy_extrusion_view_event(event) {
         if kind==GUI_FOCUS && !gui_event_code(event) {puppy_button=0;return 1;}
     }
     if kind==GUI_WHEEL && !puppy_button {
-        puppy_zoom=puppy_limit(puppy_zoom-gui_event_dy(event)*15,120,800);
+        puppy_zoom_wheel(gui_event_dy(event));
         puppy_extrusion_view_adjusted=1;return 1;
     }
     return 0;

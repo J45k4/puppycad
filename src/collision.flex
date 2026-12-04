@@ -132,7 +132,7 @@ fn puppy_col_part_enabled_table(project,count) {
     }
     return flags;
 }
-fn puppy_col_build_obstacles_from_hover(project,skip_part_idx) {
+fn puppy_col_build_obstacles_from_hover(project,skip_part_idx,skip_mask,skip_count) {
     if !puppy_hover_verts || !puppy_hover_tris || !puppy_hover_tri_count {return 1;}
     let total=puppy_hover_tri_count;
     let max_part=0;let i=0;
@@ -143,10 +143,17 @@ fn puppy_col_build_obstacles_from_hover(project,skip_part_idx) {
     }
     if !max_part {return 1;}
     let flags=puppy_col_part_enabled_table(project,max_part);
+    if skip_part_idx>=0 && skip_part_idx<max_part {store8(flags+skip_part_idx,0);}
+    if skip_mask {
+        i=0;while i<skip_count && i<max_part {
+            if load8(skip_mask+i) {store8(flags+i,0);}
+            i=i+1;
+        }
+    }
     let obs_cap=0;i=0;
     while i<total {
         let pidx=load64(puppy_hover_tris+i*72+48)>>32;
-        if pidx!=skip_part_idx && pidx>=0 && pidx<max_part && load8(flags+pidx) {obs_cap=obs_cap+1;}
+        if pidx>=0 && pidx<max_part && load8(flags+pidx) {obs_cap=obs_cap+1;}
         i=i+1;
     }
     if !obs_cap {return 1;}
@@ -158,7 +165,7 @@ fn puppy_col_build_obstacles_from_hover(project,skip_part_idx) {
     let next_node=m_take(8);store64(next_node,0);
     let out_t=0;let out_b=0;let p=0;
     while p<max_part {
-        if p!=skip_part_idx && load8(flags+p) {
+        if load8(flags+p) {
             let first=out_t;let any=0;
             let minx=0;let miny=0;let minz=0;let maxx=0;let maxy=0;let maxz=0;
             i=0;while i<total {
@@ -203,14 +210,21 @@ fn puppy_col_build_obstacles_from_hover(project,skip_part_idx) {
     puppy_col_obs_boxes=bbuf;puppy_col_obs_bcount=out_b;puppy_col_obs_bbytes=bbytes;
     return 1;
 }
-fn puppy_col_prepare_from_hover(project,moving_part_idx) {
+fn puppy_col_prepare_from_hover_group(project,group_mask,group_count) {
     puppy_col_free();
-    if !puppy_hover_verts || !puppy_hover_tris || !puppy_hover_tri_count || moving_part_idx<0 {return 0;}
-    let flags=puppy_col_part_enabled_table(project,moving_part_idx+1);
-    if !load8(flags+moving_part_idx) {return 0;}
-    let total=puppy_hover_tri_count;let mov_cap=0;let i=0;
+    if !puppy_hover_verts || !puppy_hover_tris || !puppy_hover_tri_count || !group_mask || group_count<=0 {return 0;}
+    let flags=puppy_col_part_enabled_table(project,group_count);
+    let active_mask=m_take(group_count);let any_active=0;let i=0;
+    while i<group_count {
+        let on=load8(group_mask+i) && load8(flags+i);
+        store8(active_mask+i,on);if on {any_active=1;}
+        i=i+1;
+    }
+    if !any_active {return 0;}
+    let total=puppy_hover_tri_count;let mov_cap=0;i=0;
     while i<total {
-        if (load64(puppy_hover_tris+i*72+48)>>32)==moving_part_idx {mov_cap=mov_cap+1;}
+        let pidx=load64(puppy_hover_tris+i*72+48)>>32;
+        if pidx>=0 && pidx<group_count && load8(active_mask+pidx) {mov_cap=mov_cap+1;}
         i=i+1;
     }
     if !mov_cap {return 0;}
@@ -220,7 +234,8 @@ fn puppy_col_prepare_from_hover(project,moving_part_idx) {
     let out_m=0;let any=0;i=0;
     while i<total {
         let row=puppy_hover_tris+i*72;
-        if (load64(row+48)>>32)==moving_part_idx {
+        let pidx=load64(row+48)>>32;
+        if pidx>=0 && pidx<group_count && load8(active_mask+pidx) {
             let v0=puppy_hover_verts+load64(row)*24;
             let v1=puppy_hover_verts+load64(row+8)*24;
             let v2=puppy_hover_verts+load64(row+16)*24;
@@ -247,11 +262,17 @@ fn puppy_col_prepare_from_hover(project,moving_part_idx) {
     puppy_col_mov_root=puppy_col_bvh_build(mbuf,0,out_m,mvbuf,next_node,0);
     puppy_col_mov_tris=mbuf;puppy_col_mov_count=out_m;puppy_col_mov_bytes=mbytes;
     puppy_col_mov_bvh=mvbuf;puppy_col_mov_bvh_bytes=mvbytes;
-    puppy_col_build_obstacles_from_hover(project,moving_part_idx);
+    puppy_col_build_obstacles_from_hover(project,-1,group_mask,group_count);
     if !puppy_col_test(0,0,0) {
         puppy_col_safe_valid=1;puppy_col_safe_x=0;puppy_col_safe_y=0;puppy_col_safe_z=0;
     }
     return 1;
+}
+fn puppy_col_prepare_from_hover(project,moving_part_idx) {
+    if moving_part_idx<0 {puppy_col_free();return 0;}
+    let mask=m_take(moving_part_idx+1);gui__zero(mask,moving_part_idx+1);
+    store8(mask+moving_part_idx,1);
+    return puppy_col_prepare_from_hover_group(project,mask,moving_part_idx+1);
 }
 fn puppy_col_prepare_from_preview(project,mesh) {
     puppy_col_free();
@@ -301,7 +322,7 @@ fn puppy_col_prepare_from_preview(project,mesh) {
     puppy_col_mov_root=puppy_col_bvh_build(mbuf,0,out_m,mvbuf,next_node,0);
     puppy_col_mov_tris=mbuf;puppy_col_mov_count=out_m;puppy_col_mov_bytes=mbytes;
     puppy_col_mov_bvh=mvbuf;puppy_col_mov_bvh_bytes=mvbytes;
-    if !puppy_empty {puppy_col_build_obstacles_from_hover(project,-1);}
+    if !puppy_empty {puppy_col_build_obstacles_from_hover(project,-1,0,0);}
     return 1;
 }
 fn puppy_col_seg_tri(p0x,p0y,p0z,p1x,p1y,p1z,v0x,v0y,v0z,v1x,v1y,v1z,v2x,v2y,v2z) {
