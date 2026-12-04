@@ -362,6 +362,90 @@ def run() -> None:
             ap_undo, _ = native_mcp.call("cad_apply", {"ops": [{"op": "undo"}]})
             assert ap_undo["ok"], ap_undo
 
+            # 7. Native Netlist authoring, ERC verification, .net / .net.json export, & live Netlist dock
+            ap_net, _ = native_mcp.call("cad_apply", {
+                "save": True,
+                "ops": [
+                    {"op": "add_net_class", "name": "Power", "minimum_width": 0.5, "clearance": 0.25},
+                    {
+                        "op": "add_component",
+                        "reference": "U1",
+                        "value": "ATmega328P",
+                        "footprint": "TQFP-32",
+                        "part": "BracketBase",
+                        "pins": [
+                            {"number": "1", "name": "VCC", "role": "power_in"},
+                            {"number": "2", "name": "GND", "role": "power_in"},
+                            {"number": "3", "name": "PB0", "role": "output"},
+                            {"number": "4", "name": "PD7", "role": "input"},
+                        ],
+                    },
+                    {
+                        "op": "add_component",
+                        "reference": "J1",
+                        "value": "PWR_5V",
+                        "footprint": "Header_1x02",
+                        "pins": [
+                            {"number": "1", "name": "5V", "role": "power_out"},
+                            {"number": "2", "name": "GND", "role": "power_out"},
+                        ],
+                    },
+                    {
+                        "op": "add_component",
+                        "reference": "R1",
+                        "value": "330R",
+                        "footprint": "0603",
+                        "pins": [
+                            {"number": "1", "role": "passive"},
+                            {"number": "2", "role": "passive"},
+                        ],
+                    },
+                    {"op": "add_net", "name": "VCC", "class": "Power", "endpoints": ["U1.1", "J1.1"]},
+                    {"op": "add_net", "name": "GND", "class": "Power", "endpoints": ["U1.2", "J1.2", "R1.2"]},
+                    {"op": "add_net", "name": "LED_DRV", "endpoints": ["U1.3", "R1.1"]},
+                    {"op": "set_pin_no_connect", "component": "U1", "pin": "4", "no_connect": True},
+                    {"op": "open_netlist", "open": True, "tab": "components", "select": "U1"},
+                ],
+            })
+            assert ap_net["ok"] and ap_net["applied"] == 9, ap_net
+
+            insp_elec, _ = py_mcp.call("cad_inspect", {"summary": True})
+            esum = insp_elec["summary"].get("electrical", {})
+            assert esum.get("componentCount") == 3 and esum.get("netCount") == 3 and esum.get("netClassCount") == 1, esum
+
+            q_net, _ = py_mcp.call("cad_query", {"include_netlist": True})
+            assert q_net["erc"]["status"] == "passed" and q_net["erc"]["errorCount"] == 0 and q_net["erc"]["warningCount"] == 0, q_net["erc"]
+
+            # Screenshot with the docked Netlist panel visible (Components tab)
+            net_shot = ROOT / "workdir/netlist-panel-test.png"
+            py_mcp.call("cad_screenshot", {"out": str(net_shot), "fit": True})
+            assert net_shot.exists() and net_shot.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+            # Verify ERC warning + error detection, then undo back to clean state
+            py_mcp.call("cad_apply", {
+                "ops": [
+                    {"op": "disconnect_pin", "component": "R1", "pin": "1"},
+                    {"op": "add_component", "reference": "U2", "value": "DRV", "pins": [{"number": "1", "role": "output"}]},
+                    {"op": "connect_pin", "net": "LED_DRV", "component": "U2", "pin": "1"},
+                    {"op": "open_netlist", "open": True, "tab": "erc"},
+                ],
+            })
+            q_bad, _ = native_mcp.call("cad_query", {"include_netlist": True})
+            codes = {iss["code"] for iss in q_bad["erc"]["issues"]}
+            assert q_bad["erc"]["status"] == "errors" and "driver_conflict" in codes and "unconnected_pin" in codes, q_bad["erc"]
+            py_mcp.call("cad_apply", {"ops": [{"op": "undo"}]})
+            q_restored, _ = native_mcp.call("cad_query", {"include_netlist": True})
+            assert q_restored["erc"]["status"] == "passed", q_restored["erc"]
+
+            # Export .net and .net.json via cad_export
+            kicad_out = tmp_dir / "mcp-board.net"
+            netjson_out = tmp_dir / "mcp-board.net.json"
+            exp_net, _ = py_mcp.call("cad_export", {"output": str(kicad_out), "mode": "export"})
+            exp_nj, _ = native_mcp.call("cad_export", {"output": str(netjson_out), "mode": "export"})
+            assert exp_net["ok"] and '(comp (ref "U1")' in kicad_out.read_text()
+            assert exp_nj["ok"] and json.loads(netjson_out.read_text())["erc"]["status"] == "passed"
+            native_mcp.call("cad_apply", {"ops": [{"op": "open_netlist", "open": False}]})
+
             print("Full MCP & live bridge regression passed", flush=True)
         finally:
             for client in (native_mcp, py_mcp):

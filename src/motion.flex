@@ -880,6 +880,7 @@ fn puppy_motion_open_clip_id(project,clip_id) {
         if m_eq(j_string(c,"id"),clip_id) {puppy_motion_clip_idx=i;c=0;}
         else {c=load64(c+24);i=i+1;}
     }
+    puppy_netlist_open=0;
     puppy_motion_open=1;puppy_motion_playing=0;puppy_motion_time_ms=0;
     puppy_motion_sweep_valid=0;
     let clip=puppy_motion_active_clip(project);
@@ -896,6 +897,7 @@ fn puppy_motion_toggle(project) {
         puppy_toolbar_dirty=1;
         return puppy_title(project,"Motion closed");
     }
+    puppy_netlist_open=0;
     puppy_motion_open=1;puppy_motion_playing=0;puppy_motion_time_ms=0;
     puppy_motion_sweep_valid=0;
     let clip=puppy_motion_active_clip(project);

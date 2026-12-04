@@ -72,12 +72,13 @@ TOOLS = [
     },
     {
         "name": "cad_query",
-        "description": "Query live evaluated 3D geometry: scene bounding box, per-body/occurrence bounding boxes and sizes in mm, colors/materials, current selection, and optional edge/face pick references for fillets/chamfers/mates.",
+        "description": "Query live evaluated 3D geometry: scene bounding box, per-body/occurrence bounding boxes and sizes in mm, colors/materials, current selection, optional edge/face pick references, or electrical netlist & ERC.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "include_edges": {"type": "boolean", "description": "Optional: include sharp edge references (index, a, b, length_mm) per part."},
                 "include_faces": {"type": "boolean", "description": "Optional: include planar/cylindrical face references per part."},
+                "include_netlist": {"type": "boolean", "description": "Optional: include the electrical netlist and live ERC diagnostic report."},
             },
             "additionalProperties": False,
         },
@@ -105,6 +106,7 @@ TOOLS = [
             "extrude (endCondition/flip/targetId), revolve, loft, fillet, chamfer, edge_finish, suppress_feature, delete_feature, rollback, "
             "insert_occurrence (scale/color/material), move_occurrence, remove_occurrence, replace_occurrence_part, ground_occurrence, add_mate, remove_mate, drive_mate, solve_assembly, "
             "set_mate_limits, create_animation, delete_animation, set_keyframe, open_motion, "
+            "add_net_class, remove_net_class, add_component, remove_component, add_net, remove_net, connect_pin, disconnect_pin, set_pin_no_connect, open_netlist, "
             "set_collision, set_appearance (material|color), set_plane_visibility, set_camera, view (iso|top|front|right|back|left|bottom|fit), undo, redo, save."
         ),
         "inputSchema": {
@@ -167,12 +169,12 @@ TOOLS = [
     },
     {
         "name": "cad_export",
-        "description": "Export a saved .pcad or .json file to .step, .stl, .3mf, or .pdf (with optional assembly selector), pack/unpack between binary .pcad and .json, or inspect container headers.",
+        "description": "Export a saved .pcad or .json file to .step, .stl, .3mf, .pdf, .net (KiCad netlist), or .net.json (JSON netlist + ERC) (with optional assembly selector), pack/unpack between binary .pcad and .json, or inspect container headers.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "input": {"type": "string", "description": "Input .pcad or .json path (defaults to currently open GUI file)."},
-                "output": {"type": "string", "description": "Output file path (.step, .stl, .3mf, .pdf, .pcad, or .json). Required except for mode='inspect'."},
+                "output": {"type": "string", "description": "Output file path (.step, .stl, .3mf, .pdf, .net, .net.json, .pcad, or .json). Required except for mode='inspect'."},
                 "mode": {
                     "type": "string",
                     "enum": ["export", "pack", "unpack", "inspect"],
@@ -201,6 +203,8 @@ def handle_tool_call(name: str, args: dict) -> dict:
             payload["include_edges"] = True
         if args.get("include_faces"):
             payload["include_faces"] = True
+        if args.get("include_netlist"):
+            payload["include_netlist"] = True
         res = live_rpc(payload)
         return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}], "isError": not res.get("ok")}
     if name == "cad_measure":

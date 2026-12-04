@@ -923,3 +923,29 @@ removes inherited desktop display connections and uses two llvmpipe threads
 at low scheduling priority. It edits and reopens temporary drawings, compares
 GUI exports against fresh CLI exports, and writes screenshots to `workdir/flexscript/`.
 It finds Xvfb on PATH or at `workdir/flexscript/headless/Xvfb`.
+
+## Netlist & Electrical Rules Check (ERC)
+
+PuppyCAD natively supports a first-class electrical netlist stored under top-level
+`project.electrical` in both native v4 `.pcad` (JSON and binary containers) and
+Studio/Biscuit schema-v1 documents:
+
+- **`net_classes`**: Design rule classes (`id`, `name`, `minimum_width` mm, `clearance` mm).
+- **`components`**: Logical/physical parts (`id`, `reference`, `value`, `footprint`, optional `part_id` link to a 3D part/occurrence, and `pins` with `id`, `number`, `name`, `role`, and optional `no_connect`).
+- **`nets`**: Connectivity nets (`id`, `name`, optional `class_id`, and `endpoints` of `{component_id, pin_id}`).
+
+### Desktop UI & Inspection
+
+- **Design tree**: Whenever `project.electrical` contains records, the **Electrical** group lists **Netlist**, **Net classes**, **Components** (`REF (Value)`), **Nets**, **Boards**, **Schematics**, and **Harness**. Selecting **Netlist**, a net, a component, or a net class opens the full-viewport Netlist workspace in place of the 3D viewer; selecting any mechanical Part, Assembly, Sketch, or Mate switches back to 3D.
+- **Netlist workspace (`Netlist` toolbar button / Design tree)**: Replaces the 3D canvas with a left master list (**Nets**, **Comps**, and **ERC** tabs), a live **Connectivity Diagram** showing component blocks, pin stubs, and color-coded Manhattan net routing, and an inspector table below with net class rules, pin assignments, quick **+Comp** / **+Net** actions, **Back to 3D** (`Escape`), and ERC diagnostics.
+
+### Authoring, ERC & Export APIs
+
+- **Live bridge / MCP (`cad_apply`)**:
+  - `add_net_class`, `remove_net_class`
+  - `add_component`, `remove_component`
+  - `add_net` (supports `{component, pin}` objects or `"REF.PIN"` shorthand strings), `remove_net`
+  - `connect_pin`, `disconnect_pin`, `set_pin_no_connect`
+  - `open_netlist` (`tab`: `"nets"` | `"components"` | `"erc"`, `select`: ID/name/reference)
+- **Live query (`cad_query` with `include_netlist=true`)** returns the full `netlist` and live `erc` report checking for duplicate IDs/references/names, missing net classes, dangling endpoints, multi-net pins, `no_connect` violations, output/power driver conflicts (`error`), and empty nets, single-pin nets, unconnected pins, or undriven `power_in` rails (`warning`).
+- **Exports (`--export` / `cad_export`)**: Supports `.net` (KiCad version E S-expression netlist) and `.net.json` (JSON netlist + ERC report).

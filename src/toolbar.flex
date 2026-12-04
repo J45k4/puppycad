@@ -95,6 +95,13 @@ fn puppy_bar_button(rgb,w,x,width,label) {
     puppy_bar_rect(rgb,w,x,42,width,26,48,68,70);
     return puppy_bar_text(rgb,w,x+8,60,label,x+width);
 }
+fn puppy_bar_pill(rgb,w,x,width,active,hover_id,label,pad_x) {
+    let br=44;let bg=64;let bb=68;
+    if active {puppy_bar_rect(rgb,w,x,42,width,26,118,196,166);br=42;bg=74;bb=68;}
+    else if puppy_toolbar_hover_id==hover_id {br=56;bg=80;bb=84;}
+    puppy_bar_rect(rgb,w,x+1,43,width-2,24,br,bg,bb);
+    return puppy_bar_text(rgb,w,x+pad_x,60,label,x+width-4);
+}
 // Blend 16×16 masks into the toolbar texture. The marks . + # encode white coverage,
 // while B/b encode Onshape-style sky-blue anchor rings and o encodes a dark hollow center.
 fn puppy_bar_icon(rgb,w,x,y,mask,tone,mirror) {
@@ -1357,10 +1364,17 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
     }
     if x>=164 && x<180 {return cg_v(303,172,"File options (Save as, Rename, New)");}
     if (puppy_draft || puppy_camera_available()) && x>=w-46 && x<w-12 {return cg_v(4,w-29,"Fit view (Home)");}
+    if cad_project_is_studio(project) && !puppy_draft {
+        if j_get(project,"electrical") && x>=w-210 && x<w-138 {
+            return cg_v(48,w-174,"Netlist — inspect electrical components, nets, and ERC");
+        }
+        return 0;
+    }
     if !puppy_draft && !cad_project_is_studio(project) && m_eq(j_string(cad_project_item(project),"type"),"assembly") {
         if x>=194 && x<228 {return cg_v(42,211,"Fastened mate — lock two parts rigidly together");}
         if x>=234 && x<268 {return cg_v(43,251,"Revolute mate — rotate around one shared axis");}
         if x>=274 && x<308 {return cg_v(44,291,"Slider mate — slide along one axis");}
+        if x>=w-242 && x<w-170 {return cg_v(48,w-206,"Netlist — inspect & edit electrical components, nets, and ERC");}
         if x>=w-164 && x<w-92 {return cg_v(47,w-128,"Motion timeline — keyframe & play assembly animations");}
         if x>=w-86 && x<w-52 {
             if puppy_collision_mode {return cg_v(41,w-69,"Collision stop: ON (K)");}
@@ -1390,6 +1404,7 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
             if x>=sx+36 && x<sx+66 {return cg_v(37,sx+51,"Increase value (+)");}
             if x>=sx+72 && x<sx+106 {return cg_v(38,sx+89,"Set value (F2)");}
         }
+        if x>=w-204 && x<w-132 {return cg_v(48,w-168,"Netlist — inspect & edit electrical components, nets, and ERC");}
         if !puppy_empty && x>=w-126 && x<w-92 {return cg_v(39,w-109,"Export STL (Ctrl+E)");}
         if !puppy_empty && x>=w-86 && x<w-52 {return cg_v(40,w-69,"Export STEP (Ctrl+Shift+E)");}
         return 0;
@@ -1824,7 +1839,10 @@ fn puppy_toolbar_build(w) {
             let pins=j_get(j_get(project,"assembly"),"fixed_instances");let label="Fix";if j_get(pins,puppy_pick_id+24) {label="Unfix";}
             puppy_bar_button(rgb,w,452,97,label);left=557;
         }
-        puppy_bar_text(rgb,w,left,60,puppy_studio_label(project),w-140);
+        let label_right=w-140;
+        if j_get(project,"electrical") {label_right=w-218;}
+        puppy_bar_text(rgb,w,left,60,puppy_studio_label(project),label_right);
+        if j_get(project,"electrical") {puppy_bar_pill(rgb,w,w-210,72,puppy_netlist_open,48,"Netlist",14);}
     }else if puppy_draft && puppy_revolve_axis {
         puppy_bar_button(rgb,w,194,76,"X axis");puppy_bar_button(rgb,w,278,76,"Y axis");puppy_bar_button(rgb,w,362,76,"Cancel");
     }else if puppy_draft && puppy_curves_page {puppy_curve_bar(project,rgb,w,-1);}
@@ -1877,14 +1895,10 @@ fn puppy_toolbar_build(w) {
             puppy_bar_rect(rgb,w,316,45,1,20,68,92,96);
             puppy_bar_icon_only(rgb,w,324,30,45,puppy_icon_minus(),0);
             puppy_bar_icon_only(rgb,w,360,30,46,puppy_icon_plus(),0);
-            puppy_bar_text(rgb,w,398,60,puppy_servo_label(data,servo),w-172);
+            puppy_bar_text(rgb,w,398,60,puppy_servo_label(data,servo),w-250);
         }
-        let m_bx=w-164;let m_hov=(puppy_toolbar_hover_id==47);
-        let mbr=44;let mbg=64;let mbb=68;
-        if puppy_motion_open {puppy_bar_rect(rgb,w,m_bx,42,72,26,118,196,166);mbr=42;mbg=74;mbb=68;}
-        else if m_hov {mbr=56;mbg=80;mbb=84;}
-        puppy_bar_rect(rgb,w,m_bx+1,43,70,24,mbr,mbg,mbb);
-        puppy_bar_text(rgb,w,m_bx+11,60,"Motion",m_bx+68);
+        puppy_bar_pill(rgb,w,w-242,72,puppy_netlist_open,48,"Netlist",14);
+        puppy_bar_pill(rgb,w,w-164,72,puppy_motion_open,47,"Motion",11);
         puppy_bar_icon_only(rgb,w,w-86,34,41,puppy_icon_collision(),puppy_collision_mode);
     }else if is_part {
         let part_node=cad_project_part(project);
@@ -1917,8 +1931,9 @@ fn puppy_toolbar_build(w) {
             puppy_bar_icon_only(rgb,w,sx+36,30,37,puppy_icon_plus(),0);
             puppy_bar_icon_only(rgb,w,sx+72,34,38,puppy_icon_set_value(),0);
             let label=m_cat(j_string(feature,"name"),m_cat(" / ",m_cat(puppy_field(feature),m_cat("   ",m_cat(puppy_display_dimension(project,feature),puppy_property_unit(feature,puppy_property))))));
-            puppy_bar_text(rgb,w,sx+116,60,label,w-134);
+            puppy_bar_text(rgb,w,sx+116,60,label,w-212);
         }
+        puppy_bar_pill(rgb,w,w-204,72,puppy_netlist_open,48,"Netlist",14);
         if !puppy_empty {
             puppy_bar_icon_only(rgb,w,w-126,34,39,puppy_icon_export(),0);
             puppy_bar_icon_only(rgb,w,w-86,34,40,puppy_icon_step(),0);

@@ -599,20 +599,43 @@ fn puppy_design_studio(rows,project) {
         if cg_j_count(sheets)<4 {puppy_design_row(rows,group,"add-sheet",0,"New sheet",0);}
     }
     let electrical=j_get(project,"electrical");
-    if electrical {
-        let group=puppy_design_row(rows,0,"group",0,"Electrical",0);
-        puppy_design_group(rows,group,j_get(electrical,"boards"),"board","Boards",0);
-        let pcb=j_get(electrical,"pcb");if pcb {puppy_design_row(rows,group,"board",pcb,puppy_design_name(pcb,"PCB"),0);}
-        puppy_design_group(rows,group,j_get(electrical,"components"),"component","Components",0);
-        puppy_design_group(rows,group,j_get(electrical,"nets"),"net","Nets",0);
-        puppy_design_group(rows,group,j_get(electrical,"sheets"),"schematic","Schematics",0);
-        let harness=j_get(electrical,"harness");if harness {
-            let branch=puppy_design_row(rows,group,"group",0,"Harness",0);
-            puppy_design_group(rows,branch,j_get(harness,"wires"),"wire","Wires",0);
-            puppy_design_group(rows,branch,j_get(harness,"cables"),"cable","Cables",0);
-            puppy_design_group(rows,branch,j_get(harness,"splices"),"splice","Splices",0);
+    if electrical {puppy_design_electrical(rows,project);}
+}
+fn puppy_design_electrical(rows,project) {
+    let electrical=j_get(project,"electrical");
+    if !electrical {return 0;}
+    let nc=j_get(electrical,"net_classes");let bs=j_get(electrical,"boards");
+    let pcb=j_get(electrical,"pcb");let cs=j_get(electrical,"components");
+    let ns=j_get(electrical,"nets");let sh=j_get(electrical,"sheets");
+    let harness=j_get(electrical,"harness");
+    if !pc_first(nc) && !pc_first(bs) && !pcb && !pc_first(cs) && !pc_first(ns) && !pc_first(sh) && !harness {
+        return 0;
+    }
+    let group=puppy_design_row(rows,0,"group",0,"Electrical",1);
+    puppy_design_row(rows,group,"netlist",electrical,"Netlist",0);
+    puppy_design_group(rows,group,nc,"net_class","Net classes",0);
+    puppy_design_group(rows,group,bs,"board","Boards",0);
+    if pcb {puppy_design_row(rows,group,"board",pcb,puppy_design_name(pcb,"PCB"),0);}
+    if pc_first(cs) {
+        let cgrp=puppy_design_row(rows,group,"group",0,"Components",0);
+        let c=pc_first(cs);
+        while c {
+            let label=j_string(c,"reference");
+            if !m_len(label) {label=puppy_design_name(c,"Component");}
+            else if m_len(j_string(c,"value")) {label=m_cat(label,m_cat(" (",m_cat(j_string(c,"value"),")")));}
+            puppy_design_row(rows,cgrp,"component",c,label,0);
+            c=load64(c+24);
         }
     }
+    puppy_design_group(rows,group,ns,"net","Nets",0);
+    puppy_design_group(rows,group,sh,"schematic","Schematics",0);
+    if harness {
+        let branch=puppy_design_row(rows,group,"group",0,"Harness",0);
+        puppy_design_group(rows,branch,j_get(harness,"wires"),"wire","Wires",0);
+        puppy_design_group(rows,branch,j_get(harness,"cables"),"cable","Cables",0);
+        puppy_design_group(rows,branch,j_get(harness,"splices"),"splice","Splices",0);
+    }
+    return 1;
 }
 fn puppy_design_items(rows,parent,items,active,active_sketch_id) {
     let item=pc_first(items);
@@ -643,6 +666,7 @@ fn puppy_design_rows(project) {
             if sk {active_sketch_id=j_string(sk,"id");}
         }
         puppy_design_items(rows,0,j_get(project,"items"),cad_project_item(project),active_sketch_id);
+        puppy_design_electrical(rows,project);
     }
     let folds=0;if puppy_design_folds {folds=j_parse(puppy_design_folds+24);}
     let query=puppy_query();let search=m_len(query);let i=0;
@@ -675,6 +699,7 @@ fn puppy_design_action(row) {
     if m_eq(kind,"plane") && !pc_legacy_solid_part(puppy_design_owner(row)) {return "New sketch";}
     if m_eq(kind,"part") {return "Open part";}
     if m_eq(kind,"assembly") {return "Open assembly";}
+    if m_eq(kind,"netlist") {return "Open netlist";}
     if m_eq(kind,"sheet") {return "Open sheet";}
     if m_eq(kind,"add-sheet") {return "Create sheet";}
     if m_eq(kind,"feature") || m_eq(kind,"definition") || m_eq(kind,"legacy-step") {return "Feature history";}
@@ -736,6 +761,7 @@ fn puppy_design_toggle_collision(project,row) {
 fn puppy_design_activate(project,row) {
     let kind=load64(row+16);let node=load64(row+24);
     if m_eq(kind,"folder") {if load64(row+56) {puppy_design_fold(row);}return 1;}
+    if m_eq(kind,"netlist") {puppy_netlist_open_item(project,0,"");return puppy_title(project,"Opened Netlist");}
     if m_eq(kind,"sheet") {return puppy_sheet_open(project,j_string(node,"id"));}
     if m_eq(kind,"add-sheet") {return puppy_sheet_add(project);}
     if cad_project_is_studio(project) && (m_eq(kind,"feature") || m_eq(kind,"definition")) {
@@ -1008,6 +1034,20 @@ fn puppy_design_choose(project,row) {
                 if ce {puppy_select_entry(ce);}
             }
         }
+        if m_eq(kind,"netlist") {puppy_netlist_open_item(project,0,"");}
+        else if m_eq(kind,"net") {puppy_netlist_open_item(project,0,id);}
+        else if m_eq(kind,"component") {
+            puppy_netlist_open_item(project,1,id);
+            let pid=j_string(node,"part_id");
+            if m_len(pid) && puppy_catalog && !puppy_empty {
+                let ce=pc_find(j_parse(puppy_catalog+24),pid);
+                if ce {puppy_select_entry(ce);}
+            }
+        }else if m_eq(kind,"net_class") {puppy_netlist_open_item(project,0,"");}
+        else if !m_eq(kind,"folder") && !m_eq(kind,"group") && !m_eq(kind,"schematic")
+            && !m_eq(kind,"board") && !m_eq(kind,"wire") && !m_eq(kind,"cable") && !m_eq(kind,"splice") {
+            if puppy_netlist_open {puppy_netlist_open=0;puppy_toolbar_dirty=1;}
+        }
     }
     if puppy_props_open {puppy_props_sync_row(project,row);}
     puppy_planes_dirty=1;
@@ -1059,6 +1099,9 @@ fn puppy_design_menu_entries(project,row) {
             cg_push(entries,cg_v("New folder",14,0));
             if m_len(puppy_design_selected_folder_id(project)) {
                 cg_push(entries,cg_v("New top-level folder",15,0));
+            }
+            if puppy_netlist_available(project) {
+                cg_push(entries,cg_v("Netlist",22,0));
             }
         }
         cg_push(entries,cg_v("Rename file",11,0));
@@ -1192,6 +1235,7 @@ fn puppy_design_menu_activate(choice) {
             if command==19 && row {puppy_props_open_row(project,row);}
             if command==20 && row {puppy_design_toggle_plane(project,row);}
             if command==21 && row {puppy_design_delete_geometry(project,row);}
+            if command==22 {puppy_netlist_toggle(project);}
         }
     }
     return 1;

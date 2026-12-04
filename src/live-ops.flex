@@ -1011,3 +1011,144 @@ fn puppy_live_exec_assembly_op(doc,op,flags_out) {
     }
     return 0;
 }
+
+// --- Netlist summary & live authoring operations ---
+fn puppy_live_summary_electrical(project) {
+    let elec=puppy_netlist_electrical(project);
+    if !elec {return 0;}
+    let nc=puppy_netlist_arr(elec,"net_classes");
+    let cs=puppy_netlist_arr(elec,"components");
+    let ns=puppy_netlist_arr(elec,"nets");
+    let out=j_object();
+    cg_j_int(out,"netClassCount",cg_j_count(nc));
+    cg_j_int(out,"componentCount",cg_j_count(cs));
+    cg_j_int(out,"netCount",cg_j_count(ns));
+
+    let nc_arr=j_array();let r=pc_first(nc);
+    while r {
+        let o=j_object();cg_j_text(o,"id",j_string(r,"id"));cg_j_text(o,"name",j_string(r,"name"));
+        if j_get(r,"minimum_width") {j_add(o,"minimum_width",j_parse(j_encode(j_get(r,"minimum_width"))));}
+        if j_get(r,"clearance") {j_add(o,"clearance",j_parse(j_encode(j_get(r,"clearance"))));}
+        j_add(nc_arr,0,o);r=load64(r+24);
+    }
+    j_add(out,"net_classes",nc_arr);
+
+    let c_arr=j_array();r=pc_first(cs);
+    while r {
+        let o=j_object();cg_j_text(o,"id",j_string(r,"id"));cg_j_text(o,"reference",j_string(r,"reference"));
+        if m_len(j_string(r,"value")) {cg_j_text(o,"value",j_string(r,"value"));}
+        if m_len(j_string(r,"footprint")) {cg_j_text(o,"footprint",j_string(r,"footprint"));}
+        cg_j_int(o,"pinCount",cg_j_count(j_get(r,"pins")));
+        j_add(c_arr,0,o);r=load64(r+24);
+    }
+    j_add(out,"components",c_arr);
+
+    let n_arr=j_array();r=pc_first(ns);
+    while r {
+        let o=j_object();cg_j_text(o,"id",j_string(r,"id"));cg_j_text(o,"name",j_string(r,"name"));
+        if m_len(j_string(r,"class_id")) {cg_j_text(o,"class_id",j_string(r,"class_id"));}
+        cg_j_int(o,"endpointCount",cg_j_count(j_get(r,"endpoints")));
+        j_add(n_arr,0,o);r=load64(r+24);
+    }
+    j_add(out,"nets",n_arr);
+    return out;
+}
+
+fn puppy_live_exec_netlist_op(doc,op,flags_out) {
+    let kind=j_string(op,"op");
+    if cad_project_is_studio(doc) && !m_eq(kind,"open_netlist") {
+        cg_fail("Netlist editing requires a native v4 project");return 0;
+    }
+    if m_eq(kind,"add_net_class") {
+        let mw=j_get(op,"minimum_width");if !mw {mw=j_get(op,"minWidthMm");}
+        let clr=j_get(op,"clearance");if !clr {clr=j_get(op,"clearanceMm");}
+        let out_id=m_take(8);store64(out_id,0);
+        if !puppy_netlist_add_net_class(doc,j_string(op,"id"),j_string(op,"name"),mw,clr,out_id) {return 0;}
+        if load64(out_id) {store64(flags_out+48,load64(out_id));}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"remove_net_class") {
+        let w=j_string(op,"class");if !m_len(w) {w=j_string(op,"target");}
+        if !m_len(w) {w=j_string(op,"id");}if !m_len(w) {w=j_string(op,"name");}
+        if !puppy_netlist_remove_net_class(doc,w) {return 0;}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"add_component") {
+        let ref=j_string(op,"reference");if !m_len(ref) {ref=j_string(op,"ref");}
+        let part_id=j_string(op,"partId");if !m_len(part_id) {part_id=j_string(op,"part_id");}
+        let want_part=j_string(op,"part");
+        if !m_len(part_id) && m_len(want_part) {
+            let pit=puppy_live_find_item_by_id_or_name(j_get(doc,"items"),want_part);
+            if pit {part_id=j_string(pit,"id");}else {part_id=want_part;}
+        }
+        let pc=j_integer(op,"pinCount");if pc<=0 {pc=j_integer(op,"pin_count");}
+        let out_id=m_take(8);store64(out_id,0);
+        if !puppy_netlist_add_component(doc,j_string(op,"id"),ref,j_string(op,"value"),j_string(op,"footprint"),part_id,j_get(op,"pins"),pc,out_id) {
+            return 0;
+        }
+        if load64(out_id) {store64(flags_out+48,load64(out_id));}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"remove_component") {
+        let w=j_string(op,"component");if !m_len(w) {w=j_string(op,"target");}
+        if !m_len(w) {w=j_string(op,"id");}if !m_len(w) {w=j_string(op,"reference");}
+        if !puppy_netlist_remove_component(doc,w) {return 0;}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"add_net") {
+        let cls=j_string(op,"class");if !m_len(cls) {cls=j_string(op,"class_id");}
+        if !m_len(cls) {cls=j_string(op,"netClass");}
+        let out_id=m_take(8);store64(out_id,0);
+        if !puppy_netlist_add_net(doc,j_string(op,"id"),j_string(op,"name"),cls,j_get(op,"endpoints"),out_id) {
+            return 0;
+        }
+        if load64(out_id) {store64(flags_out+48,load64(out_id));}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"remove_net") {
+        let w=j_string(op,"net");if !m_len(w) {w=j_string(op,"target");}
+        if !m_len(w) {w=j_string(op,"id");}if !m_len(w) {w=j_string(op,"name");}
+        if !puppy_netlist_remove_net(doc,w) {return 0;}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"connect_pin") {
+        let cw=j_string(op,"component");if !m_len(cw) {cw=j_string(op,"comp");}
+        let allow_move=!j_get(op,"move") || j_value(j_get(op,"move"))!=0;
+        let auto_create=!j_get(op,"create") || j_value(j_get(op,"create"))!=0;
+        if !puppy_netlist_connect_pin(doc,j_string(op,"net"),cw,j_string(op,"pin"),allow_move,auto_create) {
+            return 0;
+        }
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"disconnect_pin") {
+        let cw=j_string(op,"component");if !m_len(cw) {cw=j_string(op,"comp");}
+        if !puppy_netlist_disconnect_pin(doc,cw,j_string(op,"pin"),j_string(op,"net")) {return 0;}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"set_pin_no_connect") {
+        let cw=j_string(op,"component");if !m_len(cw) {cw=j_string(op,"comp");}
+        let nc=1;
+        if j_get(op,"noConnect") {nc=j_value(j_get(op,"noConnect"))!=0;}
+        else if j_get(op,"no_connect") {nc=j_value(j_get(op,"no_connect"))!=0;}
+        else if j_get(op,"enabled") {nc=j_value(j_get(op,"enabled"))!=0;}
+        if !puppy_netlist_set_pin_nc(doc,cw,j_string(op,"pin"),nc) {return 0;}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"open_netlist") {
+        let open_flag=1;
+        if j_get(op,"open") && !j_value(j_get(op,"open")) {open_flag=0;}
+        if open_flag {
+            let tab=puppy_netlist_tab;
+            let tw=j_string(op,"tab");
+            if m_eq(tw,"nets") {tab=0;}
+            else if m_eq(tw,"components") || m_eq(tw,"comps") {tab=1;}
+            else if m_eq(tw,"erc") {tab=2;}
+            puppy_netlist_open_item(doc,tab,j_string(op,"select"));
+        }else {
+            puppy_netlist_open=0;
+        }
+        puppy_netlist_sync_pending=1;
+        return doc;
+    }
+    return 0;
+}

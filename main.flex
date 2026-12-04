@@ -39,7 +39,11 @@ fn puppy_live_cli(argc,argv) {
     let req=0;
     if m_eq(sub,"status") || m_eq(sub,"inspect") || m_eq(sub,"query")
         || m_eq(sub,"save") || m_eq(sub,"undo") || m_eq(sub,"redo") {
-        let o=j_object();cg_j_text(o,"cmd",sub);req=j_encode(o);
+        let o=j_object();cg_j_text(o,"cmd",sub);
+        if m_eq(sub,"query") && idx+1<argc && m_eq(load64(argv+(idx+1)*8),"--netlist") {
+            j_add(o,"include_netlist",j_new(5,1));
+        }
+        req=j_encode(o);
     }else if m_eq(sub,"measure") {
         let o=j_object();cg_j_text(o,"cmd","measure");
         if idx+1<argc {cg_j_text(o,"a",load64(argv+(idx+1)*8));}

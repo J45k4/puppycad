@@ -1423,6 +1423,105 @@ def run(directory):
     subprocess.run([editor, "--roundtrip", packed_pcad, rt_json], check=True)
     assert json.loads(rt_json.read_bytes()) == json.loads(src_json.read_bytes())
 
+    # Native Netlist schema roundtrip, binary pack/unpack, KiCad .net and .net.json export.
+    net_doc = json.loads((FIXTURES / "extruded-rectangle.pcad").read_text())
+    net_doc["electrical"] = {
+        "net_classes": [
+            {"id": "cls-pwr", "name": "Power", "minimum_width": 0.5, "clearance": 0.25}
+        ],
+        "components": [
+            {
+                "id": "comp-1",
+                "reference": "U1",
+                "value": "LDO_3V3",
+                "footprint": "SOT-223",
+                "pins": [
+                    {"id": "p1", "number": "1", "name": "VIN", "role": "power_in"},
+                    {"id": "p2", "number": "2", "name": "GND", "role": "power_in"},
+                    {"id": "p3", "number": "3", "name": "VOUT", "role": "power_out"},
+                    {"id": "p4", "number": "4", "name": "NC", "role": "unspecified", "no_connect": True},
+                ],
+            },
+            {
+                "id": "comp-2",
+                "reference": "R1",
+                "value": "1k",
+                "footprint": "0603",
+                "pins": [
+                    {"id": "p1", "number": "1", "role": "passive"},
+                    {"id": "p2", "number": "2", "role": "passive"},
+                ],
+            },
+            {
+                "id": "comp-3",
+                "reference": "J1",
+                "value": "PWR_HDR",
+                "footprint": "PinHeader_1x02",
+                "pins": [
+                    {"id": "p1", "number": "1", "name": "VIN", "role": "power_out"},
+                    {"id": "p2", "number": "2", "name": "GND", "role": "power_out"},
+                ],
+            },
+        ],
+        "nets": [
+            {
+                "id": "net-1",
+                "name": "VIN",
+                "class_id": "cls-pwr",
+                "endpoints": [
+                    {"component_id": "comp-1", "pin_id": "p1"},
+                    {"component_id": "comp-3", "pin_id": "p1"},
+                ],
+            },
+            {
+                "id": "net-2",
+                "name": "GND",
+                "class_id": "cls-pwr",
+                "endpoints": [
+                    {"component_id": "comp-1", "pin_id": "p2"},
+                    {"component_id": "comp-3", "pin_id": "p2"},
+                    {"component_id": "comp-2", "pin_id": "p2"},
+                ],
+            },
+            {
+                "id": "net-3",
+                "name": "3V3",
+                "class_id": "cls-pwr",
+                "endpoints": [
+                    {"component_id": "comp-1", "pin_id": "p3"},
+                    {"component_id": "comp-2", "pin_id": "p1"},
+                ],
+            },
+        ],
+    }
+    net_pcad = directory / "netlist-part.pcad"
+    net_pcad.write_text(json.dumps(net_doc))
+    net_bin = directory / "netlist-part-bin.pcad"
+    net_rt = directory / "netlist-rt.pcad"
+    subprocess.run([editor, "--pack", net_pcad, net_bin], check=True)
+    assert json.loads(subprocess.check_output([editor, "--dump", net_bin])) == net_doc
+    subprocess.run([editor, "--roundtrip", net_pcad, net_rt], check=True)
+    assert json.loads(net_rt.read_text())["electrical"] == net_doc["electrical"]
+
+    kicad_net = directory / "board.net"
+    json_net = directory / "board.net.json"
+    subprocess.run([editor, "--export", net_bin, kicad_net], check=True)
+    kicad_txt = kicad_net.read_text()
+    assert '(export (version "E")' in kicad_txt
+    assert '(comp (ref "U1")' in kicad_txt and '(footprint "SOT-223")' in kicad_txt
+    assert '(net (code "3") (name "3V3") (class "Power")' in kicad_txt
+    assert '(node (ref "R1") (pin "1") (pintype "passive"))' in kicad_txt
+
+    subprocess.run([editor, "--export", net_pcad, json_net], check=True)
+    exported_net_json = json.loads(json_net.read_text())
+    assert exported_net_json["format"] == "puppycad.netlist"
+    assert exported_net_json["erc"]["status"] == "passed"
+    assert exported_net_json["erc"]["errorCount"] == 0 and exported_net_json["erc"]["warningCount"] == 0
+
+    studio_net = directory / "sensor-unit.net"
+    subprocess.run([editor, "--export", FIXTURES / "sensor-unit.pcad", studio_net], check=True)
+    assert '(name "VCC")' in studio_net.read_text()
+
     print("v4 round trips, profiles, face attachments, dimension edits, STEP, STL/3MF topology and failed-export preservation passed")
 
 

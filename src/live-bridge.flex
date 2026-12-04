@@ -232,6 +232,8 @@ fn puppy_live_cmd_inspect(project,req) {
         let arr=j_array();
         puppy_live_summary_items(j_get(project,"items"),arr);
         j_add(sum,"items",arr);
+        let esum=puppy_live_summary_electrical(project);
+        if esum {j_add(sum,"electrical",esum);}
         j_add(out,"summary",sum);
         return out;
     }
@@ -284,6 +286,12 @@ fn puppy_live_cmd_query(project,req) {
     if active && m_eq(j_string(active,"type"),"part") {
         if j_value(j_get(req,"include_edges")) {j_add(out,"edges",puppy_live_part_edges_json(active));}
         if j_value(j_get(req,"include_faces")) {j_add(out,"faces",puppy_live_part_faces_json(active));}
+    }
+    if j_value(j_get(req,"include_netlist")) {
+        let elec=puppy_netlist_electrical(project);
+        if elec {j_add(out,"netlist",j_parse(j_encode(elec)));}
+        else {j_add(out,"netlist",j_object());}
+        j_add(out,"erc",puppy_netlist_check(project));
     }
     return out;
 }
@@ -347,6 +355,7 @@ fn puppy_live_exec_op(doc,op,flags_out) {
         let sel=pc_item_path_json(j_get(doc,"items"),j_string(target,"id"));
         if !sel {cg_fail("Cannot resolve item path");return 0;}
         cg_j_set(doc,"selectedPath",sel);
+        puppy_netlist_open=0;puppy_toolbar_dirty=1;
         store64(flags_out,1);store64(flags_out+8,1);
         return doc;
     }
@@ -369,6 +378,13 @@ fn puppy_live_exec_op(doc,op,flags_out) {
         || m_eq(kind,"set_mate_limits") || m_eq(kind,"create_animation")
         || m_eq(kind,"delete_animation") || m_eq(kind,"set_keyframe") || m_eq(kind,"open_motion") {
         return puppy_live_exec_assembly_op(doc,op,flags_out);
+    }
+    if m_eq(kind,"add_net_class") || m_eq(kind,"remove_net_class")
+        || m_eq(kind,"add_component") || m_eq(kind,"remove_component")
+        || m_eq(kind,"add_net") || m_eq(kind,"remove_net")
+        || m_eq(kind,"connect_pin") || m_eq(kind,"disconnect_pin")
+        || m_eq(kind,"set_pin_no_connect") || m_eq(kind,"open_netlist") {
+        return puppy_live_exec_netlist_op(doc,op,flags_out);
     }
     if m_eq(kind,"set_appearance") {
         let want=j_string(op,"target");
@@ -541,6 +557,10 @@ fn puppy_live_handle(req_text) {
                 if cl && puppy_motion_col_on {puppy_motion_sweep_clip(cur,cl,16,puppy_motion_limits_on);}
                 if cl {puppy_motion_apply_preview(cur);}
             }else {puppy_motion_restore_preview(cur);}
+            puppy_toolbar_dirty=1;puppy_live_dirty=1;
+        }
+        if puppy_netlist_sync_pending {
+            puppy_netlist_sync_pending=0;
             puppy_toolbar_dirty=1;puppy_live_dirty=1;
         }
         if load64(flags+16) || j_value(j_get(req,"save")) {puppy_save(cad_project_open(puppy_history+24));}
