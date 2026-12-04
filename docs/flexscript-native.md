@@ -288,7 +288,7 @@ For development against local CAD changes, set `FLEXSCRIPT_LIB` to the SDK's
 
 ```sh
 ./build.sh
-cp rust/fixtures/extruded-rectangle.pcad workdir/flexscript/block.pcad
+cp tests/fixtures/extruded-rectangle.pcad workdir/flexscript/block.pcad
 workdir/flexscript/puppycad workdir/flexscript/block.pcad
 ```
 
@@ -896,15 +896,15 @@ instance's rigid group and any world-fastened groups grounded. **Solve**
 records the computed placements as one undoable edit. Save writes them back
 to the open file. A set of conflicting mates produces an evaluation error.
 The regression compiles the same native entry point as the editor, reads the
-Rust fixtures, checks STL and 3MF topology, bounds and volume, and exercises rejected
+saved fixtures under `tests/fixtures/`, checks STL and 3MF topology, bounds and volume, and exercises rejected
 edits and failed writes. It accepts the same `FLEX_COMPILER` and
 `FLEXSCRIPT_LIB` environment variables as the build above.
 
-For the native window regression, build both the Flexscript executable at the
-path above and the Rust debug executable. With Xvfb, xauth, xprop, libXtst,
+For the native window regression, build the Flexscript executable at the
+path above with `./build.sh`. With Xvfb, xauth, xprop, libXtst,
 Mesa llvmpipe, ImageMagick and Pillow installed, run
 `python3 tests/window.py`. The harness starts an authenticated headless X server,
 removes inherited desktop display connections and uses two llvmpipe threads
 at low scheduling priority. It edits and reopens temporary drawings, compares
-exports with Rust and writes screenshots to `workdir/flexscript/`.
+GUI exports against fresh CLI exports, and writes screenshots to `workdir/flexscript/`.
 It finds Xvfb on PATH or at `workdir/flexscript/headless/Xvfb`.

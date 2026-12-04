@@ -1,9 +1,9 @@
 # PuppyCAD
 
-PuppyCAD is a native Flexscript editor for a single `.pcad` file. The application
+PuppyCAD is a native Flexscript CAD editor for a single `.pcad` file. The application
 starts at [main.flex](main.flex). Its window, viewport and editing tools live in
 [src/](src/). The editor and Biscuit share the CAD solver and manufacturing code
-from Flexscript's `libs/cad/`.
+from Flexscript's `libs/cad/` and generic 3D utilities from `libs/render/`.
 
 ## Build and run
 
@@ -21,7 +21,7 @@ starts a blank part. Ctrl+S saves to that path.
 The same executable exports existing drawings headlessly.
 
 ```sh
-workdir/flexscript/puppycad --export rust/fixtures/extruded-rectangle.pcad /tmp/block.stl
+workdir/flexscript/puppycad --export tests/fixtures/extruded-rectangle.pcad /tmp/block.stl
 ```
 
 Run `./build.sh test` for the model regressions and the headless Xvfb window suite.
@@ -33,7 +33,3 @@ its history. F3 collapses or reopens the tree.
 The [editor guide](docs/flexscript-native.md) covers controls, file formats,
 and headless tests. The [migration plan](docs/flexscript-migration.md)
 tracks CAD parity and the Biscuit integration.
-
-The earlier [TypeScript web editor, CLI and SDK](typescript/README.md) and
-[Rust desktop editor](docs/rust-native.md) provide reference implementations
-and fixtures during the migration.

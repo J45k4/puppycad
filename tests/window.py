@@ -1,4 +1,4 @@
-"""Drive the native editor on a headless Xvfb display and compare its export with Rust."""
+"""Drive the native Flexscript editor on a headless Xvfb display and verify CLI re-exports."""
 from pathlib import Path
 import ctypes as C
 import os
@@ -204,7 +204,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # One drawing owns all three workspaces and the sketch history.
         workspace_path=Path(tmp)/"Workspaces.pcad"
-        workspace_doc=json.loads((root/"rust/fixtures/assembly.pcad").read_bytes())
+        workspace_doc=json.loads((root/"tests/fixtures/assembly.pcad").read_bytes())
         other_assembly=json.loads(json.dumps(workspace_doc["items"][2]))
         other_assembly.update(id="inspection-assembly",name="Inspection assembly")
         other_assembly["data"].update(id="inspection-assembly",name="Inspection assembly")
@@ -573,7 +573,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         pattern_path=Path(tmp)/"Workspace pattern.pcad"
-        pattern_path.write_bytes((root/"rust/fixtures/patterns.pcad").read_bytes())
+        pattern_path.write_bytes((root/"tests/fixtures/patterns.pcad").read_bytes())
         pattern_original=pattern_path.read_bytes()
         app,window=open_app(pattern_path,"Click two rectangle corners")
         key("F5")
@@ -745,7 +745,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"front-reference.stl"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",plane_path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",plane_path,reference],check=True)
         assert triangulation(plane_path.with_suffix(".stl"))==triangulation(reference)==(
             [(-10,10),(0,10),(-5,5)],2000)
         shutil.copyfile(plane_path,output_dir/"front-plane.pcad")
@@ -754,7 +754,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # Reattach a consumed sketch to a reference plane and then to an earlier cap.
         support_path=Path(tmp)/"Sketch support.pcad"
-        support_doc=json.loads((root/"rust/fixtures/extruded-rectangle.pcad").read_bytes())
+        support_doc=json.loads((root/"tests/fixtures/extruded-rectangle.pcad").read_bytes())
         support_part=support_doc["items"][0]["data"]
         sk="native-sketch-2"
         outline=dict(id="support-tab",type="sketchCornerRectangle",sketchId=sk,p0=dict(x=-12,y=-8),p1=dict(x=12,y=8))
@@ -814,7 +814,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"sketch-support-reference.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",support_path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",support_path,reference],check=True)
         compare_solid_packages(support_path.with_suffix(".3mf"),reference)
         tab_bounds,tab_volume=package_geometry(support_path.with_suffix(".3mf"))[1][1][1]
         assert tab_bounds==[(-12,12),(-8,8),(60,70)] and math.isclose(tab_volume,3840,rel_tol=1e-6)
@@ -877,7 +877,7 @@ with tempfile.TemporaryDirectory() as tmp:
             verify(window,"Exported")
             native=extrusion_path.with_suffix(".3mf")
             reference=Path(tmp)/f"{flavor}-rust.3mf"
-            subprocess.run([root/"rust/target/debug/puppycad","--export",extrusion_path,reference],check=True)
+            subprocess.run([output_dir/"puppycad","--export",extrusion_path,reference],check=True)
             compare_solid_packages(native,reference)
             assert [geometry for _,geometry in package_geometry(native)[1]]==expected_bodies
             shutil.copyfile(extrusion_path,output_dir/f"{flavor}.pcad")
@@ -908,7 +908,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # The cut acts on the latest body, with its reach set by an earlier body.
         extrusion_path=Path(tmp)/"Extrusion target.pcad"
-        target_document=json.loads((root/"rust/fixtures/extrude-options.pcad").read_bytes())
+        target_document=json.loads((root/"tests/fixtures/extrude-options.pcad").read_bytes())
         target_part=target_document["items"][0]["data"]
         graph=target_part["cad"]
         nodes={n["id"]:n for n in graph["nodes"]}
@@ -965,7 +965,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # A side-face outline remains linked when its source extrusion changes.
         projected_path=Path(tmp)/"Projected side outline.pcad"
-        shutil.copyfile(root/"rust/fixtures/extruded-rectangle.pcad",projected_path)
+        shutil.copyfile(root/"tests/fixtures/extruded-rectangle.pcad",projected_path)
         app,window=open_app(projected_path)
         key("2")
         verify(window,"Right view")
@@ -1062,7 +1062,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"projected-side-rust.stl"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",projected_path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",projected_path,reference],check=True)
         expected=([(-80,70),(-50,50),(0,74)],1110000)
         assert triangulation(projected_path.with_suffix(".stl"))==triangulation(reference)==expected
         shutil.copyfile(projected_path,output_dir/"projected-side-outline.pcad")
@@ -1146,7 +1146,7 @@ with tempfile.TemporaryDirectory() as tmp:
             key("Control_L+e")
             verify(window,"Exported")
             ref=Path(tmp)/f"projected-divider-rust-{profile}.stl"
-            subprocess.run([root/"rust/target/debug/puppycad","--export",cut_path,ref],check=True)
+            subprocess.run([output_dir/"puppycad","--export",cut_path,ref],check=True)
             native_stl=cut_path.with_suffix(".stl")
             assert triangulation(native_stl)==triangulation(ref)==([(-80,80),(-50,50),(0,60)],volume)
             shutil.copyfile(cut_path,output_dir/f"projected-divider-profile-{profile}.pcad")
@@ -1156,7 +1156,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # A projected circle stays linked when a hole in its support changes.
         curved_path=Path(tmp)/"Projected rim.pcad"
-        ring=json.loads((root/"rust/fixtures/face-sketch.pcad").read_bytes())
+        ring=json.loads((root/"tests/fixtures/face-sketch.pcad").read_bytes())
         ring_part=ring["items"][0]["data"]
         ring_graph=ring_part["cad"]
         source_circle=next(n for n in ring_graph["nodes"] if n["id"]=="native-entity-2")
@@ -1260,7 +1260,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+e")
         verify(window,"Exported")
         curved_ref=Path(tmp)/"projected-rim-rust.stl"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",curved_path,curved_ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",curved_path,curved_ref],check=True)
         expected_volume=15*(80*60-16*13**2*math.sin(math.tau/32))
         native_stl=curved_path.with_suffix(".stl")
         native_bounds,native_volume=triangulation(native_stl)
@@ -1275,7 +1275,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # An earlier circular pocket contributes an inner loop on the top face.
         curved_path=Path(tmp)/"Projected pocket rim.pcad"
-        shutil.copyfile(root/"rust/fixtures/face-sketch.pcad",curved_path)
+        shutil.copyfile(root/"tests/fixtures/face-sketch.pcad",curved_path)
         app,window=open_app(curved_path)
         key("3")
         verify(window,"Top view")
@@ -1291,7 +1291,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # Edit a straight segment with the sketch toolbar and persist both operations.
         line_edit_path=Path(tmp)/"Trim and extend.pcad"
-        line_edit_doc=json.loads((root/"rust/fixtures/graph-constrained-line.pcad").read_bytes())
+        line_edit_doc=json.loads((root/"tests/fixtures/graph-constrained-line.pcad").read_bytes())
         line_edit_graph=line_edit_doc["items"][0]["data"]["cad"]
         line_edit_graph["nodes"]=line_edit_graph["nodes"][:4]
         for index,(a,b) in enumerate([((-40,0),(40,0)),((-20,-10),(-20,10)),((20,-10),(20,10))],1):
@@ -1379,7 +1379,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         spline_line_path=Path(tmp)/"Spline sketch boundary.pcad"
-        spline_doc=json.loads((root/"rust/fixtures/graph-constrained-line.pcad").read_bytes())
+        spline_doc=json.loads((root/"tests/fixtures/graph-constrained-line.pcad").read_bytes())
         spline_graph=spline_doc["items"][0]["data"]["cad"]
         spline_graph["nodes"]=spline_graph["nodes"][:4]
         spline_graph["nodes"][3]["name"]="Line and spline"
@@ -1454,7 +1454,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         arc_path=Path(tmp)/"Circular arc editing.pcad"
-        arc_doc=json.loads((root/"rust/fixtures/graph-constrained-line.pcad").read_bytes())
+        arc_doc=json.loads((root/"tests/fixtures/graph-constrained-line.pcad").read_bytes())
         arc_graph=arc_doc["items"][0]["data"]["cad"]
         sketch_nodes=arc_graph["nodes"][:4]
         arc_graph["nodes"]=sketch_nodes+[
@@ -1478,9 +1478,9 @@ with tempfile.TemporaryDirectory() as tmp:
             assert math.isclose(arc["sweep"],sweep,abs_tol=2e-8)
             return arc
 
-        def rust_sketch_export(path):
-            reference=path.with_name(path.stem+"-rust.stl")
-            subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        def cli_sketch_export(path):
+            reference=path.with_name(path.stem+"-cli.stl")
+            subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
             return triangulation(reference)
 
         app,window=open_app(arc_path,"Click two rectangle corners")
@@ -1538,7 +1538,7 @@ with tempfile.TemporaryDirectory() as tmp:
         bounds,volume=triangulation(exported)
         assert bounds==[(-20,20),(-20,0),(0,10)]
         assert math.isclose(volume,64*2000*math.sin(math.pi/64),abs_tol=.02)
-        reference_bounds,reference_volume=rust_sketch_export(circle_profile)
+        reference_bounds,reference_volume=cli_sketch_export(circle_profile)
         # Rust rounds the saved picoradian sweep up to its next sample count.
         reference_count=math.ceil(circle_arc["sweep"]/math.tau*circle_arc["segments"])
         assert all(math.isclose(a,b,abs_tol=.01) for interval,expected in zip(reference_bounds,bounds,strict=True)
@@ -1624,7 +1624,7 @@ with tempfile.TemporaryDirectory() as tmp:
         bounds,volume=triangulation(exported)
         assert bounds==[(-20,20),(-10,0),(0,10)]
         assert math.isclose(volume,64*1000*math.sin(math.pi/64),abs_tol=.02)
-        reference_bounds,reference_volume=rust_sketch_export(ellipse_profile)
+        reference_bounds,reference_volume=cli_sketch_export(ellipse_profile)
         assert all(math.isclose(a,b,abs_tol=.01) for pair,other in zip(reference_bounds,bounds,strict=True)
                    for a,b in zip(pair,other,strict=True)), (reference_bounds,bounds)
         assert math.isclose(reference_volume,volume,abs_tol=.05), (reference_volume,volume)
@@ -1746,7 +1746,7 @@ with tempfile.TemporaryDirectory() as tmp:
         exported=split_profile.with_suffix(".stl")
         bounds,volume=triangulation(exported)
         assert bounds==[(0,30),(0,15),(0,10)] and math.isclose(volume,3000,abs_tol=6)
-        reference_bounds,reference_volume=rust_sketch_export(split_profile)
+        reference_bounds,reference_volume=cli_sketch_export(split_profile)
         assert reference_bounds==bounds and math.isclose(reference_volume,volume,abs_tol=.02)
         shutil.copyfile(split_profile,output_dir/"spline-split-authoring.pcad")
         shutil.copyfile(exported,output_dir/"spline-split-authoring.stl")
@@ -3285,7 +3285,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"construction-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         _,objects=package_geometry(reference)
         assert len(objects)==1 and math.isclose(objects[0][1][1],8000,abs_tol=.001)
@@ -3339,7 +3339,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"centered-rectangle-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         shutil.copyfile(path,output_dir/"centered-plate.pcad")
         key("Escape")
@@ -3413,7 +3413,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"polygon-slot-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         shutil.copyfile(path,output_dir/"polygon-slot.pcad")
         key("Escape")
@@ -3476,7 +3476,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         ref=Path(tmp)/"split-ellipse-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),ref)
         key("Escape")
         app.wait(3)
@@ -3530,7 +3530,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         ref=Path(tmp)/"conics-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),ref)
         volume=package_geometry(ref)[1][0][1][1]
         expected=10*(64*25*10*math.sin(math.tau/128)-32*4**2*math.sin(math.tau/64))
@@ -3586,7 +3586,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         ref=Path(tmp)/"washer-driven-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         compare_solid_packages(path.with_name("Elliptical washer-2.3mf"),ref)
         expected=10*(64*30*12*math.sin(math.tau/128)-32*4**2*math.sin(math.tau/64))
         assert math.isclose(package_geometry(ref)[1][0][1][1],expected,rel_tol=.000001)
@@ -3595,7 +3595,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # A driving line carries the tangent arc while a separate circle stays dimensioned.
         path=Path(tmp)/"Driving tangent.pcad"
-        document=json.loads((root/"rust/fixtures/tangent-arc.pcad").read_bytes())
+        document=json.loads((root/"tests/fixtures/tangent-arc.pcad").read_bytes())
         doc_part=document["items"][0]
         doc_part["name"]="Driving tangent"
         cad=doc_part["data"]["cad"]
@@ -3659,7 +3659,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         ref=Path(tmp)/"driving-tangent-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),ref)
         bounds,volume=package_geometry(path.with_suffix(".3mf"))[1][0][1]
         print("Mixed smooth export",bounds,volume,flush=True)
@@ -3669,7 +3669,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # Parallel and Perpendicular coexist with a driving length and a shared corner.
         path=Path(tmp)/"Right triangle.pcad"
-        document=json.loads((root/"rust/fixtures/graph-constrained-line.pcad").read_bytes())
+        document=json.loads((root/"tests/fixtures/graph-constrained-line.pcad").read_bytes())
         item=document["items"][0]
         item["name"]="Right triangle"
         cad=item["data"]["cad"]
@@ -3736,7 +3736,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"right-triangle-reference.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         bounds,volume=package_geometry(path.with_suffix(".3mf"))[1][0][1]
         assert bounds==[(0.0,20.0),(0.0,15.0),(0.0,10.0)] and math.isclose(volume,1500,rel_tol=1e-6)
@@ -3745,7 +3745,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # Either line can drive Equal without detaching the other profile edges.
         path=Path(tmp)/"Equal profile.pcad"
-        document=json.loads((root/"rust/fixtures/graph-constrained-line.pcad").read_bytes())
+        document=json.loads((root/"tests/fixtures/graph-constrained-line.pcad").read_bytes())
         part=document["items"][0]
         part["name"]="Equal profile"
         graph=part["data"]["cad"]
@@ -3826,7 +3826,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"equal-profile-reference.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         bounds,volume=package_geometry(path.with_suffix(".3mf"))[1][0][1]
         assert bounds[2]==(0.0,10.0) and math.isclose(volume,9000,rel_tol=5e-5)
@@ -3835,7 +3835,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # The named datum dimension moves the concentric seat and bore together.
         path=Path(tmp)/"Concentric seat.pcad"
-        document=json.loads((root/"rust/fixtures/graph-constrained-line.pcad").read_bytes())
+        document=json.loads((root/"tests/fixtures/graph-constrained-line.pcad").read_bytes())
         item=document["items"][0]
         item["name"]="Concentric seat"
         graph=item["data"]["cad"]
@@ -3905,7 +3905,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"concentric-seat-reference.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         bounds,volume=package_geometry(path.with_suffix(".3mf"))[1][0][1]
         area=(15**2-6*3)*32*math.sin(math.tau/64)
@@ -3915,7 +3915,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # Whole-curve tangency follows a finite construction arc without an endpoint join.
         path=Path(tmp)/"Circular tangent stop.pcad"
-        document=json.loads((root/"rust/fixtures/graph-constrained-line.pcad").read_bytes())
+        document=json.loads((root/"tests/fixtures/graph-constrained-line.pcad").read_bytes())
         item=document["items"][0]
         item["name"]="Circular tangent stop"
         graph=item["data"]["cad"]
@@ -3990,7 +3990,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"circular-tangent-reference.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         bounds,volume=package_geometry(path.with_suffix(".3mf"))[1][0][1]
         assert bounds==[(25.0,45.0),(-10.0,10.0),(0.0,10.0)] and math.isclose(volume,32000*math.sin(math.tau/64),rel_tol=1e-6)
@@ -3999,7 +3999,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # A construction line and one circle can use the same Relations > Tangent command.
         path=Path(tmp)/"Line tangent roller.pcad"
-        document=json.loads((root/"rust/fixtures/graph-constrained-line.pcad").read_bytes())
+        document=json.loads((root/"tests/fixtures/graph-constrained-line.pcad").read_bytes())
         item=document["items"][0]
         item["name"]="Line tangent roller"
         graph=item["data"]["cad"]
@@ -4062,7 +4062,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"line-tangent-reference.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         bounds,volume=package_geometry(path.with_suffix(".3mf"))[1][0][1]
         assert bounds==[(-12.0,12.0),(0.0,24.0),(0.0,10.0)] and math.isclose(volume,46080*math.sin(math.tau/64),rel_tol=1e-6)
@@ -4071,7 +4071,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # A rotated ellipse follows a fixed tangent line through axis and rotation edits.
         path=Path(tmp)/"Line tangent ellipse.pcad"
-        document=json.loads((root/"rust/fixtures/graph-constrained-line.pcad").read_bytes())
+        document=json.loads((root/"tests/fixtures/graph-constrained-line.pcad").read_bytes())
         item=document["items"][0]
         item["name"]="Line tangent ellipse"
         graph=item["data"]["cad"]
@@ -4150,7 +4150,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"ellipse-tangent-reference.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         bounds,volume=package_geometry(path.with_suffix(".3mf"))[1][0][1]
         assert bounds[2]==(0.0,10.0) and math.isclose(volume,153600*math.sin(math.tau/128),rel_tol=1e-6)
@@ -4159,7 +4159,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # A standalone point follows a driven construction line's midpoint.
         path=Path(tmp)/"Midpoint guide.pcad"
-        document=json.loads((root/"rust/fixtures/graph-constrained-line.pcad").read_bytes())
+        document=json.loads((root/"tests/fixtures/graph-constrained-line.pcad").read_bytes())
         item=document["items"][0]
         item["name"]="Midpoint guide"
         graph=item["data"]["cad"]
@@ -4230,7 +4230,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"midpoint-guide-reference.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         bounds,volume=package_geometry(path.with_suffix(".3mf"))[1][0][1]
         assert bounds==[(30.0,40.0),(-5.0,5.0),(0.0,10.0)] and math.isclose(volume,1000,rel_tol=1e-8)
@@ -4309,7 +4309,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=path.with_name("Point on circle reference.3mf")
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         key("Escape")
         app.wait(3)
@@ -4361,7 +4361,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=path.with_name("Point on arc reference.3mf")
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         key("Escape")
         app.wait(3)
@@ -5272,13 +5272,13 @@ with tempfile.TemporaryDirectory() as tmp:
         reference=alias.with_suffix(".3mf")
         native_alias=alias.with_name("Native Rust elliptic arc wrapper.3mf")
         subprocess.run([output_dir/"puppycad","--export",alias,native_alias],check=True)
-        subprocess.run([root/"rust/target/debug/puppycad","--export",alias,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",alias,reference],check=True)
         compare_solid_packages(native_alias,reference)
         key("Escape")
         app.wait(3)
 
         path=Path(tmp)/"Tangent join.pcad"
-        path.write_bytes((root/"rust/fixtures/tangent-arc.pcad").read_bytes())
+        path.write_bytes((root/"tests/fixtures/tangent-arc.pcad").read_bytes())
         app,window=open_app(path,"Click two rectangle corners")
         def smooth_nodes():
             key("Control_L+s")
@@ -5333,7 +5333,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         ref=Path(tmp)/"tangent-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),ref)
         damaged=json.loads(path.read_bytes())
         spline=next(n for n in damaged["items"][0]["data"]["cad"]["nodes"] if n["type"]=="sketchSpline")
@@ -5349,7 +5349,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"Create patterns.pcad"
-        drawing=json.loads((root/"rust/fixtures/patterns.pcad").read_bytes())
+        drawing=json.loads((root/"tests/fixtures/patterns.pcad").read_bytes())
         nodes=drawing["items"][0]["data"]["cad"]["nodes"]
         nodes[:]=[n for n in nodes if n["type"] in ("referencePlane","sketch") or
                   n["id"] in ("native-entity-1","native-entity-7","native-entity-8")]
@@ -5381,7 +5381,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"Pattern handles.pcad"
-        path.write_bytes((root/"rust/fixtures/patterns.pcad").read_bytes())
+        path.write_bytes((root/"tests/fixtures/patterns.pcad").read_bytes())
         app,window=open_app(path,"Click two rectangle corners")
         key("F5")
         verify(window,"linear-pattern-1   Columns   3")
@@ -5502,7 +5502,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"Spline pattern center.pcad"
-        drawing=json.loads((root/"rust/fixtures/patterns.pcad").read_bytes())
+        drawing=json.loads((root/"tests/fixtures/patterns.pcad").read_bytes())
         nodes=drawing["items"][0]["data"]["cad"]["nodes"]
         spline=next(n for n in nodes if n["id"]=="native-entity-8")
         spline.pop("primitive")
@@ -5545,7 +5545,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"Patterned pads.pcad"
-        path.write_bytes((root/"rust/fixtures/patterns.pcad").read_bytes())
+        path.write_bytes((root/"tests/fixtures/patterns.pcad").read_bytes())
         app,window=open_app(path,"Click two rectangle corners")
         click(window,671,55)
         verify(window,"linear-pattern-1   Columns   3")
@@ -5606,7 +5606,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         ref=Path(tmp)/"pattern-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),ref)
         bounds,volume=package_geometry(ref)[1][0][1]
         assert bounds==[(5,15),(5,15),(0,10)] and math.isclose(volume,10*16*25*math.sin(math.pi/16),rel_tol=.00001)
@@ -5614,7 +5614,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"Offset slot.pcad"
-        drawing=json.loads((root/"rust/fixtures/segmented-slot.pcad").read_bytes())
+        drawing=json.loads((root/"tests/fixtures/segmented-slot.pcad").read_bytes())
         data=drawing["items"][0]["data"]
         data["cad"]["nodes"]=[n for n in data["cad"]["nodes"] if n["type"]!="extrude"]
         data["cad"]["rootNodeIds"].remove("extrude-1")
@@ -5648,7 +5648,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         ref=Path(tmp)/"offset-slot-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),ref)
         bounds,volume=package_geometry(ref)[1][0][1]
         assert bounds==[(-78,78),(-28,28),(0,10)]
@@ -5657,7 +5657,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"Create offsets.pcad"
-        drawing=json.loads((root/"rust/fixtures/offset.pcad").read_bytes())
+        drawing=json.loads((root/"tests/fixtures/offset.pcad").read_bytes())
         nodes=drawing["items"][0]["data"]["cad"]["nodes"]
         nodes[:]=[n for n in nodes if n["id"] not in {"native-entity-"+str(i) for i in (3,4,6,7,8)}]
         next(n for n in nodes if n["type"]=="sketch")["relations"]=[]
@@ -5720,7 +5720,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         ref=Path(tmp)/"created-offset-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),ref)
         bounds,volume=package_geometry(ref)[1][0][1]
         assert bounds==[(62,98),(-8,28),(0,10)]
@@ -5729,7 +5729,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"Offset sketch.pcad"
-        path.write_bytes((root/"rust/fixtures/offset.pcad").read_bytes())
+        path.write_bytes((root/"tests/fixtures/offset.pcad").read_bytes())
         app,window=open_app(path,"Click two rectangle corners")
         key("F8")
         verify(window,"DOF 13")
@@ -5771,7 +5771,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         ref=Path(tmp)/"offset-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),ref)
         bounds,volume=package_geometry(ref)[1][0][1]
         assert bounds==[(64,96),(-6,26),(0,10)],bounds
@@ -5780,7 +5780,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"Mirror sketch.pcad"
-        fixture=root/"rust/fixtures/mirror-symmetry.pcad"
+        fixture=root/"tests/fixtures/mirror-symmetry.pcad"
         path.write_bytes(fixture.read_bytes())
         app,window=open_app(path,"Click two rectangle corners")
         key("F8")
@@ -5857,7 +5857,7 @@ with tempfile.TemporaryDirectory() as tmp:
             key("Control_L+Alt_L+e")
             verify(window,"Exported")
             ref=Path(tmp)/f"mirror-{profile}-rust.3mf"
-            subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+            subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
             compare_solid_packages(path.with_suffix(".3mf"),ref)
             bounds,volume=package_geometry(ref)[1][0][1]
             assert bounds[1]==(6,34) and math.isclose(volume,10*16*14**2*math.sin(2*math.pi/32),rel_tol=.00001)
@@ -5950,7 +5950,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"Signed sweep.pcad"
-        drawing=json.loads((root/"rust/fixtures/extruded-rectangle.pcad").read_bytes())
+        drawing=json.loads((root/"tests/fixtures/extruded-rectangle.pcad").read_bytes())
         nodes=drawing["items"][0]["data"]["cad"]["nodes"]
         sk="native-sketch-1"
         nodes[4:5]=[
@@ -6008,7 +6008,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         ref=Path(tmp)/"semicircle-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),ref)
         bounds,volume=package_geometry(ref)[1][0][1]
         assert bounds[1]==(-10,0) and math.isclose(volume,60*32*50*math.sin(math.pi/32),rel_tol=.00001)
@@ -6032,7 +6032,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"Circular pocket.pcad"
-        original=json.loads((root/"rust/fixtures/face-sketch.pcad").read_bytes())
+        original=json.loads((root/"tests/fixtures/face-sketch.pcad").read_bytes())
         path.write_text(json.dumps(original))
         app,window=open_app(path)
         click(window,411,55)
@@ -6075,7 +6075,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         ref=Path(tmp)/"circle-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),ref)
         key("F8")
         verify(window,"Diameter 26 mm   DOF 2")
@@ -6112,7 +6112,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert stale.read_bytes()==original_bytes and not stale.with_suffix(".stl").exists()
 
         path=Path(tmp)/"topology-mate.pcad"
-        drawing=json.loads((root/"rust/fixtures/assembly.pcad").read_bytes())
+        drawing=json.loads((root/"tests/fixtures/assembly.pcad").read_bytes())
         drawing["selectedPath"]=[2]
         node=drawing["items"][1]["data"]["cad"]["nodes"][4]
         node.pop("p0");node.pop("p1")
@@ -6174,13 +6174,13 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"topology-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         key("Escape")
         app.wait(3)
 
         path=Path(tmp)/"placed-plates.pcad"
-        drawing=json.loads((root/"rust/fixtures/assembly.pcad").read_bytes())
+        drawing=json.loads((root/"tests/fixtures/assembly.pcad").read_bytes())
         drawing["selectedPath"]=[2]
         data=drawing["items"][2]["data"]
         data.update(instances=[dict(id="stand",name="Stand",partId="part-base"),
@@ -6224,8 +6224,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         ref=Path(tmp)/"placed-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
-        # Older Rust exports reflect vertices without reversing triangle winding.
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         title_actual,bodies=package_geometry(path.with_suffix(".3mf"))
         title_rust,reference=package_geometry(ref)
         assert title_actual==title_rust and [b[0] for b in bodies]==[b[0] for b in reference]==["Stand","Tray"]
@@ -6236,7 +6235,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"fastened-placement.pcad"
-        arm=json.loads((root/"rust/fixtures/assembly.pcad").read_bytes())
+        arm=json.loads((root/"tests/fixtures/assembly.pcad").read_bytes())
         arm["selectedPath"]=[2]
         path.write_text(json.dumps(arm))
         app,window=open_app(path,"Assembly opened")
@@ -6272,7 +6271,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"inspected-elbow.pcad"
-        arm=json.loads((root/"rust/fixtures/assembly.pcad").read_bytes())
+        arm=json.loads((root/"tests/fixtures/assembly.pcad").read_bytes())
         arm["selectedPath"]=[2]
         source=arm["items"][2]["data"]
         source.pop("actuators")
@@ -6332,7 +6331,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         ref=Path(tmp)/"detached-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),ref)
         key("t")
         for name,y in [("Upper arm",193),("Forearm",193),("Base",165)]:
@@ -6356,7 +6355,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"face-mate.pcad"
-        pair=json.loads((root/"rust/fixtures/assembly.pcad").read_bytes())
+        pair=json.loads((root/"tests/fixtures/assembly.pcad").read_bytes())
         pair["selectedPath"]=[2]
         data=pair["items"][2]["data"]
         data["instances"]=[dict(id="left",name="Left plate",partId="part-base"),
@@ -6431,7 +6430,7 @@ with tempfile.TemporaryDirectory() as tmp:
             native=Path(tmp)/(kind+"-native.3mf")
             rust=Path(tmp)/(kind+"-rust.3mf")
             subprocess.run([output_dir/"puppycad","--export",path,native],check=True)
-            subprocess.run([root/"rust/target/debug/puppycad","--export",path,rust],check=True)
+            subprocess.run([output_dir/"puppycad","--export",path,rust],check=True)
             compare_solid_packages(native,rust)
             key("Control_L+z")
         key("3")
@@ -6457,7 +6456,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"mate-reference.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         key("Escape")
         app.wait(3)
@@ -6553,7 +6552,7 @@ with tempfile.TemporaryDirectory() as tmp:
         # Keep both the model bytes and existing exports intact while inspecting a
         # new record, even after exercising ordinary edit shortcuts and gestures.
         path = Path(tmp)/"Unsupported feature.pcad"
-        drawing = json.loads((root/"rust/fixtures/extruded-rectangle.pcad").read_bytes())
+        drawing = json.loads((root/"tests/fixtures/extruded-rectangle.pcad").read_bytes())
         graph = drawing["items"][0]["data"]["cad"]
         graph["nodes"].append(dict(id="future-7",type="futureBlend",payload="精密 — untouched"))
         graph["rootNodeIds"].append("future-7")
@@ -6587,7 +6586,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert list(path.parent.glob("Unsupported feature*.3mf"))==[sentinel]
 
         path=Path(tmp)/"Constrained line.pcad"
-        original=(root/"rust/fixtures/graph-constrained-line.pcad").read_bytes()
+        original=(root/"tests/fixtures/graph-constrained-line.pcad").read_bytes()
         path.write_bytes(original)
         app,window=open_app(path,"Click two rectangle corners")
         click(window,631,55)
@@ -6687,7 +6686,7 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window,"Exported")
         package=path.with_suffix(".3mf")
         reference=Path(tmp)/"reference-constrained-plate.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(package,reference)
         assert math.isclose(package_geometry(package)[1][0][1][1],1606.25,abs_tol=.001)
         click(window,411,55)
@@ -6789,7 +6788,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/"Point dimensions.pcad"
-        path.write_bytes((root/"rust/fixtures/dimensions.pcad").read_bytes())
+        path.write_bytes((root/"tests/fixtures/dimensions.pcad").read_bytes())
         app,window=open_app(path,"Click two rectangle corners")
         key("F8")
         verify(window,"50.8 mm   DOF 3")
@@ -6887,7 +6886,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert path.read_bytes()==original
 
         path = Path(tmp)/"Other part.pcad"
-        drawing = json.loads((root/"rust/fixtures/extruded-rectangle.pcad").read_bytes())
+        drawing = json.loads((root/"tests/fixtures/extruded-rectangle.pcad").read_bytes())
         drawing["extensionMetadata"] = {"type":"futureBlend","payload":[1,2,3]}
         other = json.loads(json.dumps(drawing["items"][0]))
         other.update(id="hidden-part",name="Other part")
@@ -6942,7 +6941,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert path.read_bytes()==original and not path.with_suffix(".stl").exists()
 
         path = Path(tmp)/'Exact dimensions.pcad'
-        original = (root/'rust/fixtures/extruded-rectangle.pcad').read_bytes()
+        original = (root/'tests/fixtures/extruded-rectangle.pcad').read_bytes()
         path.write_bytes(original)
         app, window = open_app(path)
         key('Tab')
@@ -6996,14 +6995,14 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window,'Exported')
         actual=package_geometry(path.with_suffix('.3mf'))[1]
         ref=Path(tmp)/'width-reference.3mf'
-        subprocess.run([root/'rust/target/debug/puppycad','--export',path,ref],check=True)
+        subprocess.run([output_dir/'puppycad','--export',path,ref],check=True)
         assert actual==package_geometry(ref)[1]
         assert actual[0][1][0]==[(-81.0625,81.0625),(-50,50),(0,60.625)]
         key('Escape')
         app.wait(3)
 
         path = Path(tmp)/"History.pcad"
-        path.write_bytes((root/"rust/fixtures/feature-tree.pcad").read_bytes())
+        path.write_bytes((root/"tests/fixtures/feature-tree.pcad").read_bytes())
         app, window = open_app(path)
         click(window, 371, 55)
         verify(window, "1 / 3   Extrusion 1   active")
@@ -7029,7 +7028,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window, "Exported")
         ref = Path(tmp)/"reordered.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,ref],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,ref],check=True)
         after_move = path.with_suffix(".3mf").rename(Path(tmp)/"native-reordered.3mf")
         compare_solid_packages(after_move,ref)
         assert math.isclose(package_geometry(after_move)[1][0][1][1],511500,abs_tol=.01)
@@ -7069,7 +7068,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window, "Exported")
         reference = Path(tmp)/"reference-history.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf").rename(Path(tmp)/"native-rollback.3mf"), reference)
         key("e")
         verify(window, "Extrusion 2   active")
@@ -7086,14 +7085,14 @@ with tempfile.TemporaryDirectory() as tmp:
         app, window = open_app(path)
         key("Control_L+Alt_L+e")
         verify(window, "Exported")
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"), reference)
         key("Escape")
         app.wait(3)
 
         # History deletion removes the feature and both saved registrations.
         path = Path(tmp)/"Delete block.pcad"
-        path.write_bytes((root/"rust/fixtures/extruded-rectangle.pcad").read_bytes())
+        path.write_bytes((root/"tests/fixtures/extruded-rectangle.pcad").read_bytes())
         app, window = open_app(path, design_tree=True)
         key("F7")
         verify(window, "1 / 1   Block   active")
@@ -7121,7 +7120,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # Suppressed dependents still block deletion of their source feature.
         path = Path(tmp)/"Delete blocked solid.pcad"
-        path.write_bytes((root/"rust/fixtures/feature-tree.pcad").read_bytes())
+        path.write_bytes((root/"tests/fixtures/feature-tree.pcad").read_bytes())
         app, window = open_app(path, design_tree=True)
         key("F7")
         verify(window, "1 / 3   Extrusion 1   active")
@@ -7149,7 +7148,7 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window, "Exported")
         native_stl = path.with_suffix(".stl")
         reference = Path(tmp)/"deleted-feature-rust.stl"
-        subprocess.run([root/"rust/target/debug/puppycad", "--export", path, reference], check=True)
+        subprocess.run([output_dir/"puppycad", "--export", path, reference], check=True)
         bounds, volume = triangulation(native_stl)
         ref_bounds, ref_volume = triangulation(reference)
         assert bounds == ref_bounds and math.isclose(volume, ref_volume, abs_tol=.01)
@@ -7159,7 +7158,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         damaged = Path(tmp)/"Failed feature.pcad"
-        drawing = json.loads((root/"rust/fixtures/feature-tree.pcad").read_bytes())
+        drawing = json.loads((root/"tests/fixtures/feature-tree.pcad").read_bytes())
         cut = next(
             n for n in drawing["items"][0]["data"]["cad"]["nodes"] if n.get("operation")=="cut")
         del cut["suppressed"]
@@ -7184,7 +7183,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window, "Exported")
         reference = Path(tmp)/"failed-feature-rust.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",damaged,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",damaged,reference],check=True)
         compare_solid_packages(damaged.with_suffix(".3mf"),reference)
         key("Escape")
         app.wait(3)
@@ -7258,7 +7257,7 @@ with tempfile.TemporaryDirectory() as tmp:
             key('Control_L+Alt_L+e')
             verify(window,'Exported')
             reference=Path(tmp)/'reference-finish.3mf'
-            subprocess.run([root/'rust/target/debug/puppycad','--export',path,reference],check=True)
+            subprocess.run([output_dir/'puppycad','--export',path,reference],check=True)
             compare_solid_packages(path.with_suffix('.3mf'),reference)
             if kind=='Fillet':
                 subprocess.run(['magick','import','-window',hex(window),output_dir/'finished-fillet.png'],check=True)
@@ -7307,7 +7306,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Control_L+Alt_L+e')
         verify(window,'Exported')
         reference=Path(tmp)/'reference-loft.3mf'
-        subprocess.run([root/'rust/target/debug/puppycad','--export',path,reference],check=True)
+        subprocess.run([output_dir/'puppycad','--export',path,reference],check=True)
         compare_solid_packages(path.with_suffix('.3mf'),reference)
         # Driving the base depth moves the second section's supporting plane.
         initial_volume=package_geometry(reference)[1][1][1][1]
@@ -7324,7 +7323,7 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window,'depth 28.75 mm')
         key('Control_L+Alt_L+e')
         verify(window,'Exported')
-        subprocess.run([root/'rust/target/debug/puppycad','--export',path,reference],check=True)
+        subprocess.run([output_dir/'puppycad','--export',path,reference],check=True)
         # Interactive export preserves the earlier package.
         updated=path.with_name(path.stem+'-2.3mf')
         _,prior_bodies=package_geometry(path.with_suffix('.3mf'))
@@ -7367,7 +7366,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Control_L+Alt_L+e')
         verify(window,'Exported')
         reference=Path(tmp)/'reference-joined-loft.3mf'
-        subprocess.run([root/'rust/target/debug/puppycad','--export',path,reference],check=True)
+        subprocess.run([output_dir/'puppycad','--export',path,reference],check=True)
         compare_solid_packages(path.with_suffix('.3mf'),reference)
         assert len(package_geometry(reference)[1])==1
         key('Escape')
@@ -7431,7 +7430,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Control_L+Alt_L+e')
         verify(window,'Exported')
         ref=Path(tmp)/'reference-authored-revolve.3mf'
-        subprocess.run([root/'rust/target/debug/puppycad','--export',path,ref],check=True)
+        subprocess.run([output_dir/'puppycad','--export',path,ref],check=True)
         compare_solid_packages(path.with_suffix('.3mf'),ref)
         key('Escape')
         app.wait(3)
@@ -7489,7 +7488,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Control_L+Alt_L+e')
         verify(window,'Exported')
         ref=Path(tmp)/'reference-partial-revolve-cut.3mf'
-        subprocess.run([root/'rust/target/debug/puppycad','--export',path,ref],check=True)
+        subprocess.run([output_dir/'puppycad','--export',path,ref],check=True)
         compare_solid_packages(path.with_suffix('.3mf'),ref)
         assert math.isclose(package_geometry(ref)[1][0][1][1],123.4421,abs_tol=.001)
         key('Escape')
@@ -7526,7 +7525,7 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window,'Exported')
         subprocess.run(['magick','import','-window',hex(window),output_dir/'revolve-angle.png'],check=True)
         ref=Path(tmp)/'reference-revolve.3mf'
-        subprocess.run([root/'rust/target/debug/puppycad','--export',path,ref],check=True)
+        subprocess.run([output_dir/'puppycad','--export',path,ref],check=True)
         compare_solid_packages(path.with_suffix('.3mf'),ref)
         key('Escape')
         app.wait(3)
@@ -7534,7 +7533,7 @@ with tempfile.TemporaryDirectory() as tmp:
         # Choose the second active extrusion by its sketch dimension. The
         # intervening suppressed feature must not shift the command target.
         path=Path(tmp)/'Feature fields.pcad'
-        original=json.loads((root/'rust/fixtures/feature-tree.pcad').read_bytes())
+        original=json.loads((root/'tests/fixtures/feature-tree.pcad').read_bytes())
         path.write_text(json.dumps(original))
         app,window=open_app(path)
         key('t')
@@ -7564,7 +7563,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Control_L+Alt_L+e')
         verify(window,'Exported')
         ref=Path(tmp)/'height-reference.3mf'
-        subprocess.run([root/'rust/target/debug/puppycad','--export',path,ref],check=True)
+        subprocess.run([output_dir/'puppycad','--export',path,ref],check=True)
         assert package_geometry(path.with_suffix('.3mf'))==package_geometry(ref)
         key('Escape')
         app.wait(3)
@@ -7601,7 +7600,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         path=Path(tmp)/'Exact elbow.pcad'
-        arm=json.loads((root/'rust/fixtures/assembly.pcad').read_bytes())
+        arm=json.loads((root/'tests/fixtures/assembly.pcad').read_bytes())
         arm['selectedPath']=[2]
         path.write_text(json.dumps(arm))
         app,window=open_app(path,'Assembly opened')
@@ -7621,7 +7620,7 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window,'Exported')
         actual=package_geometry(path.with_suffix('.3mf'))[1]
         ref=Path(tmp)/'elbow-reference.3mf'
-        subprocess.run([root/'rust/target/debug/puppycad','--export',path,ref],check=True)
+        subprocess.run([output_dir/'puppycad','--export',path,ref],check=True)
         for (name,(box,volume)),(other,(reference,expected)) in zip(actual,package_geometry(ref)[1],strict=True):
             assert name==other and math.isclose(volume,expected,rel_tol=.00001)
             assert all(abs(x-y)<.0001 for a,b in zip(box,reference) for x,y in zip(a,b))
@@ -7686,7 +7685,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Escape')
         app.wait(3)
         path = Path(tmp) / 'Arm chooser.pcad'
-        arm = json.loads((root/'rust/fixtures/assembly.pcad').read_bytes())
+        arm = json.loads((root/'tests/fixtures/assembly.pcad').read_bytes())
         arm['selectedPath'] = [2]
         original_arm = json.dumps(arm).encode()
         path.write_bytes(original_arm)
@@ -7708,7 +7707,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert path.read_bytes()==original_arm
         # Open saved curves, then author complete drawing entities through the native tools.
         path = Path(tmp) / 'Spline fixture.pcad'
-        path.write_bytes((root/'rust/fixtures/splines.pcad').read_bytes())
+        path.write_bytes((root/'tests/fixtures/splines.pcad').read_bytes())
         app, window = open_app(path, 'Click two rectangle corners')
         capture(window, 'spline-sketch.png', True)
         # The off-centre curve fits on opening. Picking at the view centre
@@ -8217,7 +8216,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Escape')
         app.wait(3)
         path = Path(tmp) / 'trial.pcad'
-        path.write_bytes((root / 'rust/fixtures/extruded-rectangle.pcad').read_bytes())
+        path.write_bytes((root / 'tests/fixtures/extruded-rectangle.pcad').read_bytes())
         app, window = open_app(path)
         for stroke, result in [('Tab', 'width 160 mm'), ('KP_Add', 'width 161 mm'), ('Control_L+z', 'width 160 mm'), ('Control_L+y', 'width 161 mm'), ('Control_L+s', 'Saved')]:
             key(stroke)
@@ -8237,7 +8236,7 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window, 'Exported')
         exported = Path(re.search('Exported (.+?)"', title(window)).group(1))
         rust = Path(tmp) / 'reference.stl'
-        subprocess.run([root / 'rust/target/debug/puppycad', '--export', path, rust], check=True)
+        subprocess.run([output_dir/'puppycad', '--export', path, rust], check=True)
         a = triangulation(exported)
         b = triangulation(rust)
         assert a[0] == b[0] == [(-80.5, 80.5), (-50, 50), (0, 60)] and math.isclose(a[1], 966000) and math.isclose(b[1], 966000)
@@ -8252,7 +8251,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Escape')
         app.wait(3)
         path = Path(tmp) / 'segmented.pcad'
-        path.write_bytes((root / 'rust/fixtures/segmented-primitives.pcad').read_bytes())
+        path.write_bytes((root / 'tests/fixtures/segmented-primitives.pcad').read_bytes())
         app, window = open_app(path)
         key('Tab')
         verify(window, 'depth 40 mm')
@@ -8277,14 +8276,14 @@ with tempfile.TemporaryDirectory() as tmp:
         capture(window, 'segmented-solid.png', False)
         key('Control_L+e')
         verify(window, 'Exported')
-        subprocess.run([root / 'rust/target/debug/puppycad', '--export', path, rust], check=True)
+        subprocess.run([output_dir/'puppycad', '--export', path, rust], check=True)
         bounds, volume = triangulation(path.with_suffix('.stl'))
         reference_bounds, reference_volume = triangulation(rust)
         assert bounds == reference_bounds and math.isclose(volume, reference_volume, rel_tol=0.00001)
         key('Escape')
         app.wait(3)
         path = Path(tmp) / 'face-sketch.pcad'
-        path.write_bytes((root / 'rust/fixtures/face-sketch.pcad').read_bytes())
+        path.write_bytes((root / 'tests/fixtures/face-sketch.pcad').read_bytes())
         app, window = open_app(path)
         key('KP_Add')
         verify(window, 'Block  depth 21 mm')
@@ -8304,7 +8303,7 @@ with tempfile.TemporaryDirectory() as tmp:
         capture(window, 'face-sketch-solid.png', False)
         key('Control_L+e')
         verify(window, 'Exported')
-        subprocess.run([root / 'rust/target/debug/puppycad', '--export', path, rust], check=True)
+        subprocess.run([output_dir/'puppycad', '--export', path, rust], check=True)
         exported = path.with_suffix('.stl')
         assert horizontal_surfaces(exported, 1.123, 2.234) == horizontal_surfaces(rust, 1.123, 2.234) == {0, 12}
         bounds, volume = triangulation(exported)
@@ -8352,7 +8351,7 @@ with tempfile.TemporaryDirectory() as tmp:
         capture(window, 'authored-solid.png', False)
         key('Control_L+e')
         verify(window, 'Exported')
-        subprocess.run([root / 'rust/target/debug/puppycad', '--export', path, rust], check=True)
+        subprocess.run([output_dir/'puppycad', '--export', path, rust], check=True)
         bounds, volume = triangulation(path.with_suffix('.stl'))
         ref_bounds, ref_volume = triangulation(rust)
         area = 80*50 - 24*100*math.sin(math.tau/48)
@@ -8385,13 +8384,13 @@ with tempfile.TemporaryDirectory() as tmp:
         capture(window, 'line-bracket-solid.png', False)
         key('Control_L+e')
         verify(window, 'Exported')
-        subprocess.run([root / 'rust/target/debug/puppycad', '--export', path, rust], check=True)
+        subprocess.run([output_dir/'puppycad', '--export', path, rust], check=True)
         assert triangulation(path.with_suffix('.stl')) == triangulation(rust) == (
             [(-20, 30), (-20, 20), (0, 10)], 11000)
         key('Escape')
         app.wait(3)
         path = Path(tmp) / 'Robot arm.pcad'
-        assembly = json.loads((root / 'rust/fixtures/assembly.pcad').read_bytes())
+        assembly = json.loads((root / 'tests/fixtures/assembly.pcad').read_bytes())
         path.write_text(json.dumps(assembly))
         app, window = open_app(path)
         click(window, 900, 21)
@@ -8418,7 +8417,7 @@ with tempfile.TemporaryDirectory() as tmp:
         verify(window, 'Exported')
         export_doc = package_geometry(path.with_suffix('.3mf'))
         ref_file = Path(tmp) / 'ref-assembly.3mf'
-        subprocess.run([root / 'rust/target/debug/puppycad', '--export', path, ref_file], check=True)
+        subprocess.run([output_dir/'puppycad', '--export', path, ref_file], check=True)
         ref_doc = package_geometry(ref_file)
         assert export_doc[0] == ref_doc[0] == 'Arm assembly'
         assert [p[0] for p in export_doc[1]] == [p[0] for p in ref_doc[1]] == ['Base', 'Upper arm', 'Forearm']
@@ -8428,7 +8427,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Escape')
         app.wait(3)
         path = Path(tmp) / 'Drag arm.pcad'
-        document = json.loads((root / 'rust/fixtures/assembly.pcad').read_bytes())
+        document = json.loads((root / 'tests/fixtures/assembly.pcad').read_bytes())
         document['selectedPath'] = [2]
         path.write_text(json.dumps(document))
         original_bytes = path.read_bytes()
@@ -8509,7 +8508,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Control_L+Alt_L+e')
         verify(window, 'Exported')
         reference = Path(tmp) / 'dragged-arm-ref.3mf'
-        subprocess.run([root / 'rust/target/debug/puppycad', '--export', path, reference], check=True)
+        subprocess.run([output_dir/'puppycad', '--export', path, reference], check=True)
         native = package_geometry(path.with_suffix('.3mf'))[1]
         rust_parts = package_geometry(reference)[1]
         assert [r[0] for r in native] == [r[0] for r in rust_parts] == ['Base','Upper arm','Forearm']
@@ -8553,7 +8552,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Escape')
         app.wait(3)
         path = Path(tmp) / 'picked-face.pcad'
-        original = json.loads((root / 'rust/fixtures/extruded-rectangle.pcad').read_bytes())
+        original = json.loads((root / 'tests/fixtures/extruded-rectangle.pcad').read_bytes())
         path.write_text(json.dumps(original))
         app, window = open_app(path)
         click(window, 211, 55)
@@ -8602,7 +8601,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Control_L+e')
         verify(window, 'Exported')
         reference = Path(tmp) / 'reference-pocket.stl'
-        subprocess.run([root / 'rust/target/debug/puppycad', '--export', path, reference], check=True)
+        subprocess.run([output_dir/'puppycad', '--export', path, reference], check=True)
         for stl in [path.with_suffix('.stl'), reference]:
             bounds, volume = triangulation(stl)
             assert bounds == [(-80, 80), (-50, 50), (0, 60)] and math.isclose(volume, 956000)
@@ -8630,7 +8629,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Control_L+e')
         verify(window, 'Exported')
         export_path = Path(re.search('Exported (.+?)"', title(window)).group(1))
-        subprocess.run([root / 'rust/target/debug/puppycad', '--export', path, reference], check=True)
+        subprocess.run([output_dir/'puppycad', '--export', path, reference], check=True)
         for stl in [export_path, reference]:
             bounds, volume = triangulation(stl)
             assert bounds == [(-80, 90), (-50, 50), (0, 60)] and math.isclose(volume, 960000)
@@ -8638,7 +8637,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Escape')
         app.wait(3)
         path = Path(tmp) / 'authored-assembly.pcad'
-        document = json.loads((root / 'rust/fixtures/extruded-rectangle.pcad').read_bytes())
+        document = json.loads((root / 'tests/fixtures/extruded-rectangle.pcad').read_bytes())
         base = document['items'][0]
         base['name'] = 'Base'
         path.write_text(json.dumps(document))
@@ -8688,7 +8687,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key('Control_L+Alt_L+e')
         verify(window, 'Exported')
         reference = Path(tmp) / 'reference-authored.3mf'
-        subprocess.run([root / 'rust/target/debug/puppycad', '--export', path, reference], check=True)
+        subprocess.run([output_dir/'puppycad', '--export', path, reference], check=True)
         title_text, objects = package_geometry(path.with_suffix('.3mf'))
         assert (title_text, objects) == package_geometry(reference)
         assert title_text == 'Assembly 1'
@@ -9137,7 +9136,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         # Replacing a part keeps the occurrence and its two mate endpoints.
         path=Path(tmp)/"Replace occurrence.pcad"
-        document=json.loads((root/"rust/fixtures/assembly.pcad").read_bytes())
+        document=json.loads((root/"tests/fixtures/assembly.pcad").read_bytes())
         slim=json.loads(json.dumps(document["items"][1]))
         slim.update(id="slim-arm",name="Slim arm")
         outline=next(node for node in slim["data"]["cad"]["nodes"] if node["type"]=="sketchCornerRectangle")
@@ -9184,7 +9183,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"reference-replaced-occurrence.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         _,bodies=package_geometry(path.with_suffix(".3mf"))
         assert bodies[1][1][0]==[(-3.0,3.0),(-20.0,20.0),(10.0,15.0)]
@@ -9198,7 +9197,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
         # Editing a connector moves the attached arm and its hinged follower.
         path=Path(tmp)/"Assembly connector.pcad"
-        document=json.loads((root/"rust/fixtures/assembly.pcad").read_bytes())
+        document=json.loads((root/"tests/fixtures/assembly.pcad").read_bytes())
         document["selectedPath"]=[2]
         path.write_text(json.dumps(document))
         shutil.copyfile(path,output_dir/"assembly-connector-frame-input.pcad")
@@ -9254,7 +9253,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"reference-connector.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         key("Control_L+e")
         verify(window,"Exported")
@@ -9266,7 +9265,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
         # Rename a v4 connector and reattach it to World without losing its mate.
         path=Path(tmp)/"Connector ownership.pcad"
-        document=json.loads((root/"rust/fixtures/assembly.pcad").read_bytes())
+        document=json.loads((root/"tests/fixtures/assembly.pcad").read_bytes())
         document["selectedPath"]=[2]
         data=document["items"][2]["data"]
         data["instances"][0]["transform"]=dict(translation=dict(x=15,y=0,z=0))
@@ -9317,7 +9316,7 @@ with tempfile.TemporaryDirectory() as tmp:
         key("Control_L+Alt_L+e")
         verify(window,"Exported")
         reference=Path(tmp)/"reference-connector-ownership.3mf"
-        subprocess.run([root/"rust/target/debug/puppycad","--export",path,reference],check=True)
+        subprocess.run([output_dir/"puppycad","--export",path,reference],check=True)
         compare_solid_packages(path.with_suffix(".3mf"),reference)
         _,bodies=package_geometry(path.with_suffix(".3mf"))
         assert bodies[0][1][0][0]==(-5.0,35.0) and bodies[1][1][0][0]==(-5.0,5.0)
@@ -9479,7 +9478,7 @@ with tempfile.TemporaryDirectory() as tmp:
         app.wait(3)
 
         block_path = Path(tmp) / 'Face sketch block.pcad'
-        shutil.copyfile(root / 'rust/fixtures/extruded-rectangle.pcad', block_path)
+        shutil.copyfile(root / 'tests/fixtures/extruded-rectangle.pcad', block_path)
         app, window = open_app(block_path, 'selects a dimension')
         xlib.XWarpPointer(connection, 0, window, 0, 0, 0, 0, 100, 150)
         xlib.XSync(connection, 0)
@@ -10704,7 +10703,7 @@ with tempfile.TemporaryDirectory() as tmp:
         # Top-right close button (x): hover feedback, immediate close when clean, two-step guard when dirty, and read-only close.
         from PIL import Image
         close_part = Path(tmp) / 'close-part.pcad'
-        close_part.write_bytes((root / 'rust/fixtures/extruded-rectangle.pcad').read_bytes())
+        close_part.write_bytes((root / 'tests/fixtures/extruded-rectangle.pcad').read_bytes())
         app, window = open_app(close_part, design_tree=True)
         part_shot = root / 'workdir/close-button-part.png'
         subprocess.run(['magick', 'import', '-window', hex(window), part_shot], check=True)
@@ -10747,7 +10746,7 @@ with tempfile.TemporaryDirectory() as tmp:
         # Resizable left sidebar (Design & Objects): hover/drag border feedback, width clamping,
         # collapse/reopen preservation, Properties offset, Escape cancel, and double-click reset.
         resize_part = Path(tmp) / 'resize-part.pcad'
-        resize_part.write_bytes((root / 'rust/fixtures/extruded-rectangle.pcad').read_bytes())
+        resize_part.write_bytes((root / 'tests/fixtures/extruded-rectangle.pcad').read_bytes())
         app, window = open_app(resize_part, design_tree=True)
 
         def grab_shot(name):

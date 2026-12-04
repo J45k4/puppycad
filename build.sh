@@ -99,7 +99,6 @@ export FLEXSCRIPT_LIB FLEX_COMPILER
 "$FLEX_COMPILER" --native-pipeline direct main.flex -o "$stage/puppycad"
 mv "$stage/puppycad" "$output/puppycad"
 if [[ ${1:-build} == test ]]; then
-    cargo build --locked --manifest-path rust/Cargo.toml
     python3 tests/project.py
     python3 tests/window.py
 fi

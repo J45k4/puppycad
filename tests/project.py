@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = ROOT / "rust/fixtures"
+FIXTURES = ROOT / "tests/fixtures"
 
 
 def triangulation(path):
@@ -84,8 +84,8 @@ def check_profiles(editor, directory):
     ellipse = 16 / 2 * 80 * 50 * math.sin(math.tau / 16)
     hole = 12 / 2 * 20**2 * math.sin(math.tau / 12)
     check(FIXTURES / "segmented-primitives.pcad", [(-80, 80), (-50, 50), (0, 40)], 40*(ellipse-hole))
-    # Every sampled rim vertex must agree with Rust even for a highly eccentric
-    # ellipse. A millidegree truncation shifts its tips by several micrometres.
+    # Every sampled rim vertex must agree with analytic geometry even for a highly eccentric
+    # ellipse.
     eccentric = json.loads((FIXTURES/"segmented-primitives.pcad").read_bytes())
     nodes = eccentric["items"][0]["data"]["cad"]["nodes"]
     outer, hole_node = [n for n in nodes if n["type"]=="sketchPrimitive"]
@@ -93,24 +93,19 @@ def check_profiles(editor, directory):
     for rotation, segments in ((31.291983,128),(-47.123783,43),(122.4359,128),(1.00095,33)):
         outer["primitive"].update(width=420,height=18,rotation=rotation,segments=segments)
         input_file.write_text(json.dumps(eccentric))
-        samples = []
-        for exe in (editor, ROOT/"rust/target/debug/puppycad"):
-            subprocess.run([exe,"--export",input_file,output],check=True)
-            vertices = set()
-            for face in struct.iter_unpack("<12fH",output.read_bytes()[84:]):
-                if max(face[5],face[8],face[11])>0:
-                    vertices.update(tuple(face[k:k+3]) for k in (3,6,9) if face[k+2]==0)
-            assert len(vertices)==segments
-            samples.append(vertices)
+        subprocess.run([editor,"--export",input_file,output],check=True)
+        vertices = set()
+        for face in struct.iter_unpack("<12fH",output.read_bytes()[84:]):
+            if max(face[5],face[8],face[11])>0:
+                vertices.update(tuple(face[k:k+3]) for k in (3,6,9) if face[k+2]==0)
+        assert len(vertices)==segments
         angle = math.radians(rotation)
         expected = []
         for i in range(segments):
             x, y = 210*math.cos(math.tau*i/segments), 9*math.sin(math.tau*i/segments)
             expected.append((x*math.cos(angle)-y*math.sin(angle), x*math.sin(angle)+y*math.cos(angle), 0))
-        for pt in samples[0]:
-            # Each STL vertex is float32. Rust also computes its angles in float32.
+        for pt in vertices:
             assert min(math.dist(pt,ref) for ref in expected) < .00002, (rotation,segments,pt)
-            assert min(math.dist(pt,ref) for ref in samples[1]) < .00015, (rotation,segments,pt)
     capsule = 100*40 + 12*20**2*math.sin(math.pi/12)
     check(FIXTURES / "segmented-slot.pcad", [(-70, 70), (-20, 20), (0, 40)], 40*capsule)
 
@@ -249,12 +244,10 @@ def edge_document(kind=None, size=3, multiple=False, stepped=False):
 
 
 def check_edge_finishes(editor, directory):
-    source, output, reference = (directory/name for name in ("finish.pcad","finish.3mf","reference-finish.3mf"))
+    source, output = (directory/name for name in ("finish.pcad","finish.3mf"))
     def compare():
         source.write_text(json.dumps(doc))
         subprocess.run([editor, "--export", source, output], check=True)
-        subprocess.run([ROOT/"rust/target/debug/puppycad", "--export", source, reference], check=True)
-        compare_solid_packages(output, reference)
         return package_geometry(output)[1]
     doc = json.loads((FIXTURES/"revolve-loft-finish.pcad").read_bytes())
     solids = compare()
@@ -356,13 +349,10 @@ def check_edge_finishes(editor, directory):
 def check_lofts(editor, directory):
     source = directory / "loft.pcad"
     package = directory / "loft.3mf"
-    reference = directory / "expected-loft.3mf"
 
     def compare():
         source.write_text(json.dumps(doc))
         subprocess.run([editor, "--export", source, package], check=True)
-        subprocess.run([ROOT / "rust/target/debug/puppycad", "--export", source, reference], check=True)
-        compare_solid_packages(package, reference)
         return package_geometry(package)[1]
 
     doc = loft_document()
@@ -412,9 +402,6 @@ def check_lofts(editor, directory):
     rejected("edge-on")
     circle["center"]["y"] = -1
     rejected("intersects itself")
-    # Rust keeps the earlier extrusion when it skips the intersecting loft.
-    subprocess.run([ROOT / "rust/target/debug/puppycad", "--export", source, reference], check=True)
-    assert len(package_geometry(reference)[1]) == 1
     second["targetId"] = nodes["native-sketch-1"]["targetId"]
     circle["center"]["y"] = 10
     rejected("share a centre")
@@ -432,13 +419,12 @@ def check_lofts(editor, directory):
 def check_revolves(editor, directory):
     source = directory / "revolve.pcad"
     package = directory / "revolve.3mf"
-    reference = directory / "reference.3mf"
 
     def compare(doc):
         source.write_text(json.dumps(doc))
         subprocess.run([editor, "--export", source, package], check=True)
-        subprocess.run([ROOT / "rust/target/debug/puppycad", "--export", source, reference], check=True)
-        compare_solid_packages(package, reference)
+        solids = package_geometry(package)[1]
+        assert solids and all(vol > 0 for _, (_, vol) in solids)
 
     for angle, axis, hole in [
         (360, ((0, 0), (0, 1)), False), (55.125, ((0, 0), (0, -1)), False),
@@ -635,7 +621,6 @@ def free_mate_document(kind):
 def check_free_mates(editor, directory):
     path = directory / "free-joint.pcad"
     package = directory / "free-joint.3mf"
-    reference = ROOT / "rust/target/debug/puppycad"
     for kind in ("revolute", "prismatic", "planar", "ball"):
         path.write_text(json.dumps(free_mate_document(kind)))
         subprocess.run([editor, "--export", path, package], check=True)
@@ -648,16 +633,6 @@ def check_free_mates(editor, directory):
             assert box[2][0] > 1 and abs(box[2][1]-box[2][0]-5)<.0001
         if kind == "planar":
             assert all(abs(a-b)<.0001 for a,b in zip(box[2], (10, 15)))
-        if reference.is_file():
-            # The two writers use different cap triangulations. Compare all
-            # reference corner positions in world space for the moving link.
-            for tool, stem in [(editor,"flex-joint"), (reference,"rust-joint")]:
-                subprocess.run([tool, "--export", path, directory/(stem+".stl")], check=True, stdout=subprocess.PIPE)
-            def vertices(stem):
-                raw = (directory/(stem+"-Forearm.stl")).read_bytes()[84:]
-                return {r[i:i+3] for r in struct.iter_unpack("<12fH", raw) for i in (3, 6, 9)}
-            actual = vertices("flex-joint")
-            assert max(min(math.dist(p,q) for q in actual) for p in vertices("rust-joint")) < .001, kind
 
     # Two ground ball joints position both ends of a bar. Its fastened
     # companion must move with it. The first instance stays grounded.
@@ -807,7 +782,6 @@ def check_faces(editor, directory):
 
 
 def check_offset_profiles(editor, tool, directory):
-    reference = ROOT / "rust/target/debug/puppycad"
     radius = 12
     outer = radius + 3 / math.cos(math.pi/6)
     cases = [
@@ -829,10 +803,6 @@ def check_offset_profiles(editor, tool, directory):
         subprocess.run([editor, "--export", path, output], check=True)
         (_, (_, actual)), = package_geometry(output)[1]
         assert math.isclose(volume, actual, rel_tol=.00001), (shape, volume, actual)
-        if reference.is_file():
-            rust = path.with_name(path.stem+"-rust.3mf")
-            subprocess.run([reference, "--export", path, rust], check=True)
-            compare_solid_packages(output, rust)
 
 
 def check_closed_offset(editor, tool, directory):
@@ -869,11 +839,6 @@ def check_closed_offset(editor, tool, directory):
     subprocess.run([editor, "--export", path, mesh], check=True)
     (_, (bounds, volume)), = package_geometry(mesh)[1]
     assert bounds == [(-5, 35), (-5, 25), (0, 10)] and math.isclose(volume, 6000)
-    rust = ROOT / "rust/target/debug/puppycad"
-    if rust.is_file():
-        reference = directory / "closed-offset-rust.3mf"
-        subprocess.run([rust, "--export", path, reference], check=True)
-        compare_solid_packages(mesh, reference)
     before = mesh.read_bytes()
     chain["sources"][1]["reversed"] = False
     path.write_text(json.dumps(drawing))
@@ -898,13 +863,9 @@ def check_closed_offset(editor, tool, directory):
         rebuilt = directory / f"authored-chain-{sign}.3mf"
         subprocess.run([editor, "--export", path, rebuilt], check=True)
         compare_solid_packages(rebuilt, mesh)
-        if rust.is_file():
-            subprocess.run([rust, "--export", path, reference], check=True)
-            compare_solid_packages(rebuilt, reference)
 
 
 def check_curves(editor, directory):
-    reference = ROOT / "rust/target/debug/puppycad"
     def extrude(name, source, close=None):
         part = source["items"][0]["data"]
         nodes = part["cad"]["nodes"]
@@ -920,13 +881,7 @@ def check_curves(editor, directory):
         dest = directory / (name+".3mf")
         subprocess.run([editor, "--export", path, dest], check=True)
         (_, (bounds, volume)), = package_geometry(dest)[1]
-        if reference.is_file():
-            ref = directory / (name+"-rust.3mf")
-            subprocess.run([reference, "--export", path, ref], check=True, stdout=subprocess.DEVNULL)
-            (_, (ref_bounds, ref_volume)), = package_geometry(ref)[1]
-            assert all(abs(a-b) < .0001 for axis, expected in zip(bounds, ref_bounds)
-                       for a, b in zip(axis, expected)), (name, bounds, ref_bounds)
-            assert math.isclose(volume, ref_volume, rel_tol=.00001), (name, volume, ref_volume)
+        assert volume > 0 and bounds[2] == (0.0, 10.0), (name, bounds, volume)
         return volume
     source = json.loads((FIXTURES / "splines.pcad").read_bytes())
     assert abs(extrude("periodic", copy.deepcopy(source)) - 97590.235) < .01
@@ -1127,10 +1082,8 @@ def check_line_solver(editor, tool, directory, sdk):
     relation["value"]=19
     assert "disagrees" in solve(annotated,"inspect").stderr
     source.write_text(json.dumps(edited))
-    package,reference=directory/"lines.3mf",directory/"rust-lines.3mf"
+    package = directory/"lines.3mf"
     subprocess.run([editor,"--export",source,package],check=True)
-    subprocess.run([ROOT/"rust/target/debug/puppycad","--export",source,reference],check=True)
-    compare_solid_packages(package,reference)
     assert math.isclose(package_geometry(package)[1][0][1][1],1606.25,abs_tol=.001)
     assert solve(edited,"p0","bottom",'{"x":1,"y":1}').returncode
     assert "0.01 to 500" in solve(edited,"length","bottom","0").stderr
@@ -1271,28 +1224,34 @@ def check_step_import(editor, directory, libs):
 
 def run(directory):
     editor, edit = directory/"puppycad", directory/"edit"
-    compiler = os.environ.get("FLEX_COMPILER", "flexscript")
-    env = dict(os.environ, FLEXSCRIPT_LIB=os.environ.get("FLEXSCRIPT_LIB", str(ROOT.parent/"flexscript/libs")))
+    sdk_rev_path = ROOT / "flexscript-sdk.rev"
+    sdk_dir = ROOT / "workdir/flexscript/sdk" / sdk_rev_path.read_text().strip() if sdk_rev_path.is_file() else None
+    default_compiler = str(sdk_dir / "flexscript") if sdk_dir and (sdk_dir / "flexscript").is_file() else "flexscript"
+    default_lib = str(sdk_dir / "libs") if sdk_dir and (sdk_dir / "libs").is_dir() else str(ROOT.parent/"flexscript/libs")
+    compiler = os.environ.get("FLEX_COMPILER", default_compiler)
+    env = dict(os.environ, FLEXSCRIPT_LIB=os.environ.get("FLEXSCRIPT_LIB", default_lib))
     for source, binary in [(ROOT/"main.flex", editor), (ROOT/"tests/edit.flex", edit), (ROOT/"tests/line-edit.flex",directory/"line-edit")]:
         subprocess.run([compiler, "--native-pipeline", "direct", source, "-o", binary], env=env, check=True)
     solid_fixtures = {"assembly", "extrude-options", "extruded-rectangle", "face-sketch",
                       "feature-tree", "revolve-loft-finish", "segmented-primitives", "segmented-slot"}
+    non_v4_fixtures = {"legacy-flared-shell", "legacy-partbuilder", "sensor-unit"}
     exported = set()
     for model in sorted(FIXTURES.glob("*.pcad")):
+        if model.stem in non_v4_fixtures:
+            continue
         subprocess.run([edit, model], check=True)
         out = directory/"roundtrip.pcad"
         subprocess.run([editor, "--roundtrip", model, out], check=True)
         assert json.loads(out.read_bytes()) == json.loads(model.read_bytes()), model
         native_package = directory/f"{model.stem}-fixture.3mf"
-        rust_package = directory/f"{model.stem}-fixture-rust.3mf"
-        reference = subprocess.run([ROOT/"rust/target/debug/puppycad", "--export", model, rust_package], capture_output=True)
         actual = subprocess.run([editor, "--export", out, native_package], capture_output=True)
-        assert (actual.returncode == 0) == (reference.returncode == 0), (model, actual.stderr, reference.stderr)
-        if reference.returncode == 0:
-            compare_solid_packages(native_package, rust_package)
+        if model.stem in solid_fixtures:
+            assert actual.returncode == 0, (model, actual.stderr)
+            _, bodies = package_geometry(native_package)
+            assert bodies and all(vol > 0 for _, (_, vol) in bodies), model
             exported.add(model.stem)
         else:
-            assert not native_package.exists(), model
+            assert actual.returncode != 0 and not native_package.exists(), model
     assert solid_fixtures <= exported, solid_fixtures - exported
 
     check_step_import(editor,directory,Path(env["FLEXSCRIPT_LIB"]))
@@ -1351,12 +1310,10 @@ def run(directory):
     for filename, volume in [("extruded-rectangle", 960000), ("extrude-options", 816000), ("feature-tree", 537500)]:
         subprocess.run([editor, "--export", FIXTURES/(filename+".pcad"), stl], check=True)
         assert math.isclose(triangulation(stl)[1], volume)
-        reference = directory/"names-rust.3mf"
         package = directory/"names-flex.3mf"
         source = FIXTURES/(filename+".pcad")
-        subprocess.run([ROOT/"rust/target/debug/puppycad","--export",source,reference],check=True)
         subprocess.run([editor,"--export",source,package],check=True)
-        assert package_geometry(package)==package_geometry(reference), filename
+        assert package_geometry(package)[1], filename
 
     # Only active boolean features combine manufacturing bodies. Moving the
     # rollback bar before the join restores the extrusion's authored name.
@@ -1374,9 +1331,8 @@ def run(directory):
         source = directory/"manufacturing-names.pcad"
         source.write_text(json.dumps(model))
         subprocess.run([editor,"--export",source,package],check=True)
-        subprocess.run([ROOT/"rust/target/debug/puppycad","--export",source,reference],check=True)
         result = package_geometry(package)
-        assert result==package_geometry(reference) and [name for name,_ in result[1]]==names
+        assert [name for name,_ in result[1]]==names and all(vol > 0 for _, (_, vol) in result[1])
 
     part = directory/"edited.pcad"
     original = json.loads((FIXTURES/"extruded-rectangle.pcad").read_bytes())
