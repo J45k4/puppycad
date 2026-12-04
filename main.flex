@@ -33,13 +33,18 @@ fn puppy_live_cli(argc,argv) {
         sock=load64(argv+(idx+1)*8);idx=idx+2;
     }
     if idx>=argc {
-        return puppy_error("Usage: puppycad --live [--socket PATH] status|inspect|query|save|undo|redo|view PRESET|screenshot OUT.png [VIEW]|apply JSON_OR_FILE|set-doc JSON_OR_FILE|rpc JSON_OR_FILE");
+        return puppy_error("Usage: puppycad --live [--socket PATH] status|inspect|query|measure [A] [B]|camera JSON_OR_FILE|save|undo|redo|view PRESET|screenshot OUT.png [VIEW]|apply JSON_OR_FILE|set-doc JSON_OR_FILE|rpc JSON_OR_FILE");
     }
     let sub=load64(argv+idx*8);
     let req=0;
     if m_eq(sub,"status") || m_eq(sub,"inspect") || m_eq(sub,"query")
         || m_eq(sub,"save") || m_eq(sub,"undo") || m_eq(sub,"redo") {
         let o=j_object();cg_j_text(o,"cmd",sub);req=j_encode(o);
+    }else if m_eq(sub,"measure") {
+        let o=j_object();cg_j_text(o,"cmd","measure");
+        if idx+1<argc {cg_j_text(o,"a",load64(argv+(idx+1)*8));}
+        if idx+2<argc {cg_j_text(o,"b",load64(argv+(idx+2)*8));}
+        req=j_encode(o);
     }else if m_eq(sub,"view") {
         let o=j_object();cg_j_text(o,"cmd","view");
         let preset="fit";if idx+1<argc {preset=load64(argv+(idx+1)*8);}
@@ -50,7 +55,7 @@ fn puppy_live_cli(argc,argv) {
         cg_j_text(o,"out",load64(argv+(idx+1)*8));
         if idx+2<argc {cg_j_text(o,"view",load64(argv+(idx+2)*8));}
         req=j_encode(o);
-    }else if m_eq(sub,"apply") || m_eq(sub,"set-doc") || m_eq(sub,"rpc") {
+    }else if m_eq(sub,"apply") || m_eq(sub,"set-doc") || m_eq(sub,"rpc") || m_eq(sub,"camera") {
         let src=0;
         if idx+1>=argc || m_eq(load64(argv+(idx+1)*8),"-") {src=puppy_read_stdin();}
         else {
@@ -64,25 +69,32 @@ fn puppy_live_cli(argc,argv) {
         else {
             let parsed=j_parse(src);
             if !parsed {return puppy_error("Invalid JSON payload");}
-            let o=j_object();
-            if m_eq(sub,"apply") {
-                cg_j_text(o,"cmd","apply");
-                if j_kind(parsed)==3 {j_add(o,"ops",parsed);}
-                else if j_kind(parsed)==4 && j_get(parsed,"ops") {
-                    j_add(o,"ops",j_get(parsed,"ops"));
-                    if j_get(parsed,"save") {j_add(o,"save",j_get(parsed,"save"));}
-                }else if j_kind(parsed)==4 {
-                    let arr=j_array();j_add(arr,0,parsed);j_add(o,"ops",arr);
-                }else {return puppy_error("Expected JSON op object or ops array");}
+            if m_eq(sub,"camera") {
+                if j_kind(parsed)!=4 {return puppy_error("Expected JSON camera object");}
+                cg_j_text(parsed,"cmd","camera");
+                req=j_encode(parsed);
             }else {
-                cg_j_text(o,"cmd","set_doc");
-                if j_kind(parsed)==4 && j_get(parsed,"document") {
-                    j_add(o,"document",j_get(parsed,"document"));
-                    if j_get(parsed,"save") {j_add(o,"save",j_get(parsed,"save"));}
-                    if j_get(parsed,"fit") {j_add(o,"fit",j_get(parsed,"fit"));}
-                }else {j_add(o,"document",parsed);}
+                let o=j_object();
+                if m_eq(sub,"apply") {
+                    cg_j_text(o,"cmd","apply");
+                    if j_kind(parsed)==3 {j_add(o,"ops",parsed);}
+                    else if j_kind(parsed)==4 && j_get(parsed,"ops") {
+                        j_add(o,"ops",j_parse(j_encode(j_get(parsed,"ops"))));
+                        if j_value(j_get(parsed,"save")) {j_add(o,"save",j_new(5,1));}
+                        if j_value(j_get(parsed,"fit")) {j_add(o,"fit",j_new(5,1));}
+                    }else if j_kind(parsed)==4 {
+                        let arr=j_array();j_add(arr,0,parsed);j_add(o,"ops",arr);
+                    }else {return puppy_error("Expected JSON op object or ops array");}
+                }else {
+                    cg_j_text(o,"cmd","set_doc");
+                    if j_kind(parsed)==4 && j_get(parsed,"document") {
+                        j_add(o,"document",j_parse(j_encode(j_get(parsed,"document"))));
+                        if j_value(j_get(parsed,"save")) {j_add(o,"save",j_new(5,1));}
+                        if j_value(j_get(parsed,"fit")) {j_add(o,"fit",j_new(5,1));}
+                    }else {j_add(o,"document",parsed);}
+                }
+                req=j_encode(o);
             }
-            req=j_encode(o);
         }
     }else {
         return puppy_error(m_cat("Unknown --live subcommand: ",sub));

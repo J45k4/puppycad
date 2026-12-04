@@ -1361,6 +1361,7 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
         if x>=194 && x<228 {return cg_v(42,211,"Fastened mate — lock two parts rigidly together");}
         if x>=234 && x<268 {return cg_v(43,251,"Revolute mate — rotate around one shared axis");}
         if x>=274 && x<308 {return cg_v(44,291,"Slider mate — slide along one axis");}
+        if x>=w-164 && x<w-92 {return cg_v(47,w-128,"Motion timeline — keyframe & play assembly animations");}
         if x>=w-86 && x<w-52 {
             if puppy_collision_mode {return cg_v(41,w-69,"Collision stop: ON (K)");}
             return cg_v(41,w-69,"Collision stop: OFF (K)");
@@ -1876,8 +1877,14 @@ fn puppy_toolbar_build(w) {
             puppy_bar_rect(rgb,w,316,45,1,20,68,92,96);
             puppy_bar_icon_only(rgb,w,324,30,45,puppy_icon_minus(),0);
             puppy_bar_icon_only(rgb,w,360,30,46,puppy_icon_plus(),0);
-            puppy_bar_text(rgb,w,398,60,puppy_servo_label(data,servo),w-94);
+            puppy_bar_text(rgb,w,398,60,puppy_servo_label(data,servo),w-172);
         }
+        let m_bx=w-164;let m_hov=(puppy_toolbar_hover_id==47);
+        let mbr=44;let mbg=64;let mbb=68;
+        if puppy_motion_open {puppy_bar_rect(rgb,w,m_bx,42,72,26,118,196,166);mbr=42;mbg=74;mbb=68;}
+        else if m_hov {mbr=56;mbg=80;mbb=84;}
+        puppy_bar_rect(rgb,w,m_bx+1,43,70,24,mbr,mbg,mbb);
+        puppy_bar_text(rgb,w,m_bx+11,60,"Motion",m_bx+68);
         puppy_bar_icon_only(rgb,w,w-86,34,41,puppy_icon_collision(),puppy_collision_mode);
     }else if is_part {
         let part_node=cad_project_part(project);

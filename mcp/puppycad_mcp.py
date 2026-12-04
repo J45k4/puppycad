@@ -56,26 +56,56 @@ def live_rpc(payload: dict) -> dict:
 TOOLS = [
     {
         "name": "cad_status",
-        "description": "Get the live PuppyCAD GUI status: open file path, format (binary/json), workspace mode, active Part/Assembly, and currently selected occurrence/face/edge.",
+        "description": "Get the live PuppyCAD GUI status: open file path, format (binary/json), workspace mode, itemCount, active Part/Assembly, camera orientation/zoom/pan, and currently selected occurrence/face/edge.",
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "cad_inspect",
-        "description": "Read the full live PuppyCAD document (parts, sketches, features, assemblies, occurrences, mates, materials, colors).",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "description": "Read the live PuppyCAD document (parts, sketches, features, assemblies, occurrences, mates, materials, colors), or pass summary=true for a compact ID/name/feature/occurrence tree without full sketch/B-rep payloads.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "summary": {"type": "boolean", "description": "Optional: return a lightweight summary tree of items, features, occurrences, and mates instead of the full document JSON."},
+            },
+            "additionalProperties": False,
+        },
     },
     {
         "name": "cad_query",
-        "description": "Query live evaluated 3D geometry: scene bounding box, per-body/occurrence bounding boxes and sizes in mm, colors/materials, and current selection.",
-        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+        "description": "Query live evaluated 3D geometry: scene bounding box, per-body/occurrence bounding boxes and sizes in mm, colors/materials, current selection, and optional edge/face pick references for fillets/chamfers/mates.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "include_edges": {"type": "boolean", "description": "Optional: include sharp edge references (index, a, b, length_mm) per part."},
+                "include_faces": {"type": "boolean", "description": "Optional: include planar/cylindrical face references per part."},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "cad_measure",
+        "description": "Measure exact 3D bounding-box gap/overlap and center-to-center delta between two parts/occurrences (a and b), scan all scene pairs, or sweep an assembly animation clip for minGapMm & collisions.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "a": {"type": "string", "description": "Optional ID or name of the first part or occurrence."},
+                "b": {"type": "string", "description": "Optional ID or name of the second part or occurrence."},
+                "animation": {"type": "string", "description": "Optional animation ID/name to collision-sweep across its duration."},
+                "samples": {"type": "integer", "description": "Optional sample count for animation sweep (default 16, max 32)."},
+            },
+            "additionalProperties": False,
+        },
     },
     {
         "name": "cad_apply",
         "description": (
-            "Apply an atomic batch of CAD operations directly to the live open PuppyCAD GUI (commits as one Ctrl+Z Undo step and updates the 3D viewport immediately). "
-            "Supported ops: create_part, create_assembly, open_item, add_sketch, add_rectangle, add_circle, add_line, extrude, set_dimension, "
-            "insert_occurrence, move_occurrence, set_collision, set_appearance (material: default|aluminum|steel|brass|copper|abs|pla|rubber|wood|acrylic, color: #rrggbb), "
-            "rename, view (iso|top|front|right|back|left|bottom|fit), undo, redo, save."
+            "Apply an atomic batch of CAD operations directly to the live open PuppyCAD GUI (commits as one Ctrl+Z Undo step, returns lastCreatedId, and updates the 3D viewport immediately). "
+            "Supported ops: create_part, create_assembly, open_item, delete_item, rename, "
+            "add_sketch (plane/face), add_rectangle, add_circle, add_line, add_polygon, add_arc, add_spline, add_ellipse, add_slot, add_regular_polygon, add_point, toggle_construction, set_dimension, "
+            "extrude (endCondition/flip/targetId), revolve, loft, fillet, chamfer, edge_finish, suppress_feature, delete_feature, rollback, "
+            "insert_occurrence (scale/color/material), move_occurrence, remove_occurrence, replace_occurrence_part, ground_occurrence, add_mate, remove_mate, drive_mate, solve_assembly, "
+            "set_mate_limits, create_animation, delete_animation, set_keyframe, open_motion, "
+            "set_collision, set_appearance (material|color), set_plane_visibility, set_camera, view (iso|top|front|right|back|left|bottom|fit), undo, redo, save."
         ),
         "inputSchema": {
             "type": "object",
@@ -84,6 +114,10 @@ TOOLS = [
                     "type": "array",
                     "items": {"type": "object"},
                     "description": "Ordered list of operation objects, each with an 'op' field.",
+                },
+                "fit": {
+                    "type": "boolean",
+                    "description": "Optional: fit camera to geometry after applying the batch.",
                 },
                 "save": {
                     "type": "boolean",
@@ -95,7 +129,7 @@ TOOLS = [
     },
     {
         "name": "cad_set_doc",
-        "description": "Replace the full live PuppyCAD document atomically (for advanced features like splines, lofts, revolves, mates, fillets/chamfers). Updates the live 3D GUI immediately as one Undo step.",
+        "description": "Replace the full live PuppyCAD document atomically. Updates the live 3D GUI immediately as one Undo step.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -108,7 +142,7 @@ TOOLS = [
     },
     {
         "name": "cad_screenshot",
-        "description": "Capture a PNG screenshot directly from the live PuppyCAD 3D viewport so you can visually inspect your CAD edits.",
+        "description": "Capture a PNG screenshot directly from the live PuppyCAD 3D viewport, optionally setting preset or custom camera angles/zoom/pan/projection.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -117,6 +151,13 @@ TOOLS = [
                     "enum": ["current", "iso", "top", "front", "right", "back", "left", "bottom", "fit"],
                     "description": "Optional camera preset to switch to before capturing.",
                 },
+                "yaw": {"type": "number", "description": "Optional custom camera yaw in degrees."},
+                "pitch": {"type": "number", "description": "Optional custom camera pitch in degrees."},
+                "roll": {"type": "number", "description": "Optional custom camera roll in degrees."},
+                "zoom": {"type": "number", "description": "Optional camera zoom (12..2000)."},
+                "pan": {"type": "object", "description": "Optional camera pan {x, y} in mm."},
+                "orthographic": {"type": "boolean", "description": "Optional projection toggle."},
+                "fit": {"type": "boolean", "description": "Optional fit-to-scene before capturing."},
                 "out": {
                     "type": "string",
                     "description": "Optional output PNG path (defaults to a temporary file).",
@@ -126,19 +167,19 @@ TOOLS = [
     },
     {
         "name": "cad_export",
-        "description": "Export a saved .pcad or .json file to .step, .stl, .3mf, or .pdf, or pack/unpack between binary .pcad and .json.",
+        "description": "Export a saved .pcad or .json file to .step, .stl, .3mf, or .pdf (with optional assembly selector), pack/unpack between binary .pcad and .json, or inspect container headers.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "input": {"type": "string", "description": "Input .pcad or .json path (defaults to currently open GUI file)."},
-                "output": {"type": "string", "description": "Output file path (.step, .stl, .3mf, .pdf, .pcad, or .json)."},
+                "output": {"type": "string", "description": "Output file path (.step, .stl, .3mf, .pdf, .pcad, or .json). Required except for mode='inspect'."},
                 "mode": {
                     "type": "string",
-                    "enum": ["export", "pack", "unpack"],
-                    "description": "Default 'export'. Use 'pack' to convert JSON->binary .pcad, 'unpack' for binary .pcad->.json.",
+                    "enum": ["export", "pack", "unpack", "inspect"],
+                    "description": "Default 'export'. Use 'pack' (JSON->binary .pcad), 'unpack' (binary .pcad->.json), or 'inspect' (print .pcad container summary).",
                 },
+                "assembly": {"type": "string", "description": "Optional assembly name/ID for mode='export' (--assembly NAME)."},
             },
-            "required": ["output"],
         },
     },
 ]
@@ -149,13 +190,35 @@ def handle_tool_call(name: str, args: dict) -> dict:
         res = live_rpc({"cmd": "status"})
         return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}], "isError": not res.get("ok")}
     if name == "cad_inspect":
-        res = live_rpc({"cmd": "inspect"})
+        payload = {"cmd": "inspect"}
+        if args.get("summary"):
+            payload["summary"] = True
+        res = live_rpc(payload)
         return {"content": [{"type": "text", "text": json.dumps(res)}], "isError": not res.get("ok")}
     if name == "cad_query":
-        res = live_rpc({"cmd": "query"})
+        payload = {"cmd": "query"}
+        if args.get("include_edges"):
+            payload["include_edges"] = True
+        if args.get("include_faces"):
+            payload["include_faces"] = True
+        res = live_rpc(payload)
+        return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}], "isError": not res.get("ok")}
+    if name == "cad_measure":
+        payload = {"cmd": "measure"}
+        if args.get("a"):
+            payload["a"] = args["a"]
+        if args.get("b"):
+            payload["b"] = args["b"]
+        if args.get("animation"):
+            payload["animation"] = args["animation"]
+        if args.get("samples") is not None:
+            payload["samples"] = args["samples"]
+        res = live_rpc(payload)
         return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}], "isError": not res.get("ok")}
     if name == "cad_apply":
         payload = {"cmd": "apply", "ops": args.get("ops", [])}
+        if args.get("fit"):
+            payload["fit"] = True
         if args.get("save"):
             payload["save"] = True
         res = live_rpc(payload)
@@ -171,8 +234,9 @@ def handle_tool_call(name: str, args: dict) -> dict:
     if name == "cad_screenshot":
         out_path = args.get("out") or str(Path(tempfile.gettempdir()) / f"puppycad-mcp-{os.getpid()}.png")
         payload = {"cmd": "screenshot", "out": out_path}
-        if args.get("view"):
-            payload["view"] = args["view"]
+        for key in ("view", "yaw", "pitch", "roll", "zoom", "pan", "orthographic", "fit"):
+            if key in args and args[key] is not None:
+                payload[key] = args[key]
         res = live_rpc(payload)
         if not res.get("ok"):
             return {"content": [{"type": "text", "text": json.dumps(res)}], "isError": True}
@@ -192,11 +256,25 @@ def handle_tool_call(name: str, args: dict) -> dict:
                 return {"content": [{"type": "text", "text": "No input path provided and no open GUI path found."}], "isError": True}
             in_path = st["path"]
         mode = args.get("mode", "export")
+        if mode == "inspect":
+            proc = subprocess.run([str(PUPPYCAD_BIN), "--inspect", in_path], text=True, capture_output=True)
+            if proc.returncode != 0:
+                return {"content": [{"type": "text", "text": proc.stderr.strip() or proc.stdout.strip() or "Inspect failed"}], "isError": True}
+            return {
+                "content": [{"type": "text", "text": json.dumps({"ok": True, "input": in_path, "summary": proc.stdout.strip()})}],
+                "isError": False,
+            }
+        out_path = args.get("output")
+        if not out_path:
+            return {"content": [{"type": "text", "text": "'output' path is required unless mode='inspect'."}], "isError": True}
         flag = {"export": "--export", "pack": "--pack", "unpack": "--unpack"}[mode]
-        proc = subprocess.run([str(PUPPYCAD_BIN), flag, in_path, args["output"]], text=True, capture_output=True)
+        cmd = [str(PUPPYCAD_BIN), flag, in_path, out_path]
+        if mode == "export" and args.get("assembly"):
+            cmd.extend(["--assembly", str(args["assembly"])])
+        proc = subprocess.run(cmd, text=True, capture_output=True)
         if proc.returncode != 0:
             return {"content": [{"type": "text", "text": proc.stderr.strip() or proc.stdout.strip() or "Export failed"}], "isError": True}
-        return {"content": [{"type": "text", "text": json.dumps({"ok": True, "output": args["output"], "detail": proc.stdout.strip()})}], "isError": False}
+        return {"content": [{"type": "text", "text": json.dumps({"ok": True, "output": out_path, "detail": proc.stdout.strip()})}], "isError": False}
     return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}
 
 

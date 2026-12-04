@@ -731,6 +731,7 @@ fn puppy_editor(path,source,project,report) {
             else if puppy_panel_resize_event(event) {dirty=1;}
             else if puppy_mate_event(event) {dirty=1;}
             else if puppy_props_event(event) {dirty=1;}
+            else if puppy_motion_event(event) {dirty=1;}
             else if puppy_step_event(event) {dirty=1;}
             else if puppy_pattern_event(event) {dirty=1;}
             else if puppy_tmenu_event(event) {dirty=1;}
@@ -883,11 +884,12 @@ fn puppy_editor(path,source,project,report) {
                         if x>=194 && x<228 {puppy_mate_begin_kind(current,1);}
                         else if x>=234 && x<268 {puppy_mate_begin_kind(current,2);}
                         else if x>=274 && x<308 {puppy_mate_begin_kind(current,3);}
+                        else if x>=width-164 && x<width-92 {puppy_motion_toggle(current);}
                         else if x>=width-86 && x<width-52 {puppy_command(14,0);}
                         else if puppy_servo(data) {
                             if x>=324 && x<354 {puppy_command(45,0);}
                             else if x>=360 && x<390 {puppy_command(46,0);}
-                            else if x>=398 && x<width-94 {puppy_command(43,0);}
+                            else if x>=398 && x<width-172 {puppy_command(43,0);}
                         }
                     }
                     else if x>=194 && x<232 {puppy_command(45,0);}
@@ -1024,6 +1026,7 @@ fn puppy_editor(path,source,project,report) {
             m_reset(fmark);drag_move_kind=0;dirty=1;
         }
         if running && puppy_live_poll() {dirty=1;}
+        if running && puppy_motion_tick() {dirty=1;}
         if running && puppy_caret_tick() {dirty=1;}
         if running && dirty {
             let scratch=m_mark();cg_begin();
@@ -1036,7 +1039,8 @@ fn puppy_editor(path,source,project,report) {
             m_reset(scratch);dirty=0;
         }
         if running {
-            if puppy_live_fd>=0 {gui_wait(30);}else {gui_wait(100);}
+            if puppy_motion_open && puppy_motion_playing {gui_wait(16);}
+            else if puppy_live_fd>=0 {gui_wait(30);}else {gui_wait(100);}
         }
     }
     puppy_live_stop();

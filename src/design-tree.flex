@@ -565,6 +565,7 @@ fn puppy_design_assembly(rows,parent,data) {
     puppy_design_group(rows,parent,j_get(data,"patterns"),"pattern","Patterns",0);
     puppy_design_group(rows,parent,j_get(data,"actuators"),"actuator","Actuators",0);
     puppy_design_group(rows,parent,j_get(data,"connectors"),"connector","Connectors",0);
+    puppy_design_group(rows,parent,j_get(data,"animations"),"animation","Animations",0);
 }
 fn puppy_design_studio(rows,project) {
     let parts=puppy_design_row(rows,0,"group",0,"Parts",1);let part=pc_first(j_get(project,"parts"));
@@ -1000,6 +1001,8 @@ fn puppy_design_choose(project,row) {
                         puppy_last=puppy_first+j_integer(me,"count");
                     }
                 }
+            }else if m_eq(kind,"animation") {
+                puppy_motion_open_clip_id(project,id);
             }else if puppy_connector_row(row) && puppy_catalog && !puppy_empty {
                 let ce=pc_find(j_parse(puppy_catalog+24),j_string(node,"instanceId"));
                 if ce {puppy_select_entry(ce);}

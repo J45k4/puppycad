@@ -10307,7 +10307,7 @@ with tempfile.TemporaryDirectory() as tmp:
         ]) + '\n'
         mcp_out = subprocess.run(['python3', str(root / 'mcp/puppycad_mcp.py')], input=mcp_in, text=True, capture_output=True, env=mcp_env, check=True).stdout
         mcp_replies = [json.loads(line) for line in mcp_out.splitlines() if line.strip()]
-        assert len(mcp_replies) == 3 and len(mcp_replies[1]['result']['tools']) == 7 and json.loads(mcp_replies[2]['result']['content'][0]['text'])['ok']
+        assert len(mcp_replies) == 3 and len(mcp_replies[1]['result']['tools']) == 8 and json.loads(mcp_replies[2]['result']['content'][0]['text'])['ok']
         subprocess.run([output_dir / 'puppycad', '--live', '--socket', live_sock, 'undo'], check=True, stdout=subprocess.DEVNULL)
         # Convert the binary .pcad back to a .json project file via Save as JSON (.json)...
         click(window, 172, 55)

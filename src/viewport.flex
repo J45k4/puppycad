@@ -14,6 +14,7 @@ import "extrusion-preview.flex";
 import "face-selection.flex";
 import "viewport-menu.flex";
 import "properties-panel.flex";
+import "motion.flex";
 
 global puppy_device=0;
 global puppy_empty=0;
@@ -275,7 +276,7 @@ fn puppy_draw_frame(do_swap) {
     if drawn && puppy_draft && puppy_tool==-11 && !puppy_reader_report && !puppy_line_report && !puppy_patterns && !puppy_loft_open {
         drawn=puppy_dim_overlay_draw(w,h);
     }
-    return drawn && puppy_toolbar_draw(w,h) && puppy_objects_draw(w,h) && puppy_cube_draw() && puppy_mate_panel_draw(w,h) && puppy_props_panel_draw(w,h) && puppy_vmenu_draw(w,h) && puppy_finish_frame(window,do_swap);
+    return drawn && puppy_toolbar_draw(w,h) && puppy_objects_draw(w,h) && puppy_cube_draw() && puppy_mate_panel_draw(w,h) && puppy_props_panel_draw(w,h) && puppy_motion_panel_draw(w,h) && puppy_vmenu_draw(w,h) && puppy_finish_frame(window,do_swap);
 }
 fn puppy_draw() {return puppy_draw_frame(1);}
 fn puppy_view_close() {
@@ -286,7 +287,7 @@ fn puppy_view_close() {
     if puppy_folded_paths {puppy_drop(puppy_folded_paths);puppy_folded_paths=0;}
     puppy_search_focus(0);if puppy_search {puppy_drop(puppy_search);puppy_search=0;}
     if puppy_toolbar_context {tf_context_free(puppy_toolbar_context);}
-    puppy_mate_close_resources();puppy_props_close_resources();puppy_bin_gpu_cache_clear();render_mesh_close(puppy_first_marker);render_mesh_close(puppy_second_marker);
+    puppy_mate_close_resources();puppy_props_close_resources();puppy_motion_close_resources();puppy_bin_gpu_cache_clear();render_mesh_close(puppy_first_marker);render_mesh_close(puppy_second_marker);
     if puppy_edge_kind {puppy_edge_close();}render_mesh_close(puppy_edge_mesh);render_mesh_close(puppy_edge_preview_mesh);
     puppy_planes_close();
     puppy_sketch_ctx_close();

@@ -129,13 +129,14 @@ fn puppy_mcp_is_blank(s) {
 fn puppy_mcp_tools_json() {
     let b=m_buffer();
     m_text(b,"{\"tools\":[");
-    m_text(b,"{\"name\":\"cad_status\",\"description\":\"Get the live PuppyCAD GUI status: open file path, format (binary/json), workspace mode, active Part/Assembly, and currently selected occurrence/face/edge.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}},");
-    m_text(b,"{\"name\":\"cad_inspect\",\"description\":\"Read the full live PuppyCAD document (parts, sketches, features, assemblies, occurrences, mates, materials, colors).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}},");
-    m_text(b,"{\"name\":\"cad_query\",\"description\":\"Query live evaluated 3D geometry: scene bounding box, per-body/occurrence bounding boxes and sizes in mm, colors/materials, and current selection.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}},");
-    m_text(b,"{\"name\":\"cad_apply\",\"description\":\"Apply an atomic batch of CAD operations directly to the live open PuppyCAD GUI (commits as one Ctrl+Z Undo step and updates the 3D viewport immediately). Supported ops: create_part, create_assembly, open_item, add_sketch, add_rectangle, add_circle, add_line, extrude, set_dimension, insert_occurrence, move_occurrence, set_collision, set_appearance (material: default|aluminum|steel|brass|copper|abs|pla|rubber|wood|acrylic, color: #rrggbb), rename, view (iso|top|front|right|back|left|bottom|fit), undo, redo, save.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"ops\":{\"type\":\"array\",\"items\":{\"type\":\"object\"},\"description\":\"Ordered list of operation objects, each with an 'op' field.\"},\"save\":{\"type\":\"boolean\",\"description\":\"Optional: save to disk after applying the batch.\"}},\"required\":[\"ops\"]}},");
-    m_text(b,"{\"name\":\"cad_set_doc\",\"description\":\"Replace the full live PuppyCAD document atomically (for advanced features like splines, lofts, revolves, mates, fillets/chamfers). Updates the live 3D GUI immediately as one Undo step.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"document\":{\"type\":\"object\",\"description\":\"Full PuppyCAD v4 or studio-v1 document JSON.\"},\"fit\":{\"type\":\"boolean\",\"description\":\"Optional: fit camera to updated geometry.\"},\"save\":{\"type\":\"boolean\",\"description\":\"Optional: save to disk after updating.\"}},\"required\":[\"document\"]}},");
-    m_text(b,"{\"name\":\"cad_screenshot\",\"description\":\"Capture a PNG screenshot directly from the live PuppyCAD 3D viewport so you can visually inspect your CAD edits.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"view\":{\"type\":\"string\",\"enum\":[\"current\",\"iso\",\"top\",\"front\",\"right\",\"back\",\"left\",\"bottom\",\"fit\"],\"description\":\"Optional camera preset to switch to before capturing.\"},\"out\":{\"type\":\"string\",\"description\":\"Optional output PNG path (defaults to a temporary file).\"}}}},");
-    m_text(b,"{\"name\":\"cad_export\",\"description\":\"Export a saved .pcad or .json file to .step, .stl, .3mf, or .pdf, or pack/unpack between binary .pcad and .json.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\",\"description\":\"Input .pcad or .json path (defaults to currently open GUI file).\"},\"output\":{\"type\":\"string\",\"description\":\"Output file path (.step, .stl, .3mf, .pdf, .pcad, or .json).\"},\"mode\":{\"type\":\"string\",\"enum\":[\"export\",\"pack\",\"unpack\"],\"description\":\"Default 'export'. Use 'pack' to convert JSON->binary .pcad, 'unpack' for binary .pcad->.json.\"}},\"required\":[\"output\"]}}");
+    m_text(b,"{\"name\":\"cad_status\",\"description\":\"Get the live PuppyCAD GUI status: open file path, format (binary/json), workspace mode, active Part/Assembly, itemCount, camera state, and current selection.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}},");
+    m_text(b,"{\"name\":\"cad_inspect\",\"description\":\"Read the live PuppyCAD document (full JSON or compact summary of items/sketches/features/instances/mates).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"boolean\",\"description\":\"Return compact item/feature/mate outline instead of full geometry.\"}}}},");
+    m_text(b,"{\"name\":\"cad_query\",\"description\":\"Query live evaluated 3D geometry: scene bounds, per-body/occurrence bounds in mm, colors/materials, selection, and optional part edges/faces.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"include_edges\":{\"type\":\"boolean\",\"description\":\"Include indexed straight edges for the active part.\"},\"include_faces\":{\"type\":\"boolean\",\"description\":\"Include planar/cylindrical face IDs, origins, and normals for the active part.\"}}}},");
+    m_text(b,"{\"name\":\"cad_measure\",\"description\":\"Measure pairwise clearance/overlap between two objects, scan all pairs for overlaps, or sweep an assembly animation clip for minGapMm & collisions.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"description\":\"First object ID or name (omit both a and b to scan all pairs for overlaps).\"},\"b\":{\"type\":\"string\",\"description\":\"Second object ID or name.\"},\"animation\":{\"type\":\"string\",\"description\":\"Optional animation ID/name to collision-sweep across its duration.\"},\"samples\":{\"type\":\"integer\",\"description\":\"Sample count for animation sweep (default 16, max 32).\"}}}},");
+    m_text(b,"{\"name\":\"cad_apply\",\"description\":\"Apply an atomic batch of CAD operations directly to the live open PuppyCAD GUI (one Ctrl+Z Undo step, immediate 3D update). Ops: create_part, create_assembly, delete_item, open_item, rename, add_sketch (plane|face), add_rectangle, add_circle (segments), add_line, add_polygon, add_arc, add_spline, add_ellipse, add_slot, add_regular_polygon, add_point, toggle_construction, extrude (endCondition,flip,targetId), revolve, loft, fillet, chamfer, edge_finish, set_dimension, suppress_feature, delete_feature, rollback, set_plane_visibility, insert_occurrence (translation,rotation,scale,color,material), move_occurrence, remove_occurrence, replace_occurrence_part, set_collision, set_appearance, add_mate, ground_occurrence, remove_mate, drive_mate, solve_assembly, set_mate_limits, create_animation, delete_animation, set_keyframe, open_motion, set_camera, view, undo, redo, save.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"ops\":{\"type\":\"array\",\"items\":{\"type\":\"object\"},\"description\":\"Ordered list of operation objects, each with an 'op' field.\"},\"fit\":{\"type\":\"boolean\",\"description\":\"Optional: fit camera to updated geometry.\"},\"save\":{\"type\":\"boolean\",\"description\":\"Optional: save to disk after applying the batch.\"}},\"required\":[\"ops\"]}},");
+    m_text(b,"{\"name\":\"cad_set_doc\",\"description\":\"Replace the full live PuppyCAD document atomically (for advanced features or biscuit studio-v1 docs). Updates the live 3D GUI immediately as one Undo step.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"document\":{\"type\":\"object\",\"description\":\"Full PuppyCAD v4 or studio-v1 document JSON.\"},\"fit\":{\"type\":\"boolean\",\"description\":\"Optional: fit camera to updated geometry.\"},\"save\":{\"type\":\"boolean\",\"description\":\"Optional: save to disk after updating.\"}},\"required\":[\"document\"]}},");
+    m_text(b,"{\"name\":\"cad_screenshot\",\"description\":\"Capture a PNG screenshot directly from the live PuppyCAD 3D viewport with optional preset or custom camera controls.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"view\":{\"type\":\"string\",\"enum\":[\"current\",\"iso\",\"top\",\"front\",\"right\",\"back\",\"left\",\"bottom\",\"fit\"],\"description\":\"Optional camera preset to switch to before capturing.\"},\"yaw\":{\"type\":\"number\",\"description\":\"Camera yaw in degrees.\"},\"pitch\":{\"type\":\"number\",\"description\":\"Camera pitch in degrees.\"},\"roll\":{\"type\":\"number\",\"description\":\"Camera roll in degrees.\"},\"zoom\":{\"type\":\"number\",\"description\":\"Camera zoom (12..2000).\"},\"pan\":{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"description\":\"Camera pan [x, y, z] in mm.\"},\"orthographic\":{\"type\":\"boolean\",\"description\":\"Use orthographic projection.\"},\"fit\":{\"type\":\"boolean\",\"description\":\"Fit camera to scene bounds.\"},\"out\":{\"type\":\"string\",\"description\":\"Optional output PNG path (defaults to a temporary file).\"}}}},");
+    m_text(b,"{\"name\":\"cad_export\",\"description\":\"Export a saved .pcad or .json file to .step, .stl, .3mf, or .pdf, or pack/unpack/inspect binary .pcad containers.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\",\"description\":\"Input .pcad or .json path (defaults to currently open GUI file).\"},\"output\":{\"type\":\"string\",\"description\":\"Output file path (.step, .stl, .3mf, .pdf, .pcad, or .json; omitted for mode=inspect).\"},\"mode\":{\"type\":\"string\",\"enum\":[\"export\",\"pack\",\"unpack\",\"inspect\"],\"description\":\"Default 'export'.\"},\"assembly\":{\"type\":\"string\",\"description\":\"Optional assembly ID or name to export.\"}}}}");
     m_text(b,"]}");
     return m_data(b);
 }
@@ -158,6 +159,22 @@ fn puppy_mcp_resp_ok(resp) {
     return j_value(j_get(p,"ok"))!=0;
 }
 
+fn puppy_mcp_copy_cam(req,args) {
+    let view=j_string(args,"view");
+    if m_len(view) {cg_j_text(req,"view",view);}
+    let keys=cg_array();cg_push(keys,"yaw");cg_push(keys,"pitch");cg_push(keys,"roll");cg_push(keys,"zoom");
+    let i=0;
+    while i<cg_count(keys) {
+        let k=cg_at(keys,i);let v=j_get(args,k);
+        if v {j_add(req,k,j_parse(j_encode(v)));}
+        i=i+1;
+    }
+    if j_get(args,"pan") {j_add(req,"pan",j_parse(j_encode(j_get(args,"pan"))));}
+    if j_get(args,"orthographic") {j_add(req,"orthographic",j_new(5,j_value(j_get(args,"orthographic"))!=0));}
+    if j_value(j_get(args,"fit")) {j_add(req,"fit",j_new(5,1));}
+    return 1;
+}
+
 fn puppy_mcp_screenshot(sock,id_json,args) {
     let out_path=j_string(args,"out");
     let is_temp=0;
@@ -168,8 +185,7 @@ fn puppy_mcp_screenshot(sock,id_json,args) {
     let req=j_object();
     cg_j_text(req,"cmd","screenshot");
     cg_j_text(req,"out",out_path);
-    let view=j_string(args,"view");
-    if m_len(view) {cg_j_text(req,"view",view);}
+    puppy_mcp_copy_cam(req,args);
     let resp=puppy_live_client_rpc(sock,j_encode(req));
     if !resp {
         if cg_error {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
@@ -210,8 +226,10 @@ fn puppy_mcp_screenshot(sock,id_json,args) {
 }
 
 fn puppy_mcp_export(sock,id_json,args) {
+    let mode=j_string(args,"mode");
+    if !m_len(mode) {mode="export";}
     let output=j_string(args,"output");
-    if !m_len(output) {return puppy_mcp_send_tool_text(id_json,"Missing 'output' path",1);}
+    if !m_eq(mode,"inspect") && !m_len(output) {return puppy_mcp_send_tool_text(id_json,"Missing 'output' path",1);}
     let in_path=j_string(args,"input");
     if !m_len(in_path) {
         let st_resp=puppy_live_client_rpc(sock,"{\"cmd\":\"status\"}");
@@ -225,8 +243,14 @@ fn puppy_mcp_export(sock,id_json,args) {
             return puppy_mcp_send_tool_text(id_json,"No input path provided and no open GUI path found.",1);
         }
     }
-    let mode=j_string(args,"mode");
-    if !m_len(mode) {mode="export";}
+    if m_eq(mode,"inspect") {
+        let raw_in=puppy_read_bytes(in_path);
+        if !raw_in {return puppy_mcp_send_tool_text(id_json,"Cannot open input file",1);}
+        let summary=puppy_bin_inspect_text(load64(raw_in),load64(raw_in+8));
+        if !summary {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
+        let res=j_object();j_add(res,"ok",j_new(5,1));cg_j_text(res,"input",in_path);cg_j_text(res,"summary",summary);
+        return puppy_mcp_send_tool_text(id_json,j_encode(res),0);
+    }
     if m_eq(mode,"pack") {
         let src=puppy_mcp_load_doc_source(in_path);
         if !src {
@@ -267,6 +291,16 @@ fn puppy_mcp_export(sock,id_json,args) {
     }
     let project=cad_project_open(src);
     if !project {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
+    let wanted_asm=j_string(args,"assembly");
+    if m_len(wanted_asm) {
+        let target=puppy_live_find_item_by_id_or_name(j_get(project,"items"),wanted_asm);
+        if !target || !m_eq(j_string(target,"type"),"assembly") {
+            return puppy_mcp_send_tool_text(id_json,"Assembly not found",1);
+        }
+        let path=pc_item_path_json(j_get(project,"items"),j_string(target,"id"));
+        if !path {return puppy_mcp_send_tool_text(id_json,"Assembly not found",1);}
+        cg_j_set(project,"selectedPath",path);
+    }
     if !puppy_export(project,output,0) {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
     let res=j_object();j_add(res,"ok",j_new(5,1));cg_j_text(res,"output",output);
     return puppy_mcp_send_tool_text(id_json,j_encode(res),0);
@@ -274,11 +308,23 @@ fn puppy_mcp_export(sock,id_json,args) {
 
 fn puppy_mcp_call_tool(sock,id_json,name,args) {
     if !args {args=j_object();}
-    if m_eq(name,"cad_status") || m_eq(name,"cad_inspect") || m_eq(name,"cad_query") {
-        let cmd="status";
-        if m_eq(name,"cad_inspect") {cmd="inspect";}
-        else if m_eq(name,"cad_query") {cmd="query";}
-        let req=j_object();cg_j_text(req,"cmd",cmd);
+    if m_eq(name,"cad_status") || m_eq(name,"cad_inspect") || m_eq(name,"cad_query") || m_eq(name,"cad_measure") {
+        let req=j_object();
+        if m_eq(name,"cad_status") {cg_j_text(req,"cmd","status");}
+        else if m_eq(name,"cad_inspect") {
+            cg_j_text(req,"cmd","inspect");
+            if j_value(j_get(args,"summary")) {j_add(req,"summary",j_new(5,1));}
+        }else if m_eq(name,"cad_query") {
+            cg_j_text(req,"cmd","query");
+            if j_value(j_get(args,"include_edges")) {j_add(req,"include_edges",j_new(5,1));}
+            if j_value(j_get(args,"include_faces")) {j_add(req,"include_faces",j_new(5,1));}
+        }else {
+            cg_j_text(req,"cmd","measure");
+            if m_len(j_string(args,"a")) {cg_j_text(req,"a",j_string(args,"a"));}
+            if m_len(j_string(args,"b")) {cg_j_text(req,"b",j_string(args,"b"));}
+            if m_len(j_string(args,"animation")) {cg_j_text(req,"animation",j_string(args,"animation"));}
+            if j_get(args,"samples") {cg_j_int(req,"samples",j_integer(args,"samples"));}
+        }
         let resp=puppy_live_client_rpc(sock,j_encode(req));
         if !resp {
             if cg_error {return puppy_mcp_send_tool_text(id_json,cg_error,1);}
@@ -290,7 +336,8 @@ fn puppy_mcp_call_tool(sock,id_json,name,args) {
         let req=j_object();cg_j_text(req,"cmd","apply");
         let ops=j_get(args,"ops");
         if !ops || j_kind(ops)!=3 {ops=j_array();}
-        j_add(req,"ops",ops);
+        j_add(req,"ops",j_parse(j_encode(ops)));
+        if j_value(j_get(args,"fit")) {j_add(req,"fit",j_new(5,1));}
         if j_value(j_get(args,"save")) {j_add(req,"save",j_new(5,1));}
         let resp=puppy_live_client_rpc(sock,j_encode(req));
         if !resp {
@@ -305,7 +352,7 @@ fn puppy_mcp_call_tool(sock,id_json,name,args) {
             return puppy_mcp_send_tool_text(id_json,"Missing 'document' object",1);
         }
         let req=j_object();cg_j_text(req,"cmd","set_doc");
-        j_add(req,"document",doc);
+        j_add(req,"document",j_parse(j_encode(doc)));
         if j_value(j_get(args,"fit")) {j_add(req,"fit",j_new(5,1));}
         if j_value(j_get(args,"save")) {j_add(req,"save",j_new(5,1));}
         let resp=puppy_live_client_rpc(sock,j_encode(req));

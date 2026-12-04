@@ -1,5 +1,6 @@
 // Native local AF_UNIX live bridge for AI agents (CLI, MCP, SDK) <-> open PuppyCAD GUI.
 // Strictly local (0600 owner-only socket). Every agent batch commits as one Undo step.
+import "live-ops.flex";
 
 global puppy_live_fd=-1;
 global puppy_live_sock_path=0;
@@ -204,6 +205,14 @@ fn puppy_live_cmd_status(project) {
         cg_j_text(ai,"name",j_string(item,"name"));
         j_add(out,"activeItem",ai);
     }
+    cg_j_int(out,"itemCount",puppy_live_count_cad_items(j_get(project,"items")));
+    let cam=j_object();
+    cg_j_int(cam,"zoom",puppy_zoom);
+    j_add(cam,"orthographic",j_new(5,puppy_orthographic!=0));
+    if puppy_pan {
+        j_add(cam,"panMm",puppy_live_mm_vec(load64(puppy_pan),load64(puppy_pan+8),load64(puppy_pan+16)));
+    }
+    j_add(out,"camera",cam);
     let sel=j_object();
     if puppy_pick_id {cg_j_text(sel,"id",puppy_pick_id+24);}
     if puppy_selected_mate {cg_j_text(sel,"mateId",puppy_selected_mate+24);}
@@ -214,15 +223,23 @@ fn puppy_live_cmd_status(project) {
     return out;
 }
 
-fn puppy_live_cmd_inspect(project) {
+fn puppy_live_cmd_inspect(project,req) {
     let out=puppy_live_ok();
     if puppy_path {cg_j_text(out,"path",puppy_path);}
     j_add(out,"binary",j_new(5,puppy_file_binary!=0));
+    if j_value(j_get(req,"summary")) {
+        let sum=j_object();
+        let arr=j_array();
+        puppy_live_summary_items(j_get(project,"items"),arr);
+        j_add(sum,"items",arr);
+        j_add(out,"summary",sum);
+        return out;
+    }
     j_add(out,"document",project);
     return out;
 }
 
-fn puppy_live_cmd_query(project) {
+fn puppy_live_cmd_query(project,req) {
     let out=puppy_live_ok();
     if puppy_mesh_bounds && !puppy_empty {
         let b=j_object();
@@ -263,12 +280,18 @@ fn puppy_live_cmd_query(project) {
     if puppy_selected_edge {cg_j_text(sel,"edge",puppy_selected_edge+24);}
     if puppy_sel_edge_length>0 {j_add(sel,"edgeLengthMm",cg_json_number(puppy_sel_edge_length));}
     j_add(out,"selection",sel);
+    let active=cad_project_item(project);
+    if active && m_eq(j_string(active,"type"),"part") {
+        if j_value(j_get(req,"include_edges")) {j_add(out,"edges",puppy_live_part_edges_json(active));}
+        if j_value(j_get(req,"include_faces")) {j_add(out,"faces",puppy_live_part_faces_json(active));}
+    }
     return out;
 }
 
 // Execute a single typed op on `doc` (returns updated doc or 0 with cg_error set).
 fn puppy_live_exec_op(doc,op,flags_out) {
-    // flags_out[0]=doc_changed, [8]=reset_cam, [16]=want_save, [24]=want_undo, [32]=want_redo, [40]=view_preset
+    // flags_out[0]=doc_changed, [8]=reset_cam, [16]=want_save, [24]=want_undo,
+    // [32]=want_redo, [40]=view_preset, [48]=last_created_id, [56]=camera_obj
     let kind=j_string(op,"op");
     if !m_len(kind) {cg_fail("Operation missing 'op' field");return 0;}
     if m_eq(kind,"save") {store64(flags_out+16,1);return doc;}
@@ -278,18 +301,45 @@ fn puppy_live_exec_op(doc,op,flags_out) {
         let p=j_string(op,"preset");if !m_len(p) {p="fit";}
         store64(flags_out+40,p);return doc;
     }
+    if m_eq(kind,"set_camera") {store64(flags_out+56,op);return doc;}
     if m_eq(kind,"create_part") || m_eq(kind,"create_assembly") {
         let ik="part";if m_eq(kind,"create_assembly") {ik="assembly";}
         let next=cad_project_add_item_in(doc,ik,j_string(op,"folder"));
         if !next {return 0;}
         if m_eq(kind,"create_part") {puppy_strip_default_sketch(cad_project_item(next));}
-        let nm=j_string(op,"name");
-        if m_len(nm) {
-            let created=cad_project_item(next);
-            if created {cg_j_text(created,"name",nm);}
+        let created=cad_project_item(next);
+        if created {
+            let nm=j_string(op,"name");
+            if m_len(nm) {cg_j_text(created,"name",nm);}
+            let mat=j_string(op,"material");let col=j_string(op,"color");
+            if m_len(mat) {
+                let mid=puppy_mat_id_from_name(mat);
+                cg_j_text(created,"material",puppy_mat_key(mid));
+                if !m_len(col) {cg_j_text(created,"color",puppy_mat_color(mid));}
+            }
+            if m_len(col) {
+                let norm=puppy_props_normalize_hex(col);
+                if !norm {cg_fail("Invalid hex color");return 0;}
+                cg_j_text(created,"color",norm);
+            }
+            store64(flags_out+48,j_string(created,"id"));
         }
         store64(flags_out,1);store64(flags_out+8,1);
         return next;
+    }
+    if m_eq(kind,"delete_item") {
+        let target=puppy_live_find_item_by_id_or_name(j_get(doc,"items"),j_string(op,"target"));
+        if !target {cg_fail("Item not found");return 0;}
+        if puppy_live_count_cad_items(j_get(doc,"items"))<=1 {cg_fail("Cannot delete the only CAD item");return 0;}
+        let tid=j_string(target,"id");
+        if m_eq(j_string(target,"type"),"part") && puppy_live_part_in_use(j_get(doc,"items"),tid) {
+            cg_fail("Part is referenced by an assembly");return 0;
+        }
+        if !puppy_live_unlink_item(j_get(doc,"items"),tid) {cg_fail("Cannot remove item");return 0;}
+        let first=puppy_live_first_cad_item(j_get(doc,"items"));
+        if first {cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(first,"id")));}
+        store64(flags_out,1);store64(flags_out+8,1);
+        return doc;
     }
     if m_eq(kind,"open_item") {
         let target=puppy_live_find_item_by_id_or_name(j_get(doc,"items"),j_string(op,"target"));
@@ -300,173 +350,25 @@ fn puppy_live_exec_op(doc,op,flags_out) {
         store64(flags_out,1);store64(flags_out+8,1);
         return doc;
     }
-    if m_eq(kind,"add_sketch") {
-        let plane=j_string(op,"plane");
-        let pcode="XY";
-        if m_eq(plane,"Front") || m_eq(plane,"XZ") {pcode="XZ";}
-        else if m_eq(plane,"Right") || m_eq(plane,"YZ") {pcode="YZ";}
-        let next=cad_project_add_plane_sketch(doc,pcode);
-        if !next {return 0;}
-        let nm=j_string(op,"name");
-        if m_len(nm) {
-            let sk=puppy_live_find_sketch(cad_project_part(next),"");
-            if sk {cg_j_text(sk,"name",nm);}
-        }
-        store64(flags_out,1);return next;
+    if m_eq(kind,"add_sketch") || m_eq(kind,"add_rectangle") || m_eq(kind,"add_line") || m_eq(kind,"add_circle")
+        || m_eq(kind,"add_point") || m_eq(kind,"add_polygon") || m_eq(kind,"add_arc") || m_eq(kind,"add_spline")
+        || m_eq(kind,"add_ellipse") || m_eq(kind,"add_slot") || m_eq(kind,"add_regular_polygon")
+        || m_eq(kind,"toggle_construction") {
+        return puppy_live_exec_sketch_op(doc,op,flags_out);
     }
-    if m_eq(kind,"add_rectangle") || m_eq(kind,"add_line") || m_eq(kind,"add_circle") {
-        let part=cad_project_part(doc);
-        if !part {cg_fail("Active item is not a part");return 0;}
-        let sk=puppy_live_find_sketch(part,j_string(op,"sketch"));
-        if !sk {cg_fail("Sketch not found");return 0;}
-        let sk_id=j_string(sk,"id");
-        let p0=0;let p1=0;let pk="rectangle";
-        if m_eq(kind,"add_circle") {
-            pk="circle";
-            let cx=cg_number(j_get(op,"cx"));let cy=cg_number(j_get(op,"cy"));
-            let r=cg_number(j_get(op,"radius"));
-            if r<=0 {cg_fail("Circle radius must be positive");return 0;}
-            p0=cg_v(cx,cy,0);p1=cg_v(cx+r,cy,0);
-        }else {
-            if m_eq(kind,"add_line") {pk="line";}
-            if j_get(op,"width") && j_get(op,"height") && m_eq(kind,"add_rectangle") {
-                let cx=cg_number(j_get(op,"cx"));let cy=cg_number(j_get(op,"cy"));
-                let hw=cg_number(j_get(op,"width"))/2;let hh=cg_number(j_get(op,"height"))/2;
-                p0=cg_v(cx-hw,cy-hh,0);p1=cg_v(cx+hw,cy+hh,0);
-            }else {
-                p0=cg_v(cg_number(j_get(op,"x0")),cg_number(j_get(op,"y0")),0);
-                p1=cg_v(cg_number(j_get(op,"x1")),cg_number(j_get(op,"y1")),0);
-            }
-        }
-        if !cad_project_add_primitive(doc,sk_id,pk,p0,p1) {return 0;}
-        store64(flags_out,1);return doc;
+    if m_eq(kind,"extrude") || m_eq(kind,"revolve") || m_eq(kind,"loft")
+        || m_eq(kind,"fillet") || m_eq(kind,"chamfer") || m_eq(kind,"edge_finish")
+        || m_eq(kind,"set_dimension") || m_eq(kind,"suppress_feature")
+        || m_eq(kind,"delete_feature") || m_eq(kind,"rollback") || m_eq(kind,"set_plane_visibility") {
+        return puppy_live_exec_feature_op(doc,op,flags_out);
     }
-    if m_eq(kind,"extrude") {
-        let part=cad_project_part(doc);
-        if !part {cg_fail("Active item is not a part");return 0;}
-        let sk=puppy_live_find_sketch(part,j_string(op,"sketch"));
-        if !sk {cg_fail("Sketch not found");return 0;}
-        let prof=j_integer(op,"profile");if prof<=0 {prof=1;}
-        let depth=cg_number(j_get(op,"depth"));
-        if depth<=0 {cg_fail("Extrude depth must be positive");return 0;}
-        let oper=j_string(op,"operation");if !m_len(oper) {oper="newBody";}
-        let next=cad_project_add_extrusion(doc,j_string(sk,"id"),prof,depth,oper);
-        if !next {return 0;}
-        let nm=j_string(op,"name");
-        if m_len(nm) {
-            let row=pc_first(pc_nodes(cad_project_part(next)));let last=0;
-            while row {if m_eq(j_string(row,"type"),"extrude") {last=row;}row=load64(row+24);}
-            if last {cg_j_text(last,"name",nm);}
-        }
-        store64(flags_out,1);return next;
-    }
-    if m_eq(kind,"set_dimension") {
-        let part=cad_project_part(doc);
-        if !part {cg_fail("Active item is not a part");return 0;}
-        let want=j_string(op,"feature");
-        let node=0;let row=pc_first(pc_nodes(part));
-        while row && !node {
-            if (!m_len(want) && puppy_driving_feature(row))
-                || (m_len(want) && (m_eq(j_string(row,"id"),want) || m_eq(j_string(row,"name"),want))) {
-                node=row;
-            }
-            row=load64(row+24);
-        }
-        if !node {cg_fail("Feature not found");return 0;}
-        let val=j_get(op,"value");
-        if !val {cg_fail("Missing 'value'");return 0;}
-        let ftype=j_string(node,"type");
-        if m_eq(ftype,"extrude") {
-            if !cad_project_set_depth(doc,j_string(node,"id"),val) {return 0;}
-        }else if m_eq(ftype,"edgeFinish") {
-            if !cad_project_set_edge_size(doc,j_string(node,"id"),val) {return 0;}
-        }else {
-            let field=j_string(op,"field");if !m_len(field) {field="depth";}
-            cg_j_set(node,field,val);
-        }
-        store64(flags_out,1);return doc;
-    }
-    if m_eq(kind,"insert_occurrence") {
-        let part_ref=puppy_live_find_item_by_id_or_name(j_get(doc,"items"),j_string(op,"part"));
-        if !part_ref || !m_eq(j_string(part_ref,"type"),"part") {cg_fail("Part not found");return 0;}
-        let asm_ref=cad_project_item(doc);
-        if m_len(j_string(op,"assembly")) {
-            asm_ref=puppy_live_find_item_by_id_or_name(j_get(doc,"items"),j_string(op,"assembly"));
-            if !asm_ref || !m_eq(j_string(asm_ref,"type"),"assembly") {cg_fail("Assembly not found");return 0;}
-            cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm_ref,"id")));
-        }
-        let next=cad_project_insert_instance(doc,j_string(part_ref,"id"));
-        if !next {return 0;}
-        let a=cad_project_item(next);
-        let inst=pc_first(j_get(j_get(a,"data"),"instances"));
-        while inst && load64(inst+24) {inst=load64(inst+24);}
-        if inst {
-            let nm=j_string(op,"name");if m_len(nm) {cg_j_text(inst,"name",nm);}
-            let tr_arr=j_get(op,"translation");let rot_arr=j_get(op,"rotation");
-            if tr_arr || rot_arr {
-                let tf=j_get(inst,"transform");if !tf {tf=j_object();j_add(inst,"transform",tf);}
-                if tr_arr {
-                    let p0=pc_first(tr_arr);let p1=0;let p2=0;
-                    if p0 {p1=load64(p0+24);}if p1 {p2=load64(p1+24);}
-                    if p0 && p1 && p2 {
-                        let t=j_object();j_add(t,"x",cg_json_number(cg_number(p0)));j_add(t,"y",cg_json_number(cg_number(p1)));j_add(t,"z",cg_json_number(cg_number(p2)));
-                        cg_j_set(tf,"translation",t);
-                    }
-                }
-                if rot_arr {
-                    let p0=pc_first(rot_arr);let p1=0;let p2=0;
-                    if p0 {p1=load64(p0+24);}if p1 {p2=load64(p1+24);}
-                    if p0 && p1 && p2 {
-                        let r=j_object();j_add(r,"x",cg_json_number(cg_number(p0)));j_add(r,"y",cg_json_number(cg_number(p1)));j_add(r,"z",cg_json_number(cg_number(p2)));
-                        cg_j_set(tf,"rotation",r);
-                    }
-                }
-            }
-        }
-        store64(flags_out,1);return next;
-    }
-    if m_eq(kind,"move_occurrence") {
-        let asm=cad_project_item(doc);
-        if m_len(j_string(op,"assembly")) {asm=puppy_live_find_item_by_id_or_name(j_get(doc,"items"),j_string(op,"assembly"));}
-        if !asm || !m_eq(j_string(asm,"type"),"assembly") {cg_fail("Assembly not found");return 0;}
-        let want=j_string(op,"instance");if !m_len(want) {want=j_string(op,"target");}
-        let inst=puppy_live_find_instance(asm,want);
-        if !inst {cg_fail("Occurrence not found");return 0;}
-        let tf=j_get(inst,"transform");if !tf {tf=j_object();j_add(inst,"transform",tf);}
-        let cur_t=j_get(tf,"translation");
-        let cx=0;let cy=0;let cz=0;
-        if cur_t {cx=cg_number(j_get(cur_t,"x"));cy=cg_number(j_get(cur_t,"y"));cz=cg_number(j_get(cur_t,"z"));}
-        let tr_arr=j_get(op,"translation");let d_arr=j_get(op,"delta");
-        if tr_arr {
-            let p0=pc_first(tr_arr);let p1=0;let p2=0;if p0 {p1=load64(p0+24);}if p1 {p2=load64(p1+24);}
-            if p0 && p1 && p2 {cx=cg_number(p0);cy=cg_number(p1);cz=cg_number(p2);}
-        }
-        if d_arr {
-            let p0=pc_first(d_arr);let p1=0;let p2=0;if p0 {p1=load64(p0+24);}if p1 {p2=load64(p1+24);}
-            if p0 && p1 && p2 {cx=cx+cg_number(p0);cy=cy+cg_number(p1);cz=cz+cg_number(p2);}
-        }
-        let t=j_object();j_add(t,"x",cg_json_number(cx));j_add(t,"y",cg_json_number(cy));j_add(t,"z",cg_json_number(cz));
-        cg_j_set(tf,"translation",t);
-        let rot_arr=j_get(op,"rotation");
-        if rot_arr {
-            let p0=pc_first(rot_arr);let p1=0;let p2=0;if p0 {p1=load64(p0+24);}if p1 {p2=load64(p1+24);}
-            if p0 && p1 && p2 {
-                let r=j_object();j_add(r,"x",cg_json_number(cg_number(p0)));j_add(r,"y",cg_json_number(cg_number(p1)));j_add(r,"z",cg_json_number(cg_number(p2)));
-                cg_j_set(tf,"rotation",r);
-            }
-        }
-        store64(flags_out,1);return doc;
-    }
-    if m_eq(kind,"set_collision") {
-        let asm=cad_project_item(doc);
-        if m_len(j_string(op,"assembly")) {asm=puppy_live_find_item_by_id_or_name(j_get(doc,"items"),j_string(op,"assembly"));}
-        if !asm || !m_eq(j_string(asm,"type"),"assembly") {cg_fail("Assembly not found");return 0;}
-        let want=j_string(op,"instance");if !m_len(want) {want=j_string(op,"target");}
-        let inst=puppy_live_find_instance(asm,want);
-        if !inst {cg_fail("Occurrence not found");return 0;}
-        let en=j_get(op,"enabled");
-        cg_j_set(inst,"collision",j_new(5,j_value(en)!=0));
-        store64(flags_out,1);return doc;
+    if m_eq(kind,"insert_occurrence") || m_eq(kind,"move_occurrence") || m_eq(kind,"remove_occurrence")
+        || m_eq(kind,"replace_occurrence_part") || m_eq(kind,"set_collision")
+        || m_eq(kind,"add_mate") || m_eq(kind,"ground_occurrence") || m_eq(kind,"remove_mate")
+        || m_eq(kind,"drive_mate") || m_eq(kind,"solve_assembly")
+        || m_eq(kind,"set_mate_limits") || m_eq(kind,"create_animation")
+        || m_eq(kind,"delete_animation") || m_eq(kind,"set_keyframe") || m_eq(kind,"open_motion") {
+        return puppy_live_exec_assembly_op(doc,op,flags_out);
     }
     if m_eq(kind,"set_appearance") {
         let want=j_string(op,"target");
@@ -540,8 +442,9 @@ fn puppy_live_handle(req_text) {
     let cmd=j_string(req,"cmd");
     let project=cad_project_open(puppy_history+24);
     if m_eq(cmd,"status") {return puppy_live_cmd_status(project);}
-    if m_eq(cmd,"inspect") {return puppy_live_cmd_inspect(project);}
-    if m_eq(cmd,"query") {return puppy_live_cmd_query(project);}
+    if m_eq(cmd,"inspect") {return puppy_live_cmd_inspect(project,req);}
+    if m_eq(cmd,"query") {return puppy_live_cmd_query(project,req);}
+    if m_eq(cmd,"measure") {return puppy_live_measure_doc(project,req);}
     if m_eq(cmd,"save") {
         puppy_save(project);
         let out=puppy_live_ok();cg_j_text(out,"path",puppy_path);
@@ -564,14 +467,20 @@ fn puppy_live_handle(req_text) {
         puppy_live_dirty=1;
         let out=puppy_live_ok();cg_j_text(out,"preset",preset);return out;
     }
+    if m_eq(cmd,"camera") {
+        cg_begin();
+        if !puppy_live_apply_camera(req) {return puppy_live_err(cg_error);}
+        puppy_live_dirty=1;
+        let out=puppy_live_ok();
+        cg_j_int(out,"zoom",puppy_zoom);
+        j_add(out,"orthographic",j_new(5,puppy_orthographic!=0));
+        return out;
+    }
     if m_eq(cmd,"screenshot") {
         let path=j_string(req,"out");
         if !m_len(path) {return puppy_live_err("Missing 'out' PNG path");}
-        let preset=j_string(req,"view");
-        if m_len(preset) && !m_eq(preset,"current") {
-            if !puppy_live_apply_view_preset(preset) {return puppy_live_err("Unknown view preset");}
-            puppy_live_dirty=1;
-        }
+        cg_begin();
+        if !puppy_live_apply_camera(req) {return puppy_live_err(cg_error);}
         puppy_draw_frame(0);
         if !puppy_live_capture_png(path) {return puppy_live_err("Failed to capture PNG");}
         let out=puppy_live_ok();
@@ -596,7 +505,7 @@ fn puppy_live_handle(req_text) {
         let ops=j_get(req,"ops");
         if !ops || j_kind(ops)!=3 {return puppy_live_err("Missing 'ops' array");}
         let staged=j_parse(j_encode(project));
-        let flags=m_take(48);gui__zero(flags,48);
+        let flags=m_take(64);gui__zero(flags,64);
         let op=pc_first(ops);let idx=0;
         while op {
             cg_begin();
@@ -610,7 +519,8 @@ fn puppy_live_handle(req_text) {
             op=load64(op+24);idx=idx+1;
         }
         if load64(flags) {
-            if !puppy_live_commit_doc(staged,load64(flags+8)!=0,"Updated by live agent") {
+            let want_fit=j_value(j_get(req,"fit"))!=0;
+            if !puppy_live_commit_doc(staged,load64(flags+8)!=0 || want_fit,"Updated by live agent") {
                 return puppy_live_err(cg_error);
             }
             puppy_live_dirty=1;
@@ -618,9 +528,25 @@ fn puppy_live_handle(req_text) {
         if load64(flags+24) {puppy_command(29,192);puppy_live_dirty=1;}
         if load64(flags+32) {puppy_command(28,192);puppy_live_dirty=1;}
         if load64(flags+40) {puppy_live_apply_view_preset(load64(flags+40));puppy_live_dirty=1;}
+        if load64(flags+56) {
+            cg_begin();
+            if !puppy_live_apply_camera(load64(flags+56)) {return puppy_live_err(cg_error);}
+            puppy_live_dirty=1;
+        }
+        if puppy_motion_sync_pending {
+            puppy_motion_sync_pending=0;
+            let cur=cad_project_open(puppy_history+24);
+            if puppy_motion_open {
+                let cl=puppy_motion_active_clip(cur);
+                if cl && puppy_motion_col_on {puppy_motion_sweep_clip(cur,cl,16,puppy_motion_limits_on);}
+                if cl {puppy_motion_apply_preview(cur);}
+            }else {puppy_motion_restore_preview(cur);}
+            puppy_toolbar_dirty=1;puppy_live_dirty=1;
+        }
         if load64(flags+16) || j_value(j_get(req,"save")) {puppy_save(cad_project_open(puppy_history+24));}
         let out=puppy_live_ok();
         cg_j_int(out,"applied",idx);
+        if load64(flags+48) {cg_j_text(out,"lastCreatedId",load64(flags+48));}
         return out;
     }
     return puppy_live_err(m_cat("Unknown live command: ",cmd));

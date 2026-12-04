@@ -1,0 +1,1013 @@
+// Extended live bridge helpers & operations for `--live` CLI and MCP agents.
+// Kept separate from `live-bridge.flex` so transport/UI glue and CAD ops stay modular.
+
+// --- Vector & lookup helpers ---
+fn puppy_live_vec3(arr) {
+    if !arr || j_kind(arr)!=3 || cg_j_count(arr)!=3 {cg_fail("Expected [x, y, z] array");return 0;}
+    let p0=pc_first(arr);let p1=load64(p0+24);let p2=load64(p1+24);
+    let x=cg_number(p0);let y=cg_number(p1);let z=cg_number(p2);
+    if cg_error {return 0;}
+    return cg_v(x,y,z);
+}
+fn puppy_live_pt2(val) {
+    if !val {cg_fail("Expected [x, y] point");return 0;}
+    if j_kind(val)==3 && cg_j_count(val)>=2 {
+        let p0=pc_first(val);let p1=load64(p0+24);
+        let x=cg_number(p0);let y=cg_number(p1);
+        if cg_error {return 0;}
+        return cg_v(x,y,0);
+    }
+    if j_kind(val)==4 {
+        let x=cg_number(j_get(val,"x"));let y=cg_number(j_get(val,"y"));
+        if cg_error {return 0;}
+        return cg_v(x,y,0);
+    }
+    cg_fail("Expected [x, y] array or {x, y} object");
+    return 0;
+}
+fn puppy_live_find_feature(part,wanted) {
+    if !part || !wanted || !m_len(wanted) {return 0;}
+    let row=pc_first(pc_nodes(part));
+    while row {
+        if pc_model_feature(row) && (m_eq(j_string(row,"id"),wanted) || m_eq(j_string(row,"name"),wanted)) {
+            return row;
+        }
+        row=load64(row+24);
+    }
+    return 0;
+}
+fn puppy_live_find_mate(asm,wanted) {
+    if !asm || !wanted || !m_len(wanted) {return 0;}
+    let mate=pc_first(j_get(j_get(asm,"data"),"mates"));
+    while mate {
+        if m_eq(j_string(mate,"id"),wanted) || m_eq(j_string(mate,"name"),wanted) {return mate;}
+        mate=load64(mate+24);
+    }
+    return 0;
+}
+fn puppy_live_plane_id(name) {
+    if !name || !m_len(name) {return "plane-top";}
+    if m_eq(name,"plane-top") || m_eq(name,"Top") || m_eq(name,"XY") {return "plane-top";}
+    if m_eq(name,"plane-front") || m_eq(name,"Front") || m_eq(name,"XZ") {return "plane-front";}
+    if m_eq(name,"plane-right") || m_eq(name,"Right") || m_eq(name,"YZ") {return "plane-right";}
+    return 0;
+}
+fn puppy_live_count_cad_items(items) {
+    let n=0;let it=pc_first(items);
+    while it {
+        let t=j_string(it,"type");
+        if m_eq(t,"part") || m_eq(t,"assembly") {n=n+1;}
+        else if m_eq(j_string(it,"kind"),"folder") {n=n+puppy_live_count_cad_items(j_get(it,"items"));}
+        it=load64(it+24);
+    }
+    return n;
+}
+fn puppy_live_part_in_use(items,part_id) {
+    let it=pc_first(items);
+    while it {
+        if m_eq(j_string(it,"type"),"assembly") {
+            let inst=pc_first(j_get(j_get(it,"data"),"instances"));
+            while inst {
+                if m_eq(j_string(inst,"partId"),part_id) {return 1;}
+                inst=load64(inst+24);
+            }
+        }else if m_eq(j_string(it,"kind"),"folder") {
+            if puppy_live_part_in_use(j_get(it,"items"),part_id) {return 1;}
+        }
+        it=load64(it+24);
+    }
+    return 0;
+}
+fn puppy_live_unlink_item(items,id) {
+    if !items || j_kind(items)!=3 {return 0;}
+    let link=items+16;
+    while load64(link) {
+        let row=load64(link);
+        if m_eq(j_string(row,"id"),id) {store64(link,load64(row+24));return 1;}
+        if m_eq(j_string(row,"kind"),"folder") {
+            if puppy_live_unlink_item(j_get(row,"items"),id) {return 1;}
+        }
+        link=row+24;
+    }
+    return 0;
+}
+fn puppy_live_first_cad_item(items) {
+    let it=pc_first(items);
+    while it {
+        let t=j_string(it,"type");
+        if m_eq(t,"part") || m_eq(t,"assembly") {return it;}
+        if m_eq(j_string(it,"kind"),"folder") {
+            let sub=puppy_live_first_cad_item(j_get(it,"items"));
+            if sub {return sub;}
+        }
+        it=load64(it+24);
+    }
+    return 0;
+}
+
+// --- Edge, face & document summary introspection ---
+fn puppy_live_part_edges_list(part) {
+    let list=cg_array();
+    if !part || !m_eq(j_string(part,"type"),"part") {return list;}
+    let bodies=pc_part_bodies(part);
+    if cg_error {cg_error=0;return list;}
+    let bi=0;
+    while bi<cg_count(bodies) {
+        let shape=load64(cg_at(bodies,bi)+24);
+        let edges=pc_body_edges(shape);
+        let ei=0;
+        while ei<cg_count(edges) {
+            let e=cg_at(edges,ei);
+            if load64(e+48) {cg_push(list,e);}
+            ei=ei+1;
+        }
+        bi=bi+1;
+    }
+    return list;
+}
+fn puppy_live_edge_ref_json(e) {
+    let n0=load64(e+16);let n1=load64(e+24);
+    let ref=j_object();
+    j_add(ref,"a",pcd_json_vector(load64(e)));
+    j_add(ref,"b",pcd_json_vector(load64(e+8)));
+    let pair=j_array();j_add(ref,"normals",pair);
+    j_add(pair,0,pcd_json_vector(cg_v(load64(n0)/1000,load64(n0+8)/1000,load64(n0+16)/1000)));
+    j_add(pair,0,pcd_json_vector(cg_v(load64(n1)/1000,load64(n1+8)/1000,load64(n1+16)/1000)));
+    return ref;
+}
+fn puppy_live_part_edges_json(part) {
+    let out=j_array();
+    let list=puppy_live_part_edges_list(part);
+    let i=0;
+    while i<cg_count(list) {
+        let e=cg_at(list,i);
+        let row=puppy_live_edge_ref_json(e);
+        cg_j_int(row,"index",i);
+        let len_um=cg_sqrt(cg_distance2(load64(e),load64(e+8))/1000000);
+        j_add(row,"lengthMm",cg_json_number(len_um*1000));
+        j_add(out,0,row);
+        i=i+1;
+    }
+    return out;
+}
+fn puppy_live_part_faces_json(part) {
+    let out=j_array();
+    if !part || !m_eq(j_string(part,"type"),"part") {return out;}
+    let sources=cg_array();
+    pc_evaluate_part(part,sources);
+    if cg_error {cg_error=0;return out;}
+    let si=0;
+    while si<cg_count(sources) {
+        let src=cg_at(sources,si);
+        let sid=load64(src);
+        let count=pc_source_face_count(src);
+        let fi=1;
+        while fi<=count {
+            let frame=pc_source_frame(src,fi);
+            if frame {
+                let fid=m_cat(sid,m_cat("-solid-face-",m_int(fi)));
+                let row=j_object();
+                cg_j_text(row,"sourceId",sid);
+                cg_j_text(row,"faceId",fid);
+                j_add(row,"origin",pcd_json_vector(load64(frame)));
+                let norm=load64(frame+24);
+                j_add(row,"normal",pcd_json_vector(cg_v(load64(norm)/1000,load64(norm+8)/1000,load64(norm+16)/1000)));
+                j_add(out,0,row);
+            }else {cg_error=0;}
+            fi=fi+1;
+        }
+        si=si+1;
+    }
+    return out;
+}
+
+fn puppy_live_summary_items(items,out) {
+    let it=pc_first(items);
+    while it {
+        let t=j_string(it,"type");
+        if m_eq(t,"part") {
+            let row=j_object();
+            cg_j_text(row,"id",j_string(it,"id"));
+            cg_j_text(row,"type","part");
+            cg_j_text(row,"name",j_string(it,"name"));
+            if m_len(j_string(it,"material")) {cg_j_text(row,"material",j_string(it,"material"));}
+            if m_len(j_string(it,"color")) {cg_j_text(row,"color",j_string(it,"color"));}
+            let sketches=j_array();let features=j_array();
+            let node=pc_first(pc_nodes(it));
+            while node {
+                let nt=j_string(node,"type");
+                if m_eq(nt,"sketch") {
+                    let s=j_object();cg_j_text(s,"id",j_string(node,"id"));
+                    cg_j_text(s,"name",j_string(node,"name"));cg_j_text(s,"targetId",j_string(node,"targetId"));
+                    j_add(sketches,0,s);
+                }else if pc_model_feature(node) {
+                    let f=j_object();cg_j_text(f,"id",j_string(node,"id"));
+                    cg_j_text(f,"type",nt);cg_j_text(f,"name",j_string(node,"name"));
+                    if j_value(j_get(node,"suppressed")) {j_add(f,"suppressed",j_new(5,1));}
+                    j_add(features,0,f);
+                }
+                node=load64(node+24);
+            }
+            j_add(row,"sketches",sketches);
+            j_add(row,"features",features);
+            j_add(out,0,row);
+        }else if m_eq(t,"assembly") {
+            let row=j_object();
+            cg_j_text(row,"id",j_string(it,"id"));
+            cg_j_text(row,"type","assembly");
+            cg_j_text(row,"name",j_string(it,"name"));
+            let data=j_get(it,"data");
+            let insts=j_array();let inst=pc_first(j_get(data,"instances"));
+            while inst {
+                let io=j_object();cg_j_text(io,"id",j_string(inst,"id"));
+                cg_j_text(io,"name",j_string(inst,"name"));cg_j_text(io,"partId",j_string(inst,"partId"));
+                j_add(insts,0,io);inst=load64(inst+24);
+            }
+            let mates=j_array();let m=pc_first(j_get(data,"mates"));
+            while m {
+                let mo=j_object();cg_j_text(mo,"id",j_string(m,"id"));
+                cg_j_text(mo,"type",j_string(m,"type"));
+                if m_len(j_string(m,"name")) {cg_j_text(mo,"name",j_string(m,"name"));}
+                j_add(mates,0,mo);m=load64(m+24);
+            }
+            j_add(row,"instances",insts);
+            j_add(row,"mates",mates);
+            let anims=j_array();let an=pc_first(j_get(data,"animations"));
+            while an {
+                let ao=j_object();
+                cg_j_text(ao,"id",j_string(an,"id"));cg_j_text(ao,"name",j_string(an,"name"));
+                cg_j_int(ao,"durationMs",puppy_motion_num_ms(an,"durationMs"));
+                cg_j_int(ao,"fps",puppy_motion_num_ms(an,"fps"));
+                cg_j_int(ao,"trackCount",cg_j_count(j_get(an,"tracks")));
+                j_add(anims,0,ao);an=load64(an+24);
+            }
+            j_add(row,"animations",anims);
+            j_add(out,0,row);
+        }else if m_eq(j_string(it,"kind"),"folder") {
+            let row=j_object();
+            cg_j_text(row,"id",j_string(it,"id"));
+            cg_j_text(row,"kind","folder");
+            cg_j_text(row,"name",j_string(it,"name"));
+            let sub=j_array();
+            puppy_live_summary_items(j_get(it,"items"),sub);
+            j_add(row,"items",sub);
+            j_add(out,0,row);
+        }
+        it=load64(it+24);
+    }
+    return out;
+}
+
+// --- Camera & Measurement ---
+fn puppy_live_apply_camera(obj) {
+    if !obj {return 1;}
+    let preset=j_string(obj,"preset");
+    if !m_len(preset) {preset=j_string(obj,"view");}
+    if m_len(preset) && !m_eq(preset,"current") {
+        if !puppy_live_apply_view_preset(preset) {cg_fail("Unknown view preset");return 0;}
+        puppy_live_dirty=1;
+    }
+    let jy=j_get(obj,"yaw");let jp=j_get(obj,"pitch");let jr=j_get(obj,"roll");
+    if jy || jp || jr {
+        let yaw=42000;let pitch=26000;let roll=0;
+        if jy {yaw=cg_number(jy)/1000;}
+        if jp {pitch=cg_number(jp)/1000;}
+        if jr {roll=cg_number(jr)/1000;}
+        if cg_error {return 0;}
+        puppy_camera_set_angles(yaw,pitch,roll);
+        puppy_live_dirty=1;
+    }
+    let jz=j_get(obj,"zoom");
+    if jz {
+        let z=cg_number(jz)/1000000;
+        if cg_error {return 0;}
+        puppy_zoom=puppy_limit(z,12,2000);
+        puppy_live_dirty=1;
+    }
+    let jpan=j_get(obj,"pan");
+    if jpan {
+        let pv=puppy_live_vec3(jpan);
+        if !pv {return 0;}
+        m_copy(puppy_pan,pv,24);
+        puppy_live_dirty=1;
+    }
+    let jorth=j_get(obj,"orthographic");
+    if jorth {
+        puppy_orthographic=j_value(jorth)!=0;
+        puppy_live_dirty=1;
+    }
+    if j_value(j_get(obj,"fit")) {
+        puppy_fit();
+        puppy_live_dirty=1;
+    }
+    return 1;
+}
+
+fn puppy_live_find_catalog_box(wanted) {
+    if !puppy_catalog || puppy_empty || !wanted || !m_len(wanted) {return 0;}
+    let entry=pc_first(j_parse(puppy_catalog+24));
+    while entry {
+        if m_eq(j_string(entry,"id"),wanted) || m_eq(j_string(entry,"name"),wanted) {
+            let eb=j_get(entry,"bounds");
+            if eb {
+                let p0=pc_first(eb);let p1=0;if p0 {p1=load64(p0+24);}
+                if p0 && p1 {
+                    let lo=cg_vector(p0,0);let hi=cg_vector(p1,0);
+                    let rec=m_take(24);
+                    store64(rec,entry);store64(rec+8,lo);store64(rec+16,hi);
+                    return rec;
+                }
+            }
+        }
+        entry=load64(entry+24);
+    }
+    return 0;
+}
+fn puppy_live_measure_doc(project,req) {
+    let want_anim=j_string(req,"animation");
+    if m_len(want_anim) {
+        let item=cad_project_item(project);
+        if !item || !m_eq(j_string(item,"type"),"assembly") {return puppy_live_err("Active item is not an assembly");}
+        let clip=puppy_motion_find_clip(j_get(item,"data"),want_anim);
+        if !clip {return puppy_live_err("Animation not found");}
+        let samples=j_integer(req,"samples");if samples<=0 {samples=16;}
+        let res=puppy_motion_sweep_clip(project,clip,samples,puppy_motion_limits_on);
+        j_add(res,"ok",j_new(5,1));
+        return res;
+    }
+    let out=puppy_live_ok();
+    let wa=j_string(req,"a");let wb=j_string(req,"b");
+    if m_len(wa) && m_len(wb) {
+        let ba=puppy_live_find_catalog_box(wa);if !ba {return puppy_live_err("Object 'a' not found");}
+        let bb=puppy_live_find_catalog_box(wb);if !bb {return puppy_live_err("Object 'b' not found");}
+        let alo=load64(ba+8);let ahi=load64(ba+16);
+        let blo=load64(bb+8);let bhi=load64(bb+16);
+        let gap=m_take(24);let sep=m_take(24);let k=0;
+        while k<24 {
+            let g1=load64(alo+k)-load64(bhi+k);
+            let g2=load64(blo+k)-load64(ahi+k);
+            let g=g1;if g2>g {g=g2;}
+            store64(gap+k,g);
+            if g>0 {store64(sep+k,g);}else {store64(sep+k,0);}
+            k=k+8;
+        }
+        let gx=load64(gap);let gy=load64(gap+8);let gz=load64(gap+16);
+        let overlapping=(gx<0 && gy<0 && gz<0);
+        let sx=load64(sep)/1000;let sy=load64(sep+8)/1000;let sz=load64(sep+16)/1000;
+        let min_gap_nm=cg_sqrt(sx*sx+sy*sy+sz*sz)*1000;
+        let ca_x=(load64(alo)+load64(ahi))/2;let ca_y=(load64(alo+8)+load64(ahi+8))/2;let ca_z=(load64(alo+16)+load64(ahi+16))/2;
+        let cb_x=(load64(blo)+load64(bhi))/2;let cb_y=(load64(blo+8)+load64(bhi+8))/2;let cb_z=(load64(blo+16)+load64(bhi+16))/2;
+        let dx=(ca_x-cb_x)/1000;let dy=(ca_y-cb_y)/1000;let dz=(ca_z-cb_z)/1000;
+        let cdist_nm=cg_sqrt(dx*dx+dy*dy+dz*dz)*1000;
+        cg_j_text(out,"a",j_string(load64(ba),"id"));
+        cg_j_text(out,"b",j_string(load64(bb),"id"));
+        j_add(out,"overlapping",j_new(5,overlapping));
+        j_add(out,"axisGapMm",puppy_live_mm_vec(gx,gy,gz));
+        j_add(out,"minGapMm",cg_json_number(min_gap_nm));
+        j_add(out,"centerDistanceMm",cg_json_number(cdist_nm));
+        return out;
+    }
+    if m_len(wa) {
+        let ba=puppy_live_find_catalog_box(wa);if !ba {return puppy_live_err("Object 'a' not found");}
+        let entry=load64(ba);let lo=load64(ba+8);let hi=load64(ba+16);
+        let obj=j_object();
+        cg_j_text(obj,"id",j_string(entry,"id"));cg_j_text(obj,"name",j_string(entry,"name"));
+        cg_j_text(obj,"color",puppy_resolve_part_color_str(project,entry));
+        cg_j_text(obj,"material",puppy_mat_key(puppy_resolve_part_mat_id(project,entry)));
+        j_add(obj,"minMm",puppy_live_mm_vec(load64(lo),load64(lo+8),load64(lo+16)));
+        j_add(obj,"maxMm",puppy_live_mm_vec(load64(hi),load64(hi+8),load64(hi+16)));
+        j_add(obj,"sizeMm",puppy_live_mm_vec(load64(hi)-load64(lo),load64(hi+8)-load64(lo+8),load64(hi+16)-load64(lo+16)));
+        j_add(obj,"centerMm",puppy_live_mm_vec((load64(lo)+load64(hi))/2,(load64(lo+8)+load64(hi+8))/2,(load64(lo+16)+load64(hi+16))/2));
+        j_add(out,"object",obj);
+        return out;
+    }
+    let boxes=cg_array();
+    if puppy_catalog && !puppy_empty {
+        let entry=pc_first(j_parse(puppy_catalog+24));
+        while entry {
+            let eb=j_get(entry,"bounds");
+            if eb {
+                let p0=pc_first(eb);let p1=0;if p0 {p1=load64(p0+24);}
+                if p0 && p1 {
+                    let rec=m_take(24);
+                    store64(rec,entry);store64(rec+8,cg_vector(p0,0));store64(rec+16,cg_vector(p1,0));
+                    cg_push(boxes,rec);
+                }
+            }
+            entry=load64(entry+24);
+        }
+    }
+    let overlaps=j_array();let total=0;let n=cg_count(boxes);let i=0;
+    while i<n {
+        let a=cg_at(boxes,i);let alo=load64(a+8);let ahi=load64(a+16);
+        let j=i+1;
+        while j<n {
+            let b=cg_at(boxes,j);let blo=load64(b+8);let bhi=load64(b+16);
+            let ox=load64(ahi);if load64(bhi)<ox {ox=load64(bhi);}
+            let lx=load64(alo);if load64(blo)>lx {lx=load64(blo);}
+            let oy=load64(ahi+8);if load64(bhi+8)<oy {oy=load64(bhi+8);}
+            let ly=load64(alo+8);if load64(blo+8)>ly {ly=load64(blo+8);}
+            let oz=load64(ahi+16);if load64(bhi+16)<oz {oz=load64(bhi+16);}
+            let lz=load64(alo+16);if load64(blo+16)>lz {lz=load64(blo+16);}
+            if ox>lx && oy>ly && oz>lz {
+                total=total+1;
+                if total<=64 {
+                    let row=j_object();
+                    cg_j_text(row,"a",j_string(load64(a),"id"));
+                    cg_j_text(row,"b",j_string(load64(b),"id"));
+                    j_add(row,"overlapMm",puppy_live_mm_vec(ox-lx,oy-ly,oz-lz));
+                    j_add(overlaps,0,row);
+                }
+            }
+            j=j+1;
+        }
+        i=i+1;
+    }
+    cg_j_int(out,"objectCount",n);
+    cg_j_int(out,"overlapCount",total);
+    j_add(out,"overlaps",overlaps);
+    return out;
+}
+
+// --- Sketch entity authoring ops ---
+fn puppy_live_exec_sketch_op(doc,op,flags_out) {
+    let kind=j_string(op,"op");
+    let part=cad_project_part(doc);
+    if !part {cg_fail("Active item is not a part");return 0;}
+    if m_eq(kind,"add_sketch") {
+        let fobj=j_get(op,"face");
+        let next=0;
+        if fobj && j_kind(fobj)==4 {
+            let sid=j_string(fobj,"sourceId");let fid=j_string(fobj,"faceId");
+            if !m_len(sid) || !m_len(fid) {cg_fail("Sketch face needs sourceId and faceId");return 0;}
+            let face=j_object();cg_j_text(face,"sourceId",sid);cg_j_text(face,"faceId",fid);
+            next=cad_project_add_face_sketch(doc,face);
+        }else {
+            let plane=j_string(op,"plane");
+            let pcode="XY";
+            if m_eq(plane,"Front") || m_eq(plane,"XZ") {pcode="XZ";}
+            else if m_eq(plane,"Right") || m_eq(plane,"YZ") {pcode="YZ";}
+            next=cad_project_add_plane_sketch(doc,pcode);
+        }
+        if !next {return 0;}
+        let sk=puppy_live_find_sketch(cad_project_part(next),"");
+        if sk {
+            let nm=j_string(op,"name");
+            if m_len(nm) {cg_j_text(sk,"name",nm);}
+            store64(flags_out+48,j_string(sk,"id"));
+        }
+        store64(flags_out,1);return next;
+    }
+    let sk=puppy_live_find_sketch(part,j_string(op,"sketch"));
+    if !sk {cg_fail("Sketch not found");return 0;}
+    let sk_id=j_string(sk,"id");
+    let nodes=pc_nodes(part);
+
+    if m_eq(kind,"add_rectangle") || m_eq(kind,"add_line") || m_eq(kind,"add_circle") {
+        let p0=0;let p1=0;let pk="rectangle";
+        if m_eq(kind,"add_circle") {
+            pk="circle";
+            let cx=cg_number(j_get(op,"cx"));let cy=cg_number(j_get(op,"cy"));
+            let r=cg_number(j_get(op,"radius"));
+            if cg_error || r<=0 {cg_fail("Circle radius must be positive");return 0;}
+            p0=cg_v(cx,cy,0);p1=cg_v(cx+r,cy,0);
+        }else {
+            if m_eq(kind,"add_line") {pk="line";}
+            if j_get(op,"width") && j_get(op,"height") && m_eq(kind,"add_rectangle") {
+                let cx=cg_number(j_get(op,"cx"));let cy=cg_number(j_get(op,"cy"));
+                let hw=cg_number(j_get(op,"width"))/2;let hh=cg_number(j_get(op,"height"))/2;
+                if cg_error {return 0;}
+                p0=cg_v(cx-hw,cy-hh,0);p1=cg_v(cx+hw,cy+hh,0);
+            }else {
+                p0=cg_v(cg_number(j_get(op,"x0")),cg_number(j_get(op,"y0")),0);
+                p1=cg_v(cg_number(j_get(op,"x1")),cg_number(j_get(op,"y1")),0);
+                if cg_error {return 0;}
+            }
+        }
+        let ent=cad_project_add_primitive(doc,sk_id,pk,p0,p1);
+        if !ent {return 0;}
+        if m_eq(kind,"add_circle") && j_get(op,"segments") {
+            let segs=j_integer(op,"segments");
+            if segs<3 || segs>128 {cg_fail("Circle segments must be 3 to 128");return 0;}
+            cg_j_int(j_get(ent,"primitive"),"segments",segs);
+        }
+        store64(flags_out+48,j_string(ent,"id"));
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"add_point") {
+        let p=0;
+        if j_get(op,"point") {p=puppy_live_pt2(j_get(op,"point"));}
+        else {p=cg_v(cg_number(j_get(op,"x")),cg_number(j_get(op,"y")),0);}
+        if cg_error || !p {return 0;}
+        let pk="point";
+        if j_value(j_get(op,"construction")) {pk="constructionPoint";}
+        let ent=cad_project_add_primitive(doc,sk_id,pk,p,0);
+        if !ent {return 0;}
+        store64(flags_out+48,j_string(ent,"id"));
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"add_polygon") {
+        let pts_arr=j_get(op,"points");
+        if !pts_arr || j_kind(pts_arr)!=3 || cg_j_count(pts_arr)<3 {cg_fail("Polygon needs at least 3 points");return 0;}
+        let count=cg_j_count(pts_arr);
+        let pts=cg_array();let row=pc_first(pts_arr);
+        while row {
+            let p=puppy_live_pt2(row);if !p {return 0;}
+            cg_push(pts,p);row=load64(row+24);
+        }
+        let i=0;
+        while i<count {
+            let a=cg_at(pts,i);let b=cg_at(pts,(i+1)%count);
+            if !cad_project_add_primitive(doc,sk_id,"line",a,b) {return 0;}
+            i=i+1;
+        }
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"add_arc") {
+        let p0=puppy_live_pt2(j_get(op,"p0"));let th=puppy_live_pt2(j_get(op,"through"));let p1=puppy_live_pt2(j_get(op,"p1"));
+        if !p0 || !th || !p1 {return 0;}
+        let pts=cg_array();cg_push(pts,p0);cg_push(pts,th);cg_push(pts,p1);
+        let ent=cad_project_add_curve(doc,sk_id,"arc",pts);
+        if !ent {return 0;}
+        store64(flags_out+48,j_string(ent,"id"));
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"add_spline") {
+        let pts_arr=j_get(op,"points");
+        if !pts_arr || j_kind(pts_arr)!=3 || cg_j_count(pts_arr)<2 {cg_fail("Spline needs at least 2 points");return 0;}
+        let pts=cg_array();let row=pc_first(pts_arr);
+        while row {
+            let p=puppy_live_pt2(row);if !p {return 0;}
+            cg_push(pts,p);row=load64(row+24);
+        }
+        let mode=j_string(op,"mode");if !m_len(mode) {mode="fit";}
+        let ent=cad_project_add_curve(doc,sk_id,mode,pts);
+        if !ent {return 0;}
+        store64(flags_out+48,j_string(ent,"id"));
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"add_ellipse") || m_eq(kind,"add_slot") || m_eq(kind,"add_regular_polygon") {
+        let id=m_cat("native-entity-",m_int(pc_free_index(nodes,"native-entity-")));
+        let entity=j_object();cg_j_text(entity,"id",id);cg_j_text(entity,"sketchId",sk_id);
+        cg_j_text(entity,"type","sketchPrimitive");let shape=j_object();j_add(entity,"primitive",shape);
+        cg_j_text(shape,"id",id);
+        if m_eq(kind,"add_ellipse") {
+            let cx=cg_number(j_get(op,"cx"));let cy=cg_number(j_get(op,"cy"));
+            let w=cg_number(j_get(op,"width"));let h=cg_number(j_get(op,"height"));
+            let rot=0;if j_get(op,"rotation") {rot=cg_number(j_get(op,"rotation"));}
+            if cg_error || w<=0 || h<=0 {cg_fail("Ellipse width and height must be positive");return 0;}
+            let segs=48;if j_get(op,"segments") {segs=j_integer(op,"segments");}
+            if segs<3 || segs>128 {cg_fail("Ellipse segments must be 3 to 128");return 0;}
+            cg_j_text(shape,"type","ellipse");cg_j_int(shape,"segments",segs);
+            j_add(shape,"center",pc_json_point(cg_v(cx,cy,0)));
+            j_add(shape,"width",cg_json_number(w));j_add(shape,"height",cg_json_number(h));
+            j_add(shape,"rotation",cg_json_number(rot));
+        }else if m_eq(kind,"add_slot") {
+            let x0=cg_number(j_get(op,"x0"));let y0=cg_number(j_get(op,"y0"));
+            let x1=cg_number(j_get(op,"x1"));let y1=cg_number(j_get(op,"y1"));
+            let w=cg_number(j_get(op,"width"));
+            if cg_error || w<=0 {cg_fail("Slot width must be positive");return 0;}
+            let segs=16;if j_get(op,"segments") {segs=j_integer(op,"segments");}
+            if segs<4 || segs>64 {cg_fail("Slot segments must be 4 to 64");return 0;}
+            cg_j_text(shape,"type","capsule");cg_j_int(shape,"arcSegments",segs);
+            j_add(shape,"from",pc_json_point(cg_v(x0,y0,0)));
+            j_add(shape,"to",pc_json_point(cg_v(x1,y1,0)));
+            j_add(shape,"width",cg_json_number(w));
+        }else {
+            let cx=cg_number(j_get(op,"cx"));let cy=cg_number(j_get(op,"cy"));
+            let r=cg_number(j_get(op,"radius"));
+            let rot=0;if j_get(op,"rotation") {rot=cg_number(j_get(op,"rotation"));}
+            let sides=j_integer(op,"sides");if !sides {sides=6;}
+            if cg_error || r<=0 || sides<3 || sides>64 {cg_fail("Polygon needs positive radius and 3 to 64 sides");return 0;}
+            cg_j_text(shape,"type","polygon");cg_j_int(shape,"sides",sides);
+            j_add(shape,"center",pc_json_point(cg_v(cx,cy,0)));
+            j_add(shape,"radius",cg_json_number(r));
+            j_add(shape,"rotation",cg_json_number(rot));
+        }
+        if !pc_primitive_loop(entity) || cg_error {return 0;}
+        if !pc_append_sketch_entity(doc,nodes,entity) {return 0;}
+        store64(flags_out+48,id);
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"toggle_construction") {
+        let arr=j_get(op,"ids");
+        if !arr || j_kind(arr)!=3 || !pc_first(arr) {cg_fail("toggle_construction needs non-empty 'ids' array");return 0;}
+        let next=cad_project_toggle_construction(doc,sk_id,arr);
+        if !next {return 0;}
+        store64(flags_out,1);return next;
+    }
+    return 0;
+}
+
+// --- 3D feature & history ops ---
+fn puppy_live_exec_feature_op(doc,op,flags_out) {
+    let kind=j_string(op,"op");
+    let part=cad_project_part(doc);
+    if !part {cg_fail("Active item is not a part");return 0;}
+
+    if m_eq(kind,"extrude") {
+        let sk=puppy_live_find_sketch(part,j_string(op,"sketch"));
+        if !sk {cg_fail("Sketch not found");return 0;}
+        let prof=j_integer(op,"profile");if prof<=0 {prof=1;}
+        let oper=j_string(op,"operation");if !m_len(oper) {oper="newBody";}
+        let end=j_string(op,"endCondition");if !m_len(end) {end="blind";}
+        let flip=j_value(j_get(op,"flip"))!=0;
+        let depth=10000000;
+        if j_get(op,"depth") {depth=cg_number(j_get(op,"depth"));}
+        else if !m_eq(end,"through-all") && !m_eq(end,"up-to-body") {cg_fail("Extrude depth must be positive");return 0;}
+        if cg_error || depth<=0 {cg_fail("Extrude depth must be positive");return 0;}
+        let tid=j_string(op,"targetId");
+        if !m_len(tid) {tid=j_string(op,"target");}
+        if m_len(tid) {
+            let tf=puppy_live_find_feature(part,tid);
+            if tf {tid=j_string(tf,"id");}
+        }
+        let next=cad_project_add_extrusion_options(doc,j_string(sk,"id"),prof,depth,oper,end,flip,tid);
+        if !next {return 0;}
+        let row=pc_first(pc_nodes(cad_project_part(next)));let last=0;
+        while row {if m_eq(j_string(row,"type"),"extrude") {last=row;}row=load64(row+24);}
+        if last {
+            let nm=j_string(op,"name");if m_len(nm) {cg_j_text(last,"name",nm);}
+            store64(flags_out+48,j_string(last,"id"));
+        }
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"revolve") {
+        let sk=puppy_live_find_sketch(part,j_string(op,"sketch"));
+        if !sk {cg_fail("Sketch not found");return 0;}
+        let prof=j_integer(op,"profile");if prof<=0 {prof=1;}
+        let axis=j_get(op,"axis");
+        if !axis || j_kind(axis)!=3 || cg_j_count(axis)!=2 {cg_fail("Revolve needs 'axis': [[x0,y0],[x1,y1]]");return 0;}
+        let p0=puppy_live_pt2(pc_first(axis));let p1=puppy_live_pt2(load64(pc_first(axis)+24));
+        if !p0 || !p1 {return 0;}
+        let angle=360000000;if j_get(op,"angle") {angle=cg_number(j_get(op,"angle"));}
+        if cg_error {return 0;}
+        let oper=j_string(op,"operation");if !m_len(oper) {oper="newBody";}
+        let next=cad_project_add_revolve(doc,j_string(sk,"id"),prof,p0,p1,angle,oper);
+        if !next {return 0;}
+        let row=pc_first(pc_nodes(cad_project_part(next)));let last=0;
+        while row {if m_eq(j_string(row,"type"),"revolve") {last=row;}row=load64(row+24);}
+        if last {
+            let nm=j_string(op,"name");if m_len(nm) {cg_j_text(last,"name",nm);}
+            store64(flags_out+48,j_string(last,"id"));
+        }
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"loft") {
+        let sk1=puppy_live_find_sketch(part,j_string(op,"firstSketch"));
+        let sk2=puppy_live_find_sketch(part,j_string(op,"secondSketch"));
+        if !sk1 || !sk2 {cg_fail("Loft requires existing firstSketch and secondSketch");return 0;}
+        let p1=j_integer(op,"firstProfile");if p1<=0 {p1=1;}
+        let p2=j_integer(op,"secondProfile");if p2<=0 {p2=1;}
+        let oper=j_string(op,"operation");if !m_len(oper) {oper="newBody";}
+        let next=cad_project_add_loft(doc,j_string(sk1,"id"),p1,j_string(sk2,"id"),p2,oper);
+        if !next {return 0;}
+        let row=pc_first(pc_nodes(cad_project_part(next)));let last=0;
+        while row {if m_eq(j_string(row,"type"),"loft") {last=row;}row=load64(row+24);}
+        if last {
+            let nm=j_string(op,"name");if m_len(nm) {cg_j_text(last,"name",nm);}
+            store64(flags_out+48,j_string(last,"id"));
+        }
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"fillet") || m_eq(kind,"chamfer") || m_eq(kind,"edge_finish") {
+        let fk=j_string(op,"kind");
+        if !m_len(fk) {if m_eq(kind,"edge_finish") {fk="chamfer";}else {fk=kind;}}
+        let size=cg_number(j_get(op,"size"));
+        if cg_error || size<=0 {cg_fail("Edge finish size must be positive");return 0;}
+        let refs=j_get(op,"edges");
+        if !refs || j_kind(refs)!=3 || !pc_first(refs) {
+            let idxs=j_get(op,"edgeIndices");
+            if !idxs || j_kind(idxs)!=3 || !pc_first(idxs) {
+                cg_fail("Provide 'edges' references or 'edgeIndices' array");return 0;
+            }
+            let elist=puppy_live_part_edges_list(part);
+            refs=j_array();
+            let it=pc_first(idxs);
+            while it {
+                let ei=j_value(it);
+                if j_kind(it)!=1 || ei<0 || ei>=cg_count(elist) {
+                    cg_fail("Edge index out of range");return 0;
+                }
+                j_add(refs,0,puppy_live_edge_ref_json(cg_at(elist,ei)));
+                it=load64(it+24);
+            }
+        }
+        let next=cad_project_add_edge_finish(doc,fk,size,refs);
+        if !next {return 0;}
+        let row=pc_first(pc_nodes(cad_project_part(next)));let last=0;
+        while row {if m_eq(j_string(row,"type"),"edgeFinish") {last=row;}row=load64(row+24);}
+        if last {
+            let nm=j_string(op,"name");if m_len(nm) {cg_j_text(last,"name",nm);}
+            store64(flags_out+48,j_string(last,"id"));
+        }
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"set_dimension") {
+        let want=j_string(op,"feature");
+        let node=0;let row=pc_first(pc_nodes(part));
+        while row && !node {
+            if (!m_len(want) && puppy_driving_feature(row))
+                || (m_len(want) && (m_eq(j_string(row,"id"),want) || m_eq(j_string(row,"name"),want))) {
+                node=row;
+            }
+            row=load64(row+24);
+        }
+        if !node {cg_fail("Feature not found");return 0;}
+        let val=j_get(op,"value");if !val {cg_fail("Missing 'value'");return 0;}
+        let ftype=j_string(node,"type");
+        if m_eq(ftype,"extrude") {
+            if !cad_project_set_depth(doc,j_string(node,"id"),val) {return 0;}
+        }else if m_eq(ftype,"edgeFinish") {
+            if !cad_project_set_edge_size(doc,j_string(node,"id"),val) {return 0;}
+        }else {
+            let field=j_string(op,"field");if !m_len(field) {field="depth";}
+            cg_j_set(node,field,val);
+        }
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"suppress_feature") {
+        let node=puppy_live_find_feature(part,j_string(op,"feature"));
+        if !node {cg_fail("Feature not found");return 0;}
+        let next=cad_project_suppress_feature(doc,j_string(node,"id"),j_value(j_get(op,"suppressed"))!=0);
+        if !next {return 0;}
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"delete_feature") {
+        let node=puppy_live_find_feature(part,j_string(op,"feature"));
+        if !node {cg_fail("Feature not found");return 0;}
+        let next=cad_project_delete_feature(doc,j_string(node,"id"));
+        if !next {return 0;}
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"rollback") {
+        let jcnt=j_get(op,"count");
+        let next=0;
+        if !jcnt || j_kind(jcnt)==0 {
+            next=j_parse(j_encode(doc));
+            let tree=puppy_part_tree(cad_project_part(next));
+            if tree {pc_remove_field(tree,"rollbackIndex");}
+        }else {
+            next=cad_project_roll_to(doc,j_value(jcnt));
+            if !next {return 0;}
+        }
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"set_plane_visibility") {
+        let pid=puppy_live_plane_id(j_string(op,"plane"));
+        if !pid {cg_fail("Unknown reference plane");return 0;}
+        let tree=puppy_part_tree(part);
+        if !tree {tree=j_object();j_add(j_get(part,"data"),"tree",tree);}
+        let flags=j_get(tree,"planeVisibility");
+        if j_kind(flags)!=4 {flags=j_object();cg_j_set(tree,"planeVisibility",flags);}
+        cg_j_set(flags,pid,j_new(5,j_value(j_get(op,"visible"))!=0));
+        store64(flags_out,1);return doc;
+    }
+    return 0;
+}
+
+// --- Assembly authoring ops ---
+fn puppy_live_set_tf_vec(tf,key,arr) {
+    if !arr || j_kind(arr)!=3 || cg_j_count(arr)!=3 {cg_fail("Transform vector needs 3 numbers");return 0;}
+    let p0=pc_first(arr);let p1=load64(p0+24);let p2=load64(p1+24);
+    let obj=j_object();
+    j_add(obj,"x",cg_json_number(cg_number(p0)));
+    j_add(obj,"y",cg_json_number(cg_number(p1)));
+    j_add(obj,"z",cg_json_number(cg_number(p2)));
+    if cg_error {return 0;}
+    cg_j_set(tf,key,obj);
+    return 1;
+}
+fn puppy_live_mate_frame(asm,spec) {
+    if !spec || j_kind(spec)!=4 {cg_fail("Mate endpoint needs an object with position");return 0;}
+    let owner_name=j_string(spec,"instance");
+    if !m_len(owner_name) {owner_name=j_string(spec,"instanceId");}
+    let owner_id=0;
+    if m_len(owner_name) {
+        let inst=puppy_live_find_instance(asm,owner_name);
+        if !inst {cg_fail(m_cat("Unknown mate instance: ",owner_name));return 0;}
+        owner_id=j_string(inst,"id");
+    }
+    let frame=j_object();
+    if owner_id {cg_j_text(frame,"instanceId",owner_id);}else {j_add(frame,"instanceId",j_new(0,0));}
+    let jpos=j_get(spec,"position");
+    if jpos && j_kind(jpos)==3 {
+        if !puppy_live_set_tf_vec(frame,"position",jpos) {return 0;}
+    }else if jpos && j_kind(jpos)==4 {
+        j_add(frame,"position",j_parse(j_encode(jpos)));
+    }else {
+        j_add(frame,"position",pc_pose_json(0,0,0));
+    }
+    let jrot=j_get(spec,"rotation");
+    if jrot && j_kind(jrot)==3 {
+        if !puppy_live_set_tf_vec(frame,"rotation",jrot) {return 0;}
+    }else if jrot && j_kind(jrot)==4 {
+        j_add(frame,"rotation",j_parse(j_encode(jrot)));
+    }else {
+        j_add(frame,"rotation",pc_pose_json(0,0,0));
+    }
+    return frame;
+}
+fn puppy_live_exec_assembly_op(doc,op,flags_out) {
+    let kind=j_string(op,"op");
+    let asm=cad_project_item(doc);
+    if m_len(j_string(op,"assembly")) {
+        asm=puppy_live_find_item_by_id_or_name(j_get(doc,"items"),j_string(op,"assembly"));
+    }
+    if m_eq(kind,"insert_occurrence") {
+        let part_ref=puppy_live_find_item_by_id_or_name(j_get(doc,"items"),j_string(op,"part"));
+        if !part_ref || !m_eq(j_string(part_ref,"type"),"part") {cg_fail("Part not found");return 0;}
+        if !asm || !m_eq(j_string(asm,"type"),"assembly") {cg_fail("Assembly not found");return 0;}
+        cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+        let next=cad_project_insert_instance(doc,j_string(part_ref,"id"));
+        if !next {return 0;}
+        let a=cad_project_item(next);
+        let inst=pc_first(j_get(j_get(a,"data"),"instances"));
+        while inst && load64(inst+24) {inst=load64(inst+24);}
+        if inst {
+            let nm=j_string(op,"name");if m_len(nm) {cg_j_text(inst,"name",nm);}
+            let tr_arr=j_get(op,"translation");let rot_arr=j_get(op,"rotation");let sc_arr=j_get(op,"scale");
+            if tr_arr || rot_arr || sc_arr {
+                let tf=j_get(inst,"transform");if !tf {tf=j_object();j_add(inst,"transform",tf);}
+                if tr_arr && !puppy_live_set_tf_vec(tf,"translation",tr_arr) {return 0;}
+                if rot_arr && !puppy_live_set_tf_vec(tf,"rotation",rot_arr) {return 0;}
+                if sc_arr && !puppy_live_set_tf_vec(tf,"scale",sc_arr) {return 0;}
+            }
+            let mat=j_string(op,"material");let col=j_string(op,"color");
+            if m_len(mat) {
+                let mid=puppy_mat_id_from_name(mat);
+                cg_j_text(inst,"material",puppy_mat_key(mid));
+                if !m_len(col) {cg_j_text(inst,"color",puppy_mat_color(mid));}
+            }
+            if m_len(col) {
+                let norm=puppy_props_normalize_hex(col);
+                if !norm {cg_fail("Invalid hex color");return 0;}
+                cg_j_text(inst,"color",norm);
+            }
+            store64(flags_out+48,j_string(inst,"id"));
+        }
+        store64(flags_out,1);return next;
+    }
+    if !asm || !m_eq(j_string(asm,"type"),"assembly") {cg_fail("Assembly not found");return 0;}
+    if m_eq(kind,"move_occurrence") {
+        let want=j_string(op,"instance");if !m_len(want) {want=j_string(op,"target");}
+        let inst=puppy_live_find_instance(asm,want);
+        if !inst {cg_fail("Occurrence not found");return 0;}
+        let tf=j_get(inst,"transform");if !tf {tf=j_object();j_add(inst,"transform",tf);}
+        let tr_arr=j_get(op,"translation");let d_arr=j_get(op,"delta");
+        if tr_arr || d_arr {
+            let cur_t=j_get(tf,"translation");
+            let cx=0;let cy=0;let cz=0;
+            if cur_t {cx=cg_number(j_get(cur_t,"x"));cy=cg_number(j_get(cur_t,"y"));cz=cg_number(j_get(cur_t,"z"));}
+            if tr_arr {
+                let tv=puppy_live_vec3(tr_arr);if !tv {return 0;}
+                cx=load64(tv);cy=load64(tv+8);cz=load64(tv+16);
+            }
+            if d_arr {
+                let dv=puppy_live_vec3(d_arr);if !dv {return 0;}
+                cx=cx+load64(dv);cy=cy+load64(dv+8);cz=cz+load64(dv+16);
+            }
+            let t=j_object();j_add(t,"x",cg_json_number(cx));j_add(t,"y",cg_json_number(cy));j_add(t,"z",cg_json_number(cz));
+            cg_j_set(tf,"translation",t);
+        }
+        let rot_arr=j_get(op,"rotation");let sc_arr=j_get(op,"scale");
+        if rot_arr && !puppy_live_set_tf_vec(tf,"rotation",rot_arr) {return 0;}
+        if sc_arr && !puppy_live_set_tf_vec(tf,"scale",sc_arr) {return 0;}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"remove_occurrence") {
+        let want=j_string(op,"instance");if !m_len(want) {want=j_string(op,"target");}
+        let inst=puppy_live_find_instance(asm,want);
+        if !inst {cg_fail("Occurrence not found");return 0;}
+        cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+        let next=cad_project_remove_instance(doc,j_string(inst,"id"));
+        if !next {return 0;}
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"replace_occurrence_part") {
+        let want=j_string(op,"instance");if !m_len(want) {want=j_string(op,"target");}
+        let inst=puppy_live_find_instance(asm,want);
+        if !inst {cg_fail("Occurrence not found");return 0;}
+        let part_ref=puppy_live_find_item_by_id_or_name(j_get(doc,"items"),j_string(op,"part"));
+        if !part_ref || !m_eq(j_string(part_ref,"type"),"part") {cg_fail("Part not found");return 0;}
+        cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+        let next=cad_project_replace_instance_part(doc,j_string(inst,"id"),j_string(part_ref,"id"));
+        if !next {return 0;}
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"set_collision") {
+        let want=j_string(op,"instance");if !m_len(want) {want=j_string(op,"target");}
+        let inst=puppy_live_find_instance(asm,want);
+        if !inst {cg_fail("Occurrence not found");return 0;}
+        cg_j_set(inst,"collision",j_new(5,j_value(j_get(op,"enabled"))!=0));
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"add_mate") {
+        cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+        let mtype=j_string(op,"type");if !m_len(mtype) {mtype="fasten";}
+        let fa=puppy_live_mate_frame(asm,j_get(op,"a"));if !fa {return 0;}
+        let fb=puppy_live_mate_frame(asm,j_get(op,"b"));if !fb {return 0;}
+        let next=cad_project_add_mate(doc,mtype,fa,fb);
+        if !next {return 0;}
+        let row=pc_first(j_get(j_get(cad_project_item(next),"data"),"mates"));
+        while row && load64(row+24) {row=load64(row+24);}
+        if row {
+            let nm=j_string(op,"name");if m_len(nm) {cg_j_text(row,"name",nm);}
+            store64(flags_out+48,j_string(row,"id"));
+        }
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"ground_occurrence") {
+        let want=j_string(op,"instance");if !m_len(want) {want=j_string(op,"target");}
+        let inst=puppy_live_find_instance(asm,want);
+        if !inst {cg_fail("Occurrence not found");return 0;}
+        cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+        let next=cad_project_fasten_to_world(doc,j_string(inst,"id"));
+        if !next {return 0;}
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"remove_mate") {
+        let mate=puppy_live_find_mate(asm,j_string(op,"mate"));
+        if !mate {cg_fail("Mate not found");return 0;}
+        cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+        let next=cad_project_remove_mate(doc,j_string(mate,"id"));
+        if !next {return 0;}
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"drive_mate") {
+        let mate=puppy_live_find_mate(asm,j_string(op,"mate"));
+        if !mate {cg_fail("Mate not found");return 0;}
+        let deg=cg_number(j_get(op,"angle"));
+        if cg_error {return 0;}
+        cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+        let next=cad_project_drive_mate(doc,j_string(mate,"id"),deg);
+        if !next {return 0;}
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"solve_assembly") {
+        cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+        let next=cad_project_solve_assembly(doc);
+        if !next {return 0;}
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"set_mate_limits") {
+        let mate=puppy_live_find_mate(asm,j_string(op,"mate"));
+        if !mate {cg_fail("Mate not found");return 0;}
+        let min_nm=cg_number(j_get(op,"min"));let max_nm=cg_number(j_get(op,"max"));
+        if cg_error {return 0;}
+        cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+        if !puppy_motion_set_mate_limits(doc,j_string(mate,"id"),min_nm,max_nm) {return 0;}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"create_animation") {
+        cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+        let dur=puppy_motion_num_ms(op,"durationMs");if dur<=0 {dur=2000;}
+        let fps=puppy_motion_num_ms(op,"fps");if fps<=0 {fps=12;}
+        let lp=1;if j_get(op,"loop") && !j_value(j_get(op,"loop")) {lp=0;}
+        let cid=m_take(8);store64(cid,0);
+        if !puppy_motion_create_clip(doc,j_string(op,"name"),dur,fps,lp,cid) {return 0;}
+        if load64(cid) {store64(flags_out+48,load64(cid));}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"delete_animation") {
+        cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+        if !puppy_motion_delete_clip(doc,j_string(op,"animation")) {return 0;}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"set_keyframe") {
+        cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+        let t_ms=puppy_motion_num_ms(op,"t");
+        let has_ang=j_get(op,"angle")!=0;let ang_nm=0;
+        if has_ang {ang_nm=cg_number(j_get(op,"angle"));if cg_error {return 0;}}
+        let jpos=j_get(op,"position");let jrot=j_get(op,"rotation");
+        if !has_ang && !jpos && !jrot {cg_fail("Keyframe needs angle or position/rotation");return 0;}
+        if jpos && j_kind(jpos)!=3 {cg_fail("Keyframe position must be [x,y,z]");return 0;}
+        if jrot && j_kind(jrot)!=3 {cg_fail("Keyframe rotation must be [rx,ry,rz]");return 0;}
+        if !puppy_motion_set_keyframe(doc,j_string(op,"animation"),j_string(op,"mate"),t_ms,has_ang,ang_nm,jpos,jrot,j_string(op,"easing")) {return 0;}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"open_motion") {
+        cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+        let open_flag=1;
+        if j_get(op,"open") && !j_value(j_get(op,"open")) {open_flag=0;}
+        puppy_motion_open=open_flag;
+        let data=j_get(asm,"data");
+        let want_anim=j_string(op,"animation");
+        if m_len(want_anim) {
+            let anims=puppy_motion_animations(data);
+            let target=puppy_motion_find_clip(data,want_anim);
+            if !target {cg_fail("Animation not found");return 0;}
+            let idx=0;let c=pc_first(anims);
+            while c && c!=target {c=load64(c+24);idx=idx+1;}
+            puppy_motion_clip_idx=idx;puppy_motion_sweep_valid=0;
+        }
+        if j_get(op,"t") {puppy_motion_time_ms=puppy_motion_num_ms(op,"t");}
+        if j_get(op,"limits") {puppy_motion_limits_on=j_value(j_get(op,"limits"))!=0;puppy_motion_sweep_valid=0;}
+        if j_get(op,"collision") {puppy_motion_col_on=j_value(j_get(op,"collision"))!=0;}
+        if j_get(op,"playing") {puppy_motion_playing=j_value(j_get(op,"playing"))!=0;puppy_motion_last_tick=gui_ticks();}
+        else if !open_flag {puppy_motion_playing=0;}
+        puppy_motion_sync_pending=1;
+        return doc;
+    }
+    return 0;
+}

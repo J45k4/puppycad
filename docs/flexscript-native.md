@@ -730,20 +730,32 @@ Every running PuppyCAD GUI opens a local owner-only (`0600`) Unix domain socket 
 ### Live CLI commands
 
 ```bash
-puppycad --live status                                  # Open file, mode, active item, current GUI selection
-puppycad --live inspect                                 # Full live document JSON
+puppycad --live status                                  # Open file, mode, active item, camera, selection
+puppycad --live inspect                                 # Full live document JSON (or RPC {"cmd":"inspect","summary":true})
 puppycad --live query                                   # Live 3D bounding boxes, sizes, materials/colors
+puppycad --live measure [A] [B]                         # Gap/overlap between A and B, or full scene interference scan
+puppycad --live camera '{"yaw":35,"pitch":25,"zoom":120}'
 puppycad --live apply '[{"op":"set_appearance","target":"Base","material":"aluminum"}]'
 puppycad --live set-doc updated.json                    # Replace full live document as one Undo step
 puppycad --live screenshot preview.png iso              # Native OpenGL PNG capture of live 3D view
 puppycad --live undo | redo | save | view iso|top|front|right|fit
 ```
 
-Supported `apply` operations: `create_part`, `create_assembly`, `open_item`, `add_sketch`, `add_rectangle`, `add_circle`, `add_line`, `extrude`, `set_dimension`, `insert_occurrence`, `move_occurrence`, `set_collision`, `set_appearance`, `rename`, `view`, `undo`, `redo`, and `save`.
+Supported `apply` operations:
+- **Items**: `create_part`, `create_assembly`, `open_item`, `delete_item`, `rename`
+- **Sketches**: `add_sketch` (on plane or face), `add_rectangle`, `add_circle` (with optional `segments`), `add_line`, `add_polygon`, `add_arc`, `add_spline`, `add_ellipse`, `add_slot`, `add_regular_polygon`, `add_point`, `toggle_construction`, `set_dimension`
+- **3D Features & History**: `extrude` (with `endCondition`, `flip`, `targetId`), `revolve`, `loft`, `fillet`, `chamfer`, `edge_finish`, `suppress_feature`, `delete_feature`, `rollback`
+- **Assemblies & Mates**: `insert_occurrence` (with `scale`, `color`, `material`), `move_occurrence`, `remove_occurrence`, `replace_occurrence_part`, `ground_occurrence`, `add_mate`, `remove_mate`, `drive_mate`, `solve_assembly`
+- **Motion & Animation**: `set_mate_limits`, `create_animation`, `delete_animation`, `set_keyframe`, `open_motion` (plus `cad_measure` with `animation`/`samples` for collision sweep)
+- **Appearance, Scene & History**: `set_collision`, `set_appearance`, `set_plane_visibility`, `set_camera`, `view`, `undo`, `redo`, `save`
+
+### Motion Timeline & Animations
+
+Assemblies can store named keyframe animation clips (`animations`) and optional mate joint limits (`limits: [min, max]`) directly in `.pcad` and `.json` files, surfaced in the Design tree under **Animations** and via the **Motion** toolbar dock (timeline scrubber, Play/Pause/Loop playback, `+ Clip`, `+ Key` snapshot, `Limits:ON`, and `Collide:ON` full-clip clearance/collision sweep).
 
 ### MCP Server (`puppycad --mcp`)
 
-PuppyCAD includes a built-in native Flexscript stdio MCP server (`puppycad --mcp [--socket PATH]`) with zero runtime dependencies, exposing 7 tools (`cad_status`, `cad_inspect`, `cad_query`, `cad_apply`, `cad_set_doc`, `cad_screenshot` returning streamed inline base64 PNGs, and `cad_export`). Point any MCP client (Claude, Codex, Antigravity) directly at the native binary:
+PuppyCAD includes a built-in native Flexscript stdio MCP server (`puppycad --mcp [--socket PATH]`) with zero runtime dependencies, exposing 8 tools (`cad_status`, `cad_inspect` with `summary`, `cad_query` with `include_edges`/`include_faces`, `cad_measure`, `cad_apply`, `cad_set_doc`, `cad_screenshot` with preset or custom camera params and streamed inline base64 PNGs, and `cad_export` with `mode` and `--assembly`). Point any MCP client (Claude, Codex, Antigravity) directly at the native binary:
 
 ```json
 {
