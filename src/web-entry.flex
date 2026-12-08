@@ -55,6 +55,18 @@ fn puppy_web_mark_dirty() {
     return 1;
 }
 
+fn puppy_web_set_capture_opts(clean,studio,planes,grid,sketches,dims) {
+    return puppy_capture_set_opts(clean,studio,planes,grid,sketches,dims);
+}
+
+fn puppy_web_orbit_step(dyaw_mdeg,dpitch_mdeg) {
+    return puppy_camera_rotate(dyaw_mdeg,dpitch_mdeg);
+}
+
+fn puppy_web_draw_now() {
+    return puppy_draw_frame(1);
+}
+
 fn puppy_web_close() {
     puppy_editor_cleanup();
     return 0;

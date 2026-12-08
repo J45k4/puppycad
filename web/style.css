@@ -115,6 +115,27 @@ body {
     gap: 6px;
 }
 
+.capture-checks {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 8px;
+}
+
+.chk-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: #c7d7dd;
+    cursor: pointer;
+    user-select: none;
+}
+
+.chk-pill input {
+    accent-color: #5ca891;
+    margin: 0;
+}
+
 .menu-footer {
     flex-direction: row;
     align-items: center;

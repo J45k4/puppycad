@@ -606,16 +606,20 @@ fn puppy_live_handle(req_text) {
         cg_begin();
         puppy_pcb3d_cam_sync(project);
         if !puppy_live_apply_camera(req) {return puppy_live_err(cg_error);}
-        if j_value(j_get(req,"studio")) {puppy_studio_bg=1;}
+        puppy_capture_apply_json(req);
         puppy_draw_frame(0);
         let shot_ok=puppy_live_capture_png(path);
-        puppy_studio_bg=0;
+        puppy_capture_reset_opts();
         if !shot_ok {return puppy_live_err("Failed to capture PNG");}
         let out=puppy_live_ok();
         cg_j_text(out,"path",path);
         cg_j_int(out,"width",puppy_last_shot_w);
         cg_j_int(out,"height",puppy_last_shot_h);
         return out;
+    }
+    if m_eq(cmd,"record") {
+        cg_begin();
+        return puppy_capture_record_frames(project,req);
     }
     if m_eq(cmd,"set_doc") {
         let doc=j_get(req,"document");

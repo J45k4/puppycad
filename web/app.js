@@ -27,6 +27,12 @@ const btnDownload = document.getElementById("btn-download");
 const btnDelete = document.getElementById("btn-delete");
 const btnGfxWebGpu = document.getElementById("btn-gfx-webgpu");
 const btnGfxWebGl2 = document.getElementById("btn-gfx-webgl2");
+const chkCapStudio = document.getElementById("chk-cap-studio");
+const chkCapGrid = document.getElementById("chk-cap-grid");
+const chkCapPlanes = document.getElementById("chk-cap-planes");
+const chkCapDims = document.getElementById("chk-cap-dims");
+const btnCapturePng = document.getElementById("btn-capture-png");
+const btnRecordWebm = document.getElementById("btn-record-webm");
 
 const urlParams = new URLSearchParams(window.location.search);
 const requestedBackend = (urlParams.get("backend") || "").toLowerCase(); // "webgpu" | "webgl2" | ""
@@ -354,6 +360,79 @@ btnDelete.addEventListener("click", async () => {
         await openProjectInWasm("untitled", "Untitled.pcad", null);
     }
 });
+
+function captureOptsArgs() {
+    const studio = chkCapStudio && chkCapStudio.checked ? 1n : 0n;
+    const grid = chkCapGrid && chkCapGrid.checked ? 1n : 0n;
+    const planes = chkCapPlanes && chkCapPlanes.checked ? 1n : 0n;
+    const dims = chkCapDims && chkCapDims.checked ? 1n : 0n;
+    return [1n, studio, planes, grid, -1n, dims];
+}
+
+function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+if (btnCapturePng) {
+    btnCapturePng.addEventListener("click", () => {
+        if (!activeExports) return;
+        setMenuOpen(false);
+        requestAnimationFrame(() => {
+            const [clean, studio, planes, grid, sketches, dims] = captureOptsArgs();
+            activeExports.puppy_web_set_capture_opts(clean, studio, planes, grid, sketches, dims);
+            activeExports.puppy_web_draw_now();
+            canvas.toBlob((blob) => {
+                activeExports.puppy_web_set_capture_opts(0n, 0n, -1n, 0n, -1n, 0n);
+                activeExports.puppy_web_draw_now();
+                if (blob) downloadBlob(blob, `${slugify(currentProjectName)}-3d.png`);
+            }, "image/png");
+        });
+    });
+}
+
+if (btnRecordWebm) {
+    btnRecordWebm.addEventListener("click", () => {
+        if (!activeExports || typeof MediaRecorder === "undefined") return;
+        setMenuOpen(false);
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+        const stream = canvas.captureStream(30);
+        const chunks = [];
+        const recorder = new MediaRecorder(stream, { mimeType: "video/webm" });
+        recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) chunks.push(ev.data); };
+        recorder.onstop = () => {
+            activeExports.puppy_web_set_capture_opts(0n, 0n, -1n, 0n, -1n, 0n);
+            activeExports.puppy_web_draw_now();
+            const blob = new Blob(chunks, { type: "video/webm" });
+            downloadBlob(blob, `${slugify(currentProjectName)}-turntable.webm`);
+            const tick = () => {
+                if (!activeExports) return;
+                if (activeExports.puppy_web_step() !== 0n) rafId = requestAnimationFrame(tick);
+            };
+            rafId = requestAnimationFrame(tick);
+        };
+        const [clean, studio, planes, grid, sketches, dims] = captureOptsArgs();
+        activeExports.puppy_web_set_capture_opts(clean, studio, planes, grid, sketches, dims);
+        recorder.start();
+        let frame = 0;
+        const totalFrames = 120;
+        const stepOrbit = () => {
+            if (!activeExports || frame >= totalFrames) {
+                recorder.stop();
+                return;
+            }
+            activeExports.puppy_web_orbit_step(3000n, 0n);
+            activeExports.puppy_web_draw_now();
+            frame++;
+            requestAnimationFrame(stepOrbit);
+        };
+        requestAnimationFrame(stepOrbit);
+    });
+}
 
 async function bootstrap() {
     try {

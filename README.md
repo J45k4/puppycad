@@ -20,13 +20,15 @@ arguments opens `untitled.pcad` in the current directory. New `.pcad` files
 default to the compact binary container format, while `.json` (and `.pcad.json`)
 files write plain JSON; existing JSON `.pcad` files and Biscuit standalone
 documents are auto-detected on open. Ctrl+S saves to that path.
-The same executable exports existing drawings headlessly.
+The same executable exports existing drawings headlessly or renders clean GUI-free 3D PNGs and turntable/clip animations (`.gif`, `.mp4`, `.webm`, or PNG frame directories):
 
 ```sh
 workdir/flexscript/puppycad --export tests/fixtures/extruded-rectangle.pcad /tmp/block.stl
+workdir/flexscript/puppycad --render tests/fixtures/assembly.pcad workdir/render.png --studio --grid --dims --no-planes --fit
+workdir/flexscript/puppycad --render tests/fixtures/assembly.pcad workdir/turntable.gif --studio --grid --dims --no-planes --frames 36 --fps 24 --fit
 ```
 
-Run `./build.sh test` for the model regressions and the headless Xvfb window suite.
+Run `./build.sh test` for the model regressions and the headless Xvfb window suite, and `python3 tests/capture_render.py` for clean 3D render + turntable GIF checks.
 
 ## WebAssembly, WebGPU / WebGL2 & FlexDB Server
 

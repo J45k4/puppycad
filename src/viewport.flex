@@ -30,6 +30,7 @@ import "bom.flex";
 import "pcb-fab.flex";
 import "mrc.flex";
 import "mrc-viz.flex";
+import "capture-overlays.flex";
 
 global puppy_studio_bg=0;
 
@@ -306,6 +307,9 @@ fn puppy_draw_frame(do_swap) {
             if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
     else {render_clear_color(puppy_device,20,29,33,255);}
             if !puppy_bind_camera(camera,distance,0,0) {return 0;}
+            if puppy_capture_clean {
+                return puppy_pcb3d_draw_mesh() && puppy_finish_frame(window,do_swap);
+            }
             return puppy_pcb3d_draw_mesh() && puppy_toolbar_draw(w,h) && puppy_objects_draw(w,h)
                 && puppy_pcb3d_draw_chrome(w,h,0) && puppy_cube_draw()
                 && puppy_vmenu_draw(w,h) && puppy_finish_frame(window,do_swap);
@@ -342,17 +346,20 @@ fn puppy_draw_frame(do_swap) {
     else if puppy_sketch {drawn=puppy_draw_sketch(w,h);}
     else {
         let sel_a=puppy_first;let sel_b=puppy_last;
-        if puppy_props_open {sel_a=0;sel_b=0;}
+        if puppy_props_open || puppy_capture_clean {sel_a=0;sel_b=0;}
         if !puppy_bind_camera(camera,distance,sel_a,sel_b) {return 0;}
         if puppy_empty {drawn=puppy_draw_face_selection();}
         else if puppy_edge_kind && puppy_edge_preview_count {drawn=puppy_edge_draw_preview() && puppy_draw_face_selection();}
         else {drawn=puppy_draw_occurrences() && puppy_draw_face_selection_fills() && puppy_pcb3d_draw_scene() && puppy_draw_face_selection_edges() && puppy_draw_harness();}
+        if drawn && puppy_capture_grid {drawn=puppy_capture_draw_grid();}
         if drawn {drawn=puppy_draw_drag_preview();}
-        if drawn {drawn=puppy_part_sketch_draw();}
-        if drawn {drawn=puppy_planes_draw();}
+        if drawn && puppy_capture_sketches!=0 {drawn=puppy_part_sketch_draw();}
+        if drawn && puppy_capture_planes!=0 {drawn=puppy_planes_draw();}
         if drawn && puppy_mating {drawn=puppy_mate_draw_3d();}
         if drawn && puppy_edge_kind {drawn=puppy_draw_lines(puppy_edge_mesh,2);}
+        if drawn && puppy_capture_dims {drawn=puppy_capture_draw_dims_3d() && puppy_capture_draw_dims_badges(w,h,eye,distance);}
     }
+    if puppy_capture_clean {return drawn && puppy_finish_frame(window,do_swap);}
     if puppy_reader_report {return drawn && puppy_toolbar_draw(w,h) && puppy_finish_frame(window,do_swap);}
     if puppy_step_input {return drawn && puppy_toolbar_draw(w,h) && puppy_cube_draw() && puppy_finish_frame(window,do_swap);}
     if drawn && puppy_draft && puppy_tool==-11 && !puppy_reader_report && !puppy_line_report && !puppy_patterns && !puppy_loft_open {
@@ -380,6 +387,7 @@ fn puppy_view_close() {
     if puppy_sketch_material {render_material_close(puppy_sketch_material);puppy_sketch_material=0;}
     if puppy_toolbar_quad {render_material_close(puppy_toolbar_quad);puppy_toolbar_quad=0;}
     if puppy_cube_quad {render_material_close(puppy_cube_quad);puppy_cube_quad=0;}
+    puppy_capture_close();
     render_mesh_close(puppy_harness_mesh);render_mesh_close(puppy_sketch_mesh);render_mesh_close(puppy_surface);render_material_close(puppy_material);
     render_close(puppy_device);gui_quit();return 0;
 }

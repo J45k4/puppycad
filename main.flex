@@ -27,6 +27,35 @@ fn puppy_load_pcad_source(path) {
     return puppy_read(path);
 }
 
+fn puppy_parse_capture_flags(argc,argv,start,req) {
+    let i=start;
+    while i<argc {
+        let a=load64(argv+i*8);
+        if m_eq(a,"--clean") {j_add(req,"clean",j_new(5,1));}
+        else if m_eq(a,"--with-ui") {j_add(req,"clean",j_new(5,0));}
+        else if m_eq(a,"--studio") {j_add(req,"studio",j_new(5,1));}
+        else if m_eq(a,"--grid") {j_add(req,"grid",j_new(5,1));}
+        else if m_eq(a,"--planes") {j_add(req,"planes",j_new(5,1));}
+        else if m_eq(a,"--no-planes") {j_add(req,"planes",j_new(5,0));}
+        else if m_eq(a,"--sketches") {j_add(req,"sketches",j_new(5,1));}
+        else if m_eq(a,"--no-sketches") {j_add(req,"sketches",j_new(5,0));}
+        else if m_eq(a,"--dims") || m_eq(a,"--dimensions") {j_add(req,"dimensions",j_new(5,1));}
+        else if m_eq(a,"--ortho") || m_eq(a,"--orthographic") {j_add(req,"orthographic",j_new(5,1));}
+        else if m_eq(a,"--fit") {j_add(req,"fit",j_new(5,1));}
+        else if m_eq(a,"--record") {j_add(req,"record",j_new(5,1));}
+        else if m_eq(a,"--view") && i+1<argc {i=i+1;cg_j_text(req,"view",load64(argv+i*8));}
+        else if m_eq(a,"--animation") && i+1<argc {i=i+1;cg_j_text(req,"animation",load64(argv+i*8));}
+        else if m_eq(a,"--frames") && i+1<argc {i=i+1;cg_j_int(req,"frames",m_number(load64(argv+i*8)));}
+        else if m_eq(a,"--fps") && i+1<argc {i=i+1;cg_j_int(req,"fps",m_number(load64(argv+i*8)));}
+        else if m_eq(a,"--yaw-span") && i+1<argc {i=i+1;cg_j_int(req,"yaw_span",m_number(load64(argv+i*8)));}
+        else if m_eq(a,"--yaw") && i+1<argc {i=i+1;cg_j_int(req,"yaw",m_number(load64(argv+i*8)));}
+        else if m_eq(a,"--pitch") && i+1<argc {i=i+1;cg_j_int(req,"pitch",m_number(load64(argv+i*8)));}
+        else if m_eq(a,"--zoom") && i+1<argc {i=i+1;cg_j_int(req,"zoom",m_number(load64(argv+i*8)));}
+        i=i+1;
+    }
+    return 1;
+}
+
 fn puppy_live_cli(argc,argv) {
     cg_begin();
     let idx=2;let sock="";
@@ -34,7 +63,7 @@ fn puppy_live_cli(argc,argv) {
         sock=load64(argv+(idx+1)*8);idx=idx+2;
     }
     if idx>=argc {
-        return puppy_error("Usage: puppycad --live [--socket PATH] status|inspect|query|measure [A] [B]|camera JSON_OR_FILE|save|undo|redo|view PRESET|screenshot OUT.png [VIEW]|apply JSON_OR_FILE|set-doc JSON_OR_FILE|rpc JSON_OR_FILE");
+        return puppy_error("Usage: puppycad --live [--socket PATH] status|inspect|query|measure [A] [B]|camera JSON_OR_FILE|save|undo|redo|view PRESET|screenshot OUT.png [VIEW] [--clean|--studio|--grid|--planes|--no-planes|--dims]|record OUT [--animation NAME] [--frames N] [--fps N]|apply JSON_OR_FILE|set-doc JSON_OR_FILE|rpc JSON_OR_FILE");
     }
     let sub=load64(argv+idx*8);
     let req=0;
@@ -65,10 +94,21 @@ fn puppy_live_cli(argc,argv) {
         let preset="fit";if idx+1<argc {preset=load64(argv+(idx+1)*8);}
         cg_j_text(o,"preset",preset);req=j_encode(o);
     }else if m_eq(sub,"screenshot") {
-        if idx+1>=argc {return puppy_error("Expected output PNG path: puppycad --live screenshot OUT.png [VIEW]");}
+        if idx+1>=argc {return puppy_error("Expected output PNG path: puppycad --live screenshot OUT.png [VIEW] [OPTIONS]");}
         let o=j_object();cg_j_text(o,"cmd","screenshot");
         cg_j_text(o,"out",load64(argv+(idx+1)*8));
-        if idx+2<argc {cg_j_text(o,"view",load64(argv+(idx+2)*8));}
+        let flag_start=idx+2;
+        if flag_start<argc && load8(load64(argv+flag_start*8))!=45 {
+            cg_j_text(o,"view",load64(argv+flag_start*8));
+            flag_start=flag_start+1;
+        }
+        puppy_parse_capture_flags(argc,argv,flag_start,o);
+        req=j_encode(o);
+    }else if m_eq(sub,"record") {
+        if idx+1>=argc {return puppy_error("Expected output path: puppycad --live record OUT.gif|OUT.mp4|OUTDIR [OPTIONS]");}
+        let o=j_object();cg_j_text(o,"cmd","record");
+        cg_j_text(o,"out",load64(argv+(idx+1)*8));
+        puppy_parse_capture_flags(argc,argv,idx+2,o);
         req=j_encode(o);
     }else if m_eq(sub,"apply") || m_eq(sub,"set-doc") || m_eq(sub,"rpc") || m_eq(sub,"camera") {
         let src=0;
@@ -197,7 +237,41 @@ fn main(argc,argv) {
         if !temp {return puppy_error("Cannot write imported drawing");}
         if syscall(316,-100,temp,-100,output,1,0) {syscall(87,temp,0,0,0,0,0);return puppy_error("Choose a new output file");}return 0;
     }
-    if argc!=4 && argc!=6 {return puppy_error("Usage: puppycad FILE.pcad | FILE.json | FILE.step\n       puppycad --live [--socket PATH] status|inspect|query|save|undo|redo|view|screenshot|apply|set-doc\n       puppycad --mcp [--socket PATH]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --pack INPUT.json OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json\n       puppycad --inspect FILE.pcad | --dump FILE.pcad\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]");}
+    if argc>=4 && m_eq(load64(argv+8),"--render") {
+        let in_path=load64(argv+16);let out_path=load64(argv+24);
+        cg_begin();
+        let source=puppy_load_pcad_source(in_path);
+        if !source {if cg_error {return puppy_error(cg_error);}return puppy_error("Cannot open input file");}
+        let report=cad_project_inspect_source(source);
+        if !report {return puppy_error(cg_error);}
+        if !puppy_editor_init(in_path,source,j_get(report,"document"),report) {return puppy_error("Cannot initialize render context");}
+        let req=j_object();
+        cg_j_text(req,"out",out_path);
+        j_add(req,"clean",j_new(5,1));
+        puppy_parse_capture_flags(argc,argv,3,req);
+        let is_rec=j_value(j_get(req,"record")) || puppy_capture_ends_with(out_path,".gif") || puppy_capture_ends_with(out_path,".mp4") || puppy_capture_ends_with(out_path,".webm");
+        if is_rec {
+            let resp=puppy_capture_record_frames(puppy_project_ro(),req);
+            puppy_editor_cleanup();
+            m_print(1,j_encode(resp));m_print(1,"\n");
+            if !j_value(j_get(resp,"ok")) {return 1;}
+            return 0;
+        }
+        let proj=puppy_project_ro();
+        puppy_pcb3d_cam_sync(proj);
+        if !puppy_live_apply_camera(req) {puppy_editor_cleanup();return puppy_error(cg_error);}
+        puppy_capture_apply_json(req);
+        puppy_draw_frame(0);
+        let shot_ok=puppy_live_capture_png(out_path);
+        puppy_capture_reset_opts();
+        let w=puppy_last_shot_w;let h=puppy_last_shot_h;
+        puppy_editor_cleanup();
+        if !shot_ok {return puppy_error("Failed to capture PNG");}
+        let res=j_object();j_add(res,"ok",j_new(5,1));cg_j_text(res,"path",out_path);cg_j_int(res,"width",w);cg_j_int(res,"height",h);
+        m_print(1,j_encode(res));m_print(1,"\n");
+        return 0;
+    }
+    if argc!=4 && argc!=6 {return puppy_error("Usage: puppycad FILE.pcad | FILE.json | FILE.step\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]\n       puppycad --live [--socket PATH] status|inspect|query|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--socket PATH]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --pack INPUT.json OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json\n       puppycad --inspect FILE.pcad | --dump FILE.pcad\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]");}
     let command=load64(argv+8);let in_path=load64(argv+16);let output=load64(argv+24);
     cg_begin();
     if argc==4 && m_eq(command,"--pack") {
