@@ -83,6 +83,7 @@ fn puppy_capture_draw_grid() {
     let cells=puppy_limit((puppy_radius*2+step_mm-1)/step_mm,6,20);
     let maj=step_mm*5;
     let ox_mm=(cx_mm/maj)*maj;let oy_mm=(cy_mm/maj)*maj;
+    if puppy_radius>=80 {ox_mm=0;oy_mm=0;cells=22;}
     let half_nm=cells*step_mm*1000000;
     let ox_nm=ox_mm*1000000;let oy_nm=oy_mm*1000000;
     let x0=ox_nm-half_nm;let x1=ox_nm+half_nm;
