@@ -216,7 +216,7 @@ fn puppy_bar_row1_icon(rgb,w,x,width,id,mask) {
     return puppy_bar_icon(rgb,w,x+(width-16)/2,12,mask,236,0);
 }
 fn puppy_close_button_left(w) {return w-46;}
-fn puppy_close_button_hit(w,x,y) {return w>=58 && x>=w-46 && x<w-12 && y>=6 && y<34;}
+fn puppy_close_button_hit(w,x,y) {if puppy_web_mode {return 0;}return w>=58 && x>=w-46 && x<w-12 && y>=6 && y<34;}
 fn puppy_icon_close() {
     let mask=cg_array();
     cg_push(mask,"                ");
@@ -238,7 +238,7 @@ fn puppy_icon_close() {
     return mask;
 }
 fn puppy_bar_close(rgb,w) {
-    if w<58 {return 0;}
+    if puppy_web_mode || w<58 {return 0;}
     let x=puppy_close_button_left(w);
     let r=45;let g=64;let b=67;
     if puppy_toolbar_hover_id==102 {r=116;g=48;b=52;}

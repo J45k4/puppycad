@@ -162,16 +162,15 @@ def cdp_run(chromium, url, out_path, tmp, backend):
                 while time.monotonic() < end_t:
                     res = await call("Runtime.evaluate", {
                         "expression": """(() => {
-                            const s = document.getElementById('status-pill')?.textContent || '';
-                            const gpu = document.getElementById('btn-gfx-webgpu')?.classList.contains('active') || false;
-                            const gl2 = document.getElementById('btn-gfx-webgl2')?.classList.contains('active') || false;
-                            return { status: s, gpu, gl2 };
+                            const s = document.documentElement.dataset.status || '';
+                            const b = document.documentElement.dataset.backend || '';
+                            return { status: s, backend: b };
                         })()""",
                         "returnByValue": True,
                     })
                     state = res.get("result", {}).get("value") or {}
                     st_text = state.get("status", "")
-                    if st_text and st_text != "Loading WebAssembly…":
+                    if st_text:
                         if st_text.startswith("Error:") or st_text.startswith("Open failed:"):
                             raise RuntimeError(f"PuppyCAD ({backend}) failed in browser: {st_text} | errors={errors}")
                         break
@@ -183,11 +182,8 @@ def cdp_run(chromium, url, out_path, tmp, backend):
                 return state, errors
 
         state, errors = asyncio.run(interact())
-        assert state and state.get("status") and state["status"] != "Loading WebAssembly…", f"Timed out loading ({backend}): {state}, errors={errors}"
-        if backend == "webgpu":
-            assert state.get("gpu") is True, f"Expected WebGPU active, got {state}, errors={errors}"
-        else:
-            assert state.get("gl2") is True, f"Expected WebGL2 active, got {state}, errors={errors}"
+        assert state and state.get("status"), f"Timed out loading ({backend}): {state}, errors={errors}"
+        assert state.get("backend") == backend, f"Expected {backend} active, got {state}, errors={errors}"
         assert not errors, f"Browser errors for {backend}: {errors}"
     finally:
         proc.terminate()

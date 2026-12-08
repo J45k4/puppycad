@@ -37,7 +37,7 @@ PuppyCAD also compiles to WebAssembly (`--target wasm32`) and runs in the browse
 workdir/flexscript/puppycad-server --port 8080 --db workdir/puppycad.flexdb --seed untitled.pcad
 ```
 
-Open `http://127.0.0.1:8080` in a WebGPU- or WebGL2-capable browser. You can switch between **WebGPU** and **WebGL2** in the top bar (or via `?backend=webgpu` / `?backend=webgl2`), switch between **Browser (IndexedDB)** and **Server (FlexDB)**, sync/copy projects between them, or import/download `.pcad` files. Run `python3 tests/web_flexdb.py` to verify FlexDB persistence and headless Chromium rendering on both WebGL2 and WebGPU.
+Open `http://127.0.0.1:8080` in a WebGPU- or WebGL2-capable browser. Use the top-right menu button to switch between **Browser (IndexedDB)** and **Server (FlexDB)**, switch between **WebGPU** and **WebGL2** (or pass `?backend=webgpu` / `?backend=webgl2`), sync/copy projects between storage backends, or import/download `.pcad` files. Run `python3 tests/web_flexdb.py` to verify FlexDB persistence and headless Chromium rendering on both WebGL2 and WebGPU.
 
 The **Design** sidebar shows the parts, sketches and features in the open
 file. Expand a sketch to select its geometry, or select a feature to open

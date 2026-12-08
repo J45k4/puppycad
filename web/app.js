@@ -12,17 +12,19 @@ import {
 } from "./storage.js";
 
 const canvas = document.getElementById("puppycad-canvas");
+const btnWebMenu = document.getElementById("btn-web-menu");
+const webMenuPopover = document.getElementById("web-menu-popover");
+const currentProjectLabel = document.getElementById("current-project-label");
 const btnModeBrowser = document.getElementById("btn-mode-browser");
 const btnModeServer = document.getElementById("btn-mode-server");
 const serverDot = document.getElementById("server-dot");
+const serverDotMenu = document.getElementById("server-dot-menu");
 const projectSelect = document.getElementById("project-select");
 const btnNew = document.getElementById("btn-new");
-const btnSave = document.getElementById("btn-save");
 const btnSync = document.getElementById("btn-sync");
 const fileImport = document.getElementById("file-import");
 const btnDownload = document.getElementById("btn-download");
 const btnDelete = document.getElementById("btn-delete");
-const statusPill = document.getElementById("status-pill");
 const btnGfxWebGpu = document.getElementById("btn-gfx-webgpu");
 const btnGfxWebGl2 = document.getElementById("btn-gfx-webgl2");
 
@@ -59,6 +61,7 @@ async function initGraphicsBackend() {
     if (!webgpuContext && requestedBackend === "webgpu") {
         throw new Error("WebGPU requested (?backend=webgpu) but unavailable in this browser");
     }
+    document.documentElement.dataset.backend = activeBackendName;
     if (btnGfxWebGpu && btnGfxWebGl2) {
         btnGfxWebGpu.classList.toggle("active", activeBackendName === "webgpu");
         btnGfxWebGl2.classList.toggle("active", activeBackendName === "webgl2");
@@ -88,8 +91,31 @@ let currentProjectId = null;
 let currentProjectName = "Untitled.pcad";
 
 function setStatus(text) {
-    statusPill.textContent = text;
+    document.title = text || "PuppyCAD";
+    document.documentElement.dataset.status = text || "";
 }
+
+function setMenuOpen(open) {
+    webMenuPopover.hidden = !open;
+    btnWebMenu.setAttribute("aria-expanded", open ? "true" : "false");
+}
+
+btnWebMenu.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setMenuOpen(webMenuPopover.hidden);
+});
+
+document.addEventListener("click", (e) => {
+    if (!webMenuPopover.hidden && !webMenuPopover.contains(e.target) && e.target !== btnWebMenu) {
+        setMenuOpen(false);
+    }
+});
+
+document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !webMenuPopover.hidden) {
+        setMenuOpen(false);
+    }
+});
 
 function slugify(name) {
     const s = String(name || "untitled")
@@ -139,6 +165,7 @@ async function refreshServerStatus() {
     const health = await checkServerHealth();
     serverOnline = Boolean(health && health.ok);
     serverDot.className = `status-dot ${serverOnline ? "online" : "offline"}`;
+    if (serverDotMenu) serverDotMenu.className = `status-dot ${serverOnline ? "online" : "offline"}`;
     btnModeServer.disabled = !serverOnline;
     btnSync.disabled = !serverOnline;
     btnSync.textContent = storageMode === "browser" ? "Sync → FlexDB" : "Copy → Browser";
@@ -180,6 +207,8 @@ async function openProjectInWasm(id, name, bytes) {
 
     currentProjectId = id;
     currentProjectName = name;
+    if (currentProjectLabel) currentProjectLabel.textContent = name;
+    btnWebMenu.title = `${name} (${storageMode === "server" ? "Server FlexDB" : "Browser IndexedDB"})`;
 
     const host = createPuppyCadHost({
         canvas,
@@ -267,22 +296,17 @@ btnModeServer.addEventListener("click", () => switchStorageMode("server"));
 
 projectSelect.addEventListener("change", () => {
     const id = projectSelect.value;
+    setMenuOpen(false);
     if (id) loadFromActiveStorage(id);
 });
 
 btnNew.addEventListener("click", async () => {
+    setMenuOpen(false);
     const raw = window.prompt("New project name:", "NewDesign.pcad");
     if (!raw) return;
     const name = raw.endsWith(".pcad") || raw.endsWith(".json") ? raw : `${raw}.pcad`;
     const id = slugify(name);
     await openProjectInWasm(id, name, null);
-});
-
-btnSave.addEventListener("click", async () => {
-    const bytes = await exportCurrentBytes();
-    if (!bytes) return;
-    await persistBytes(storageMode, currentProjectId, currentProjectName, bytes);
-    await refreshProjectList(currentProjectId);
 });
 
 btnSync.addEventListener("click", async () => {
