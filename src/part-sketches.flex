@@ -11,6 +11,8 @@ fn puppy_part_sketch_available() {
         && (puppy_part_sketch_lines || puppy_part_sketch_points);
 }
 fn puppy_camera_available() {
+    if puppy_pcb3d_active() {return 1;}
+    if puppy_netlist_open || puppy_sch_open || (puppy_pcb_open && !puppy_pcb_view_3d) {return 0;}
     return (!puppy_sketch && (!puppy_empty || puppy_part_sketch_available() || puppy_planes_available()))
         || (puppy_draft && puppy_draft_3d);
 }

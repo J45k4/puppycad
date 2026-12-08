@@ -102,7 +102,7 @@ fn puppy_reader_draw_source(w,h,do_swap) {
     let window=load64(puppy_device);let width=gui_width(window);let height=gui_height(window);
     if width<1 || height<1 {return 1;}
     puppy_reader_index(width);puppy_reader_scroll(0);
-    let pixels=m_take(width*height*4);puppy_ui_rect(pixels,width,height,0,0,width,height,24,34,38);
+    let pixels=puppy_ui_framebuffer(width*height*4);if !pixels {return 0;}puppy_ui_rect(pixels,width,height,0,0,width,height,24,34,38);
     // The ordinary toolbar writes a 76-pixel strip.
     let bar=m_take(width*76*4);puppy_reader_bar(bar,width);
     m_copy(pixels,bar,width*puppy_limit(height,0,76)*4);

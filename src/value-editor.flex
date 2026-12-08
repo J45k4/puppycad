@@ -18,6 +18,7 @@ global puppy_variable_slot=-1;
 
 fn puppy_active_field(project) {
     if puppy_rename_mode>=2 {return cg_v(0,0,puppy_rename_prompt_text());}
+    if puppy_pcb_text_entry {return cg_v(0,0,"PCB silkscreen text");}
     if puppy_connector_rename {return cg_v(0,0,"Connector ID");}
     if puppy_connector_slot>=0 {
         return puppy_connector_field(project,puppy_design_selected(puppy_design_rows(project)),puppy_connector_slot);
@@ -121,8 +122,8 @@ fn puppy_write_field(project,field,value) {
             updated=cad_project_set_instance_component(project,owner,puppy_placement_group(slot),puppy_placement_axis(slot),value);
         }else if puppy_selected_mate {
             owner=m_slice(puppy_pick_id+24,m_len(puppy_pick_id+24));id=j_string(target,"id");
-            updated=cad_project_drive_mate(project,id,value);
-        }else {updated=cad_project_servo_angle(project,id,value);}
+            updated=puppy_drive_mate_coupled(project,id,value);
+        }else {updated=puppy_servo_angle_coupled(project,id,value);}
         if !updated || !puppy_refresh(updated) {return 0;}
         if owner {puppy_restore_mate_pick(owner,id);}
         if slot>=0 {puppy_placement_open=1;puppy_placement_slot=slot;}
@@ -204,6 +205,7 @@ fn puppy_number_close() {
     puppy_connector_rename=0;
     if puppy_rename_mode==1 {puppy_tree_dirty=1;}
     puppy_rename_close();
+    puppy_pcb_text_entry=0;puppy_pcb_text_edit_idx=-1;
     puppy_step_path_entry=0;
     if puppy_number_paste {gui_clipboard_cancel(puppy_number_paste);puppy_number_paste=0;}
     puppy_number_anchor=0;puppy_number_cursor=0;puppy_number_scroll=0;puppy_number_drag=0;
@@ -214,6 +216,7 @@ fn puppy_number_close() {
 fn puppy_number_apply(project) {
     let text=puppy_number_text+24;
     if puppy_rename_mode {return puppy_rename_apply(project,text);}
+    if puppy_pcb_text_entry {return puppy_pcb_text_prompt_apply(project,text);}
     if puppy_connector_rename {return puppy_connector_rename_apply(project,text);}
     if puppy_revolve_open {return puppy_revolve_apply(project);}
     if puppy_dim_target_id {return puppy_dim_apply(project,text);}

@@ -166,7 +166,7 @@ fn puppy_sheet_legend(rgb,w,h,scene,x,top,right) {
 }
 
 fn puppy_sheet_build(w,h,scene) {
-    let rgb=m_take(w*h*4);puppy_ui_rect(rgb,w,h,0,0,w,h,20,29,33);
+    let rgb=puppy_ui_framebuffer(w*h*4);if !rgb {return 0;}puppy_ui_rect(rgb,w,h,0,0,w,h,20,29,33);
     // A fixed-aspect projection region uses the SDK's paper coordinates.
     // The dimension and parts lists keep a consistent font size as the window resizes.
     let rows=cg_j_count(j_get(scene,"dimensions"))*34;

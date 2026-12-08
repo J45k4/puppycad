@@ -88,11 +88,29 @@ fn puppy_prepare_exports(project,path,fresh) {
         while k<9 {let c=load8(tail+k);if c>=65 && c<=90 {store8(tail+k,c+32);}k=k+1;}
         is_net_json=m_eq(tail,".net.json");
     }
+    let is_bom_csv=0;
+    if length>=8 {
+        let tail=m_slice(path+length-8,8);k=0;
+        while k<8 {let c=load8(tail+k);if c>=65 && c<=90 {store8(tail+k,c+32);}k=k+1;}
+        is_bom_csv=m_eq(tail,".bom.csv");
+    }
+    let is_bom_json=0;
+    if length>=9 {
+        let tail=m_slice(path+length-9,9);k=0;
+        while k<9 {let c=load8(tail+k);if c>=65 && c<=90 {store8(tail+k,c+32);}k=k+1;}
+        is_bom_json=m_eq(tail,".bom.json");
+    }
     let bodies=0;let instance=0;
-    if is_net_json {
+    if is_bom_csv || m_eq(format,".csv") {
+        let file=puppy_bom_export_csv(project,"");if !file {return 0;}bodies=cg_array();cg_push(bodies,file);
+    }else if is_bom_json {
+        let file=puppy_bom_export_json(project,"");if !file {return 0;}bodies=cg_array();cg_push(bodies,file);
+    }else if is_net_json {
         let file=puppy_netlist_export_json(project);if !file {return 0;}bodies=cg_array();cg_push(bodies,file);
     }else if m_eq(format,".net") {
         let file=puppy_netlist_export_kicad(project);if !file {return 0;}bodies=cg_array();cg_push(bodies,file);
+    }else if m_eq(format,".kicad_pcb") {
+        let file=puppy_pcb_export_kicad(project);if !file {return 0;}bodies=cg_array();cg_push(bodies,file);
     }else if m_eq(format,".pdf") {
         let file=cad_drawing_pdf(project,"Current drawing");if !file {return 0;}bodies=cg_array();cg_push(bodies,file);
     }else if m_eq(format,".3mf") || m_eq(format,".step") || m_eq(format,".stp") {
@@ -105,7 +123,7 @@ fn puppy_prepare_exports(project,path,fresh) {
         let item=cad_project_item(project);
         if cad_project_is_studio(project) && j_get(project,"assembly") {instance=pc_first(j_get(mesh,"parts"));}
         if m_eq(j_string(item,"type"),"assembly") {instance=pc_first(j_get(j_get(item,"data"),"instances"));}
-    }else {return cg_fail("Select a .stl, .3mf, .step, .stp, .pdf, .net or .net.json output");}
+    }else {return cg_fail("Select a .stl, .3mf, .step, .stp, .pdf, .net, .net.json, .kicad_pcb, .bom.csv, .csv or .bom.json output");}
     if !cg_count(bodies) {return cg_fail("No bodies to export");}
     let base=m_slice(path,dot);
     let files=m_take(8+cg_count(bodies)*24);store64(files,cg_count(bodies));

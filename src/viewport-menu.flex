@@ -329,7 +329,7 @@ fn puppy_vmenu_entries(project) {
     return rows;
 }
 fn puppy_vmenu_open_at(kind,x,y) {
-    let project=cad_project_open(puppy_history+24);
+    let project=puppy_project_ro();
     puppy_vmenu_open=kind;
     let rows=puppy_vmenu_entries(project);let count=cg_count(rows);
     if !count {puppy_vmenu_open=0;return 0;}
@@ -493,7 +493,7 @@ fn puppy_vmenu_event(event) {
             }
             if !puppy_sketch && !puppy_empty {
                 if puppy_selected_vertex {return puppy_vmenu_open_at(1,mx,my);}
-                let project=cad_project_open(puppy_history+24);
+                let project=puppy_project_ro();
                 if !cad_project_is_studio(project) {
                     if puppy_face_tube_count {return puppy_vmenu_open_at(2,mx,my);}
                     if puppy_face_fill_count {return puppy_vmenu_open_at(3,mx,my);}
@@ -505,7 +505,7 @@ fn puppy_vmenu_event(event) {
         }
         return 0;
     }
-    let project=cad_project_open(puppy_history+24);
+    let project=puppy_project_ro();
     let rows=puppy_vmenu_entries(project);let count=cg_count(rows);
     if !count {puppy_vmenu_close();return 0;}
     let window=load64(puppy_device);let mw=puppy_limit(PUPPY_VMENU_WIDTH,1,gui_width(window)-8);
@@ -549,6 +549,7 @@ fn puppy_vmenu_draw(pw,ph) {
             let part=puppy_design_drag_part_name+24;
             let text=m_cat("Drag ",m_cat(part," to a folder"));
             if puppy_design_drag_kind==1 {text=m_cat("Drag ",m_cat(part," to an assembly or folder"));}
+            if puppy_design_drag_kind==4 {text=m_cat("Drag ",m_cat(part," to an assembly"));}
             let br=92;let bg=124;let bb=128;let fr=24;let fg=34;let fb=37;
             if puppy_design_drag_target_kind && puppy_design_drag_target_name {
                 let prefix="+ Insert ";
@@ -609,13 +610,11 @@ fn puppy_vmenu_draw(pw,ph) {
             render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
             return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
         }
-        if !puppy_toolbar_hover_id || puppy_reader_report {return 1;}
-        let info=puppy_toolbar_hover_info(cad_project_open(puppy_history+24),w,puppy_pointer_x,puppy_pointer_y);
-        if !info {return 1;}
-        let text=load64(info+16);let cx=load64(info+8);
+        if !puppy_toolbar_hover_id || !puppy_toolbar_hover_text || puppy_reader_report {return 1;}
+        let text=puppy_toolbar_hover_text+24;let cx=puppy_toolbar_hover_cx;
         let tw=puppy_limit(puppy_toolbar_text_width(text)+20,64,w-16);
         let th=26;let tx=puppy_limit(cx-tw/2,8,w-tw-8);
-        let ty=74;if load64(info)>=100 {ty=38;}
+        let ty=74;if puppy_toolbar_hover_id>=100 {ty=38;}
         let rgb=m_take(tw*th*4);
         puppy_ui_rect(rgb,tw,th,0,0,tw,th,92,134,140);
         puppy_ui_rect(rgb,tw,th,1,1,tw-2,th-2,24,34,37);
@@ -635,7 +634,7 @@ fn puppy_vmenu_draw(pw,ph) {
         render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
         return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
     }
-    let project=cad_project_open(puppy_history+24);
+    let project=puppy_project_ro();
     let rows=puppy_vmenu_entries(project);let count=cg_count(rows);
     if !count {puppy_vmenu_close();return 1;}
     let window=load64(puppy_device);let w=gui_width(window);let h=gui_height(window);

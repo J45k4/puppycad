@@ -40,8 +40,18 @@ fn puppy_live_cli(argc,argv) {
     if m_eq(sub,"status") || m_eq(sub,"inspect") || m_eq(sub,"query")
         || m_eq(sub,"save") || m_eq(sub,"undo") || m_eq(sub,"redo") {
         let o=j_object();cg_j_text(o,"cmd",sub);
-        if m_eq(sub,"query") && idx+1<argc && m_eq(load64(argv+(idx+1)*8),"--netlist") {
-            j_add(o,"include_netlist",j_new(5,1));
+        if m_eq(sub,"query") {
+            let qi=idx+1;
+            while qi<argc {
+                let qarg=load64(argv+qi*8);
+                if m_eq(qarg,"--netlist") {j_add(o,"include_netlist",j_new(5,1));}
+                else if m_eq(qarg,"--pcb") {j_add(o,"include_pcb",j_new(5,1));}
+                else if m_eq(qarg,"--bom") {j_add(o,"include_bom",j_new(5,1));}
+                else if m_eq(qarg,"--mrc") {j_add(o,"include_mrc",j_new(5,1));}
+                else if m_eq(qarg,"--edges") {j_add(o,"include_edges",j_new(5,1));}
+                else if m_eq(qarg,"--faces") {j_add(o,"include_faces",j_new(5,1));}
+                qi=qi+1;
+            }
         }
         req=j_encode(o);
     }else if m_eq(sub,"measure") {
@@ -186,7 +196,7 @@ fn main(argc,argv) {
         if !temp {return puppy_error("Cannot write imported drawing");}
         if syscall(316,-100,temp,-100,output,1,0) {syscall(87,temp,0,0,0,0,0);return puppy_error("Choose a new output file");}return 0;
     }
-    if argc!=4 && argc!=6 {return puppy_error("Usage: puppycad FILE.pcad | FILE.json | FILE.step\n       puppycad --live [--socket PATH] status|inspect|query|save|undo|redo|view|screenshot|apply|set-doc\n       puppycad --mcp [--socket PATH]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --pack INPUT.json OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json\n       puppycad --inspect FILE.pcad | --dump FILE.pcad\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]");}
+    if argc!=4 && argc!=6 {return puppy_error("Usage: puppycad FILE.pcad | FILE.json | FILE.step\n       puppycad --live [--socket PATH] status|inspect|query|save|undo|redo|view|screenshot|apply|set-doc\n       puppycad --mcp [--socket PATH]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --pack INPUT.json OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json\n       puppycad --inspect FILE.pcad | --dump FILE.pcad\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]");}
     let command=load64(argv+8);let in_path=load64(argv+16);let output=load64(argv+24);
     cg_begin();
     if argc==4 && m_eq(command,"--pack") {
@@ -240,6 +250,17 @@ fn main(argc,argv) {
     }
     let project=cad_project_open(source);
     if !project {return puppy_error(cg_error);}
+    if m_eq(command,"--export-fab") {
+        let board_w="";
+        if argc==6 {
+            if !m_eq(load64(argv+32),"--board") {return puppy_error("Expected --export-fab INPUT OUTDIR --board NAME");}
+            board_w=load64(argv+40);
+        }
+        let man=puppy_pcb_export_fab(project,output,board_w,"",1,0);
+        if !man {return puppy_error(cg_error);}
+        m_print(1,j_encode(man));m_print(1,"\n");
+        return 0;
+    }
     if argc==6 {
         if !m_eq(command,"--export") || !m_eq(load64(argv+32),"--assembly") {return puppy_error("Expected --export INPUT OUTPUT --assembly NAME");}
         let wanted=load64(argv+40);let row=pc_first(j_get(project,"items"));let index=0;let path=j_array();

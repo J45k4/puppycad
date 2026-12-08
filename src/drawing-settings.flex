@@ -82,7 +82,7 @@ fn puppy_sheet_history(project,next) {
     let id=j_string(j_parse(puppy_sheet_scene+24),"id");
     let updated=cad_project_open(next+24);
     if !puppy_refresh(updated) {puppy_refresh(project);return puppy_title(project,"Could not restore drawing");}
-    puppy_history=next;
+    puppy_history=next;puppy_doc_gen=puppy_doc_gen+1;
     puppy_sheet_close();
     if pc_find(j_get(updated,"drawings"),id) {return puppy_sheet_open(updated,id);}
     return puppy_title(updated,"Model view");

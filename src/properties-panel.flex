@@ -558,7 +558,7 @@ fn puppy_props_event(event) {
         puppy_props_close();return 0;
     }
     let kind=gui_event_kind(event);
-    let project=cad_project_open(puppy_history+24);
+    let project=puppy_project_ro();
     let info=m_take(56);
     if !puppy_props_target_info(project,info) {puppy_props_close();return 0;}
     if kind==GUI_FOCUS && !gui_event_code(event) {
@@ -700,7 +700,7 @@ fn puppy_props_event(event) {
 
 fn puppy_props_panel_draw(pw_px,ph_px) {
     if !puppy_props_open || puppy_draft || puppy_sheet_scene || puppy_reader_report {return 1;}
-    let project=cad_project_open(puppy_history+24);
+    let project=puppy_project_ro();
     let info=m_take(56);
     if !puppy_props_target_info(project,info) {puppy_props_close();return 1;}
     let rect=m_take(32);puppy_props_panel_rect(rect);

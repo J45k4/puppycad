@@ -87,7 +87,7 @@ fn puppy_step_finish(project,apply) {
     puppy_zoom=load64(view+72);m_copy(puppy_pan,view+80,24);return puppy_title(project,"STEP import cancelled");
 }
 fn puppy_step_prepare(path) {
-    cg_begin();let source=puppy_read_limit(path,2097152);if !source {return cg_fail("Choose a readable STEP file up to 2 MiB");}
+    cg_begin();let source=puppy_read_limit(path,67108864);if !source {return cg_fail("Choose a readable STEP file up to 64 MiB");}
     let file=cad_step_read(source);let bodies=0;if file {bodies=cad_step_bodies(file);}
     if !bodies {return 0;}let hash=puppy_step_sha(source);if !hash {return 0;}
     puppy_step_clear();puppy_step_has_tree=cad_step_has_assembly(file);puppy_step_filename=puppy_snapshot(puppy_step_basename(path));puppy_step_digest=puppy_snapshot(hash);

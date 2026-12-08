@@ -18,6 +18,16 @@ import "shell.flex";
 // History owns immutable document snapshots. Temporary evaluation and drawing
 // allocations belong to the event's arena and are discarded after each event.
 global puppy_history=0;
+global puppy_doc_gen=1;
+global puppy_ro_hist=0;
+global puppy_ro_gen=-1;
+global puppy_ro_state=0;
+global puppy_ro_doc=0;
+global puppy_poses_hist=0;
+global puppy_poses_gen=-1;
+global puppy_poses_asm_id=0;
+global puppy_poses_state=0;
+global puppy_poses_rows=0;
 global puppy_root=0;
 global puppy_disk=0;
 global puppy_revision=0;
@@ -29,6 +39,7 @@ global puppy_exit_requested=0;
 global puppy_part_choice=0;
 global puppy_picking_face=0;
 global puppy_pending_title=0;
+global puppy_title_prefix=0;
 global puppy_projection_save_needed=0;
 
 fn puppy_snapshot_allocate(text,n,tail_bytes) {
@@ -60,7 +71,7 @@ fn puppy_push(project) {
     if rebuilt {project=rebuilt;}
     let next=puppy_history_snapshot(j_encode(project));
     puppy_trim(load64(puppy_history+8));store64(puppy_history+8,next);
-    store64(next,puppy_history);puppy_history=next;puppy_part_sketch_dirty=1;puppy_planes_dirty=1;return 1;
+    store64(next,puppy_history);puppy_history=next;puppy_doc_gen=puppy_doc_gen+1;puppy_part_sketch_dirty=1;puppy_planes_dirty=1;puppy_tree_dirty=1;return 1;
 }
 fn puppy_driving_feature(row) {
     let kind=j_string(row,"type");
@@ -182,6 +193,18 @@ fn puppy_title(project,message) {
         m_text(title,"  |  ");m_text(title,j_string(feature,"name"));m_text(title,"  ");
         m_text(title,puppy_field(feature));m_text(title," ");m_text(title,puppy_display_dimension(project,feature));m_text(title,puppy_property_unit(feature,puppy_property));
     }
+    if puppy_title_prefix {puppy_drop(puppy_title_prefix);}
+    puppy_title_prefix=puppy_snapshot(m_data(title));
+    if message {m_text(title,"  |  ");m_text(title,message);}
+    if puppy_pending_title {puppy_drop(puppy_pending_title);}
+    puppy_pending_title=puppy_snapshot(m_data(title));return 1;
+}
+fn puppy_title_status(message) {
+    if puppy_status {puppy_drop(puppy_status);puppy_status=0;}
+    if message {puppy_status=puppy_snapshot(message);}
+    puppy_toolbar_dirty=1;
+    if !puppy_title_prefix {return puppy_title(puppy_project_ro(),message);}
+    let title=m_buffer();m_text(title,puppy_title_prefix+24);
     if message {m_text(title,"  |  ");m_text(title,message);}
     if puppy_pending_title {puppy_drop(puppy_pending_title);}
     puppy_pending_title=puppy_snapshot(m_data(title));return 1;
@@ -242,8 +265,68 @@ fn puppy_item_index(project,item) {
     while row && row!=item {row=load64(row+24);index=index+1;}
     if row {return index;}return -1;
 }
+fn puppy_find_item_by_id(items,want_id) {
+    let it=pc_first(items);
+    while it {
+        if m_eq(j_string(it,"id"),want_id) {return it;}
+        if m_eq(j_string(it,"type"),"folder") {
+            let sub=puppy_find_item_by_id(j_get(it,"items"),want_id);
+            if sub {return sub;}
+        }
+        it=load64(it+24);
+    }
+    return 0;
+}
+fn puppy_project_ro() {
+    if !puppy_history {return 0;}
+    if puppy_ro_hist==puppy_history && puppy_ro_gen==puppy_doc_gen && puppy_ro_doc {return puppy_ro_doc;}
+    if puppy_ro_state {m_free_state(puppy_ro_state);puppy_ro_state=0;puppy_ro_doc=0;puppy_ro_hist=0;puppy_ro_gen=-1;}
+    let saved=m_state();
+    m_fresh();
+    let doc=cad_project_open(puppy_history+24);
+    let next_state=m_state();
+    m_restore(saved);
+    if !doc {m_free_state(next_state);return 0;}
+    puppy_ro_state=next_state;
+    puppy_ro_doc=doc;
+    puppy_ro_hist=puppy_history;
+    puppy_ro_gen=puppy_doc_gen;
+    return puppy_ro_doc;
+}
+fn puppy_asm_poses_ro(project) {
+    if !project {return 0;}
+    let item=cad_project_item(project);
+    if !item || !m_eq(j_string(item,"type"),"assembly") {return 0;}
+    let aid=j_string(item,"id");
+    if project==puppy_ro_doc && puppy_poses_hist==puppy_history && puppy_poses_gen==puppy_doc_gen
+        && puppy_poses_asm_id && m_eq(puppy_poses_asm_id+24,aid) && puppy_poses_rows {
+        return puppy_poses_rows;
+    }
+    let data=j_get(item,"data");
+    if project!=puppy_ro_doc {return pc_assembly_poses(data);}
+    if puppy_poses_state {m_free_state(puppy_poses_state);puppy_poses_state=0;puppy_poses_rows=0;puppy_poses_hist=0;puppy_poses_gen=-1;}
+    if puppy_poses_asm_id {puppy_drop(puppy_poses_asm_id);puppy_poses_asm_id=0;}
+    let saved=m_state();
+    m_fresh();
+    let rows=pc_assembly_poses(data);
+    let next_state=m_state();
+    m_restore(saved);
+    if !rows || cg_error {m_free_state(next_state);return 0;}
+    puppy_poses_state=next_state;
+    puppy_poses_rows=rows;
+    puppy_poses_hist=puppy_history;
+    puppy_poses_gen=puppy_doc_gen;
+    puppy_poses_asm_id=puppy_snapshot(aid);
+    return puppy_poses_rows;
+}
 fn puppy_open_item_node(project,item) {
     if !item {return 0;}
+    if project && project==puppy_ro_doc {
+        let want_id=j_string(item,"id");
+        project=cad_project_open(puppy_history+24);
+        item=puppy_find_item_by_id(j_get(project,"items"),want_id);
+        if !item {return 0;}
+    }
     let selection=pc_item_path_json(j_get(project,"items"),j_string(item,"id"));
     if !selection {return 0;}
     let previous_item=cad_project_item(project);
@@ -252,7 +335,7 @@ fn puppy_open_item_node(project,item) {
     let previous=puppy_draft_index;puppy_draft_index=0;
     if !puppy_refresh(project) {puppy_draft_index=previous;return 0;}
     if previous_item!=cad_project_item(project) {puppy_workspace_track_parent(project,previous_item,cad_project_part(project));}
-    puppy_netlist_open=0;puppy_toolbar_dirty=1;
+    puppy_netlist_open=0;puppy_sch_open=0;puppy_pcb_open=0;puppy_bom_open=0;puppy_mrc_open=0;puppy_toolbar_dirty=1;
     puppy_selected=0;puppy_property=0;puppy_anchor=0;puppy_revolve_axis=0;puppy_part_choice=0;puppy_sketch=puppy_draft;
     puppy_push(project);return puppy_title(project,"Item opened");
 }
@@ -422,9 +505,21 @@ fn puppy_command(key,mods) {
             puppy_curves_page=0;puppy_tool=-10;
             return puppy_title(cad_project_open(puppy_history+24),puppy_draft_hint());
         }
-        if puppy_netlist_open {
-            puppy_netlist_open=0;puppy_toolbar_dirty=1;
-            return puppy_title(cad_project_open(puppy_history+24),"Netlist closed");
+        if puppy_sch_open {
+            puppy_sch_open=0;puppy_netlist_open=0;puppy_pcb_open=0;puppy_toolbar_dirty=1;
+            return puppy_title(cad_project_open(puppy_history+24),"Circuit closed");
+        }
+        if puppy_pcb_open {
+            puppy_pcb_open=0;puppy_pcb3d_cam_leave();puppy_toolbar_dirty=1;
+            return puppy_title(cad_project_open(puppy_history+24),"PCB editor closed");
+        }
+        if puppy_bom_open {
+            puppy_bom_open=0;puppy_toolbar_dirty=1;
+            return puppy_title(cad_project_open(puppy_history+24),"BOM closed");
+        }
+        if puppy_mrc_open {
+            puppy_mrc_open=0;puppy_toolbar_dirty=1;
+            return puppy_title(cad_project_open(puppy_history+24),"MRC closed");
         }
         return puppy_close_request();
     }
@@ -484,7 +579,7 @@ fn puppy_command(key,mods) {
                     || !m_eq(j_encode(j_get(puppy_part_tree(part),"planeBounds")),
                              j_encode(j_get(puppy_part_tree(next_part),"planeBounds"))));
             if puppy_refresh(project) || puppy_history_try_recovery(project,cg_error) {
-                puppy_history=next;puppy_anchor=0;puppy_planes_dirty=1;
+                puppy_history=next;puppy_doc_gen=puppy_doc_gen+1;puppy_anchor=0;puppy_planes_dirty=1;
                 puppy_sketch_sel_clear();
                 puppy_dim_hover_clear();puppy_dim_clear_target();
                 let next_item=cad_project_item(project);
@@ -578,9 +673,10 @@ fn puppy_pick_sketch(x,y) {
     return puppy_open_face_sketch(project,face);
 }
 fn puppy_refresh(project) {
+    puppy_pcb3d_cam_leave();
     puppy_part_sketch_dirty=1;puppy_planes_dirty=1;puppy_sketch_ctx_invalidate();
     puppy_revolve_axis=0;puppy_explicit_sketch=0;puppy_draft_panning=0;
-    puppy_forget_click();puppy_clear_pick();puppy_hover_clear();puppy_sketch_hover_clear();puppy_infer_reset();puppy_sketch_sel_clear();puppy_vmenu_close();puppy_tmenu_close();puppy_draft_notice_clear();puppy_design_drag_clear();puppy_asm_drag_clear();puppy_search_focus(0);
+    puppy_forget_click();puppy_clear_pick();puppy_hover_clear();puppy_sketch_hover_clear();puppy_infer_reset();puppy_sketch_sel_clear();puppy_vmenu_close();puppy_tmenu_close();puppy_draft_notice_clear();puppy_design_drag_clear();puppy_asm_drag_clear();puppy_cdrag_clear();puppy_search_focus(0);
     if puppy_isolated && !m_eq(puppy_isolated_owner+24,j_string(cad_project_item(project),"id")) {puppy_end_isolation();}
     puppy_picking_face=0;
     let item=cad_project_item(project);let data=j_get(item,"data");
@@ -600,6 +696,7 @@ fn puppy_refresh(project) {
     }
     let mesh=0;
     let part=cad_project_part(project);
+    puppy_active_is_part=part!=0;
     if part {
         let preview=cad_project_feature_history(project);
         if j_get(preview,"error") {return 0;}
@@ -662,7 +759,7 @@ fn puppy_editor(path,source,project,report) {
     }
     puppy_projection_save_needed=normalized && !puppy_reader_report;
     if !source || puppy_projection_save_needed {source=j_encode(project);}
-    puppy_history=puppy_history_snapshot(source);puppy_root=puppy_history;puppy_saved_history=puppy_history;
+    puppy_history=puppy_history_snapshot(source);puppy_root=puppy_history;puppy_saved_history=puppy_history;puppy_doc_gen=puppy_doc_gen+1;
     if !puppy_reader_report && !puppy_history_recovery {
         if puppy_step_input {puppy_step_begin(project);}
         else if cad_project_is_studio(project) {puppy_title(project,"PCAD design opened");}
@@ -671,27 +768,104 @@ fn puppy_editor(path,source,project,report) {
         else if puppy_history_problem {puppy_title(project,puppy_history_problem+24);}
         else {puppy_title(project,"Tab selects a dimension");}
     }
+    puppy_active_is_part=cad_project_part(project)!=0;
+    if !puppy_active_is_part && !puppy_empty {puppy_asm_poses_ro(puppy_project_ro());}
     m_reset(mark);
     let event=gui_event();let running=1;let dirty=1;
     let drag_move_kind=0;let drag_move_x=0;let drag_move_y=0;
+    let hover_move_pending=0;let hover_move_x=0;let hover_move_y=0;let wheel_pending_dy=0;
+    let last_bc_target=0;
     while running {
         while running && gui_poll(event) {
             let kind=gui_event_kind(event);
-            // Coalesce high-frequency pointer motion during live 3D collision drags so queued OS events never stall the UI.
-            if kind==GUI_MOUSE_MOVE && !puppy_reader_report && ((puppy_design_drag_active && puppy_design_drag_kind==1) || (puppy_button==1 && puppy_asm_drag_id)) {
+            // Coalesce high-frequency pointer motion during live 3D drags, orbit/pan, 2D PCB drags, and Circuit drags/pans so queued OS events never stall the UI.
+            if kind==GUI_MOUSE_MOVE && !puppy_reader_report && !puppy_panel_resize_mode
+                && ((puppy_design_drag_active && (puppy_design_drag_kind==1 || puppy_design_drag_kind==4))
+                    || (puppy_button>0 && !puppy_draft)
+                    || (puppy_pcb_open && !puppy_pcb_view_3d && (puppy_pcb_panning || puppy_pcb_dragging || puppy_pcb_box_active))
+                    || (puppy_sch_open && (puppy_sch_panning || puppy_sch_dragging || puppy_sch_box_active))) {
                 drag_move_x=gui_event_x(event);drag_move_y=gui_event_y(event);
                 puppy_pointer_x=drag_move_x;puppy_pointer_y=drag_move_y;
-                if puppy_design_drag_active && puppy_design_drag_kind==1 {drag_move_kind=2;}else {drag_move_kind=1;}
+                if puppy_design_drag_active && (puppy_design_drag_kind==1 || puppy_design_drag_kind==4) {drag_move_kind=2;}
+                else if puppy_pcb_open && !puppy_pcb_view_3d && (puppy_pcb_panning || puppy_pcb_dragging || puppy_pcb_box_active) {drag_move_kind=3;}
+                else if puppy_sch_open && (puppy_sch_panning || puppy_sch_dragging || puppy_sch_box_active) {drag_move_kind=4;}
+                else {drag_move_kind=1;}
                 dirty=1;
+            }else if kind==GUI_MOUSE_MOVE && !puppy_reader_report && !puppy_panel_resize_mode
+                && !puppy_design_drag_active && !puppy_design_drag_armed && !puppy_button
+                && !puppy_draft && !puppy_draft_panning && !puppy_draft_orbit_down && !puppy_anchor
+                && !puppy_netlist_open && !puppy_sheet_scene && !puppy_history_rows
+                && !puppy_mating && !puppy_props_open && !puppy_motion_open && !puppy_step_input
+                && !puppy_patterns && !puppy_line_report && !puppy_number_text
+                && !puppy_extrusion_open && !puppy_revolve_open && !puppy_shell_open
+                && !puppy_tmenu_group && !puppy_vmenu_open && !puppy_menu_rows
+                && !puppy_plane_chooser && !puppy_support_stage
+                && !puppy_assembly_choice_kind && !puppy_design_menu_count {
+                hover_move_pending=1;hover_move_x=gui_event_x(event);hover_move_y=gui_event_y(event);
+                puppy_pointer_x=hover_move_x;puppy_pointer_y=hover_move_y;
+            }else if kind==GUI_WHEEL && !puppy_reader_report && !puppy_panel_resize_mode
+                && !puppy_design_drag_active && !puppy_design_drag_armed && !puppy_button
+                && !puppy_draft && !puppy_draft_panning && !puppy_draft_orbit_down && !puppy_anchor
+                && !puppy_pcb_open && !puppy_sch_open && !puppy_netlist_open && !puppy_bom_open && !puppy_mrc_open
+                && !puppy_mating && !puppy_props_open && !puppy_motion_open && !puppy_step_input
+                && !puppy_patterns && !puppy_line_report && !puppy_number_text
+                && !puppy_extrusion_open && !puppy_revolve_open && !puppy_shell_open
+                && !puppy_tmenu_group && !puppy_vmenu_open && !puppy_menu_rows
+                && !puppy_plane_chooser && !puppy_support_stage && !puppy_sheet_scene
+                && !puppy_assembly_choice_kind && !puppy_design_menu_count && !puppy_history_rows
+                && !(puppy_design_available() && puppy_design_open && puppy_pointer_x>=0 && puppy_pointer_x<puppy_design_width() && puppy_pointer_y>=76)
+                && !(puppy_tree_open && puppy_pointer_x>=0 && puppy_pointer_x<puppy_objects_width() && puppy_pointer_y>=76) {
+                wheel_pending_dy=wheel_pending_dy+gui_event_dy(event);
             }else {
                 if drag_move_kind {
                     let fmark=m_mark();cg_begin();
                     if drag_move_kind==2 && puppy_design_drag_active {
-                        puppy_design_drag_update_target(cad_project_open(puppy_history+24),drag_move_x,drag_move_y);
-                    }else if drag_move_kind==1 && puppy_button==1 && puppy_asm_drag_id {
+                        puppy_design_drag_update_target(puppy_project_ro(),drag_move_x,drag_move_y);
+                    }else if drag_move_kind==1 && puppy_button>0 {
                         puppy_view_move(drag_move_x,drag_move_y);
+                    }else if drag_move_kind==3 && puppy_pcb_open && !puppy_pcb_view_3d {
+                        puppy_pcb_apply_drag_move(drag_move_x,drag_move_y);
+                    }else if drag_move_kind==4 && puppy_sch_open {
+                        puppy_sch_apply_drag_move(drag_move_x,drag_move_y);
                     }
                     m_reset(fmark);drag_move_kind=0;dirty=1;
+                }
+                if wheel_pending_dy {
+                    let wmark=m_mark();cg_begin();
+                    puppy_forget_click();puppy_hover_clear();
+                    let wrem=wheel_pending_dy;let wstep=1;if wrem<0 {wstep=-1;}
+                    while wrem {puppy_zoom_wheel(wstep);wrem=wrem-wstep;}
+                    m_reset(wmark);wheel_pending_dy=0;dirty=1;
+                }
+                if hover_move_pending {
+                    let hmark=m_mark();cg_begin();
+                    let bct=puppy_breadcrumb_target(hover_move_x,hover_move_y);
+                    if bct!=last_bc_target {last_bc_target=bct;puppy_toolbar_dirty=1;dirty=1;}
+                    if puppy_panel_resize_sync_hover(hover_move_x,hover_move_y) {dirty=1;}
+                    if !puppy_reader_report && !puppy_panel_resize_mode && (hover_move_y<76 || puppy_toolbar_hover_id) {
+                        let cur=puppy_project_ro();
+                        if puppy_toolbar_hover_update(cur,gui_width(load64(puppy_device)),hover_move_x,hover_move_y) {dirty=1;}
+                    }
+                    if puppy_pcb_open && puppy_pcb_view_3d {
+                        if puppy_pcb3d_apply_hover_move(hover_move_x,hover_move_y) {dirty=1;}
+                        if puppy_design_available() && puppy_design_eye_move(hover_move_x,hover_move_y-76) {dirty=1;}
+                    }else if puppy_pcb_open {
+                        if puppy_pcb_apply_hover_move(hover_move_x,hover_move_y) {dirty=1;}
+                        if puppy_design_available() && puppy_design_eye_move(hover_move_x,hover_move_y-76) {dirty=1;}
+                    }else if puppy_sch_open {
+                        if puppy_sch_apply_hover_move(hover_move_x,hover_move_y) {dirty=1;}
+                        if puppy_design_available() && puppy_design_eye_move(hover_move_x,hover_move_y-76) {dirty=1;}
+                    }else if puppy_bom_open {
+                        if puppy_bom_hover_move(hover_move_x,hover_move_y) {dirty=1;}
+                        if puppy_design_available() && puppy_design_eye_move(hover_move_x,hover_move_y-76) {dirty=1;}
+                    }else if puppy_mrc_open {
+                        if puppy_design_available() && puppy_design_eye_move(hover_move_x,hover_move_y-76) {dirty=1;}
+                    }else {
+                        if puppy_hover_3d_move(hover_move_x,hover_move_y) {dirty=1;}
+                        if puppy_design_available() && puppy_design_eye_move(hover_move_x,hover_move_y-76) {dirty=1;}
+                    }
+                    if puppy_tree_dirty || puppy_planes_dirty {dirty=1;}
+                    m_reset(hmark);hover_move_pending=0;
                 }
                 let scratch=m_mark();cg_begin();
                 let breadcrumb=0;
@@ -700,14 +874,14 @@ fn puppy_editor(path,source,project,report) {
                 if kind==GUI_MOUSE_MOVE || kind==GUI_MOUSE_DOWN || kind==GUI_MOUSE_UP {
                     let x=gui_event_x(event);let y=gui_event_y(event);
                     let target=puppy_breadcrumb_target(x,y);
-                    if target!=puppy_breadcrumb_target(puppy_pointer_x,puppy_pointer_y) {
-                        puppy_toolbar_dirty=1;dirty=1;
+                    if target!=last_bc_target {
+                        last_bc_target=target;puppy_toolbar_dirty=1;dirty=1;
                     }
                     if kind==GUI_MOUSE_DOWN && gui_event_button(event)==1 && !puppy_design_drag_armed && !puppy_panel_resize_mode {breadcrumb=target;}
                     puppy_pointer_x=x;puppy_pointer_y=y;
                     if kind==GUI_MOUSE_MOVE && !puppy_reader_report && puppy_panel_resize_sync_hover(x,y) {dirty=1;}
                     if kind==GUI_MOUSE_MOVE && !puppy_reader_report && !puppy_panel_resize_mode && (y<76 || puppy_toolbar_hover_id) {
-                        let cur=cad_project_open(puppy_history+24);
+                        let cur=puppy_project_ro();
                         if puppy_toolbar_hover_update(cur,gui_width(load64(puppy_device)),x,y) {dirty=1;}
                     }
                 }
@@ -734,10 +908,14 @@ fn puppy_editor(path,source,project,report) {
             else if puppy_number_event(event) {dirty=1;}
             else if puppy_feature_preview_event(event) {dirty=1;}
             else if puppy_panel_resize_event(event) {dirty=1;}
+            else if (puppy_design_drag_armed || puppy_design_menu_count) && puppy_design_available() && puppy_objects_event(event) {dirty=1;}
             else if puppy_mate_event(event) {dirty=1;}
             else if puppy_props_event(event) {dirty=1;}
             else if puppy_motion_event(event) {dirty=1;}
-            else if puppy_netlist_event(event) {dirty=1;}
+            else if puppy_sch_event(event) {dirty=1;}
+            else if puppy_pcb_event(event) {dirty=1;}
+            else if puppy_bom_event(event) {dirty=1;}
+            else if puppy_mrc_event(event) {dirty=1;}
             else if puppy_step_event(event) {dirty=1;}
             else if puppy_pattern_event(event) {dirty=1;}
             else if puppy_tmenu_event(event) {dirty=1;}
@@ -753,7 +931,7 @@ fn puppy_editor(path,source,project,report) {
             else if puppy_line_event(event) {dirty=1;}
             else if puppy_vmenu_event(event) {dirty=1;}
             else if puppy_context_event(event) {dirty=1;}
-            else if !puppy_netlist_open && kind==GUI_MOUSE_DOWN && gui_event_button(event)==1 && !puppy_button && puppy_cube_click(puppy_pointer_x,puppy_pointer_y) {
+            else if !puppy_netlist_open && !puppy_sch_open && !puppy_pcb_open && !puppy_bom_open && !puppy_mrc_open && kind==GUI_MOUSE_DOWN && gui_event_button(event)==1 && !puppy_button && puppy_cube_click(puppy_pointer_x,puppy_pointer_y) {
                 puppy_search_focus(0);puppy_forget_click();dirty=1;
             }else if !puppy_design_available() && !puppy_history_rows && puppy_objects_event(event) {dirty=1;}
             else if kind==GUI_QUIT || kind==GUI_CLOSE {running=puppy_close_request();dirty=1;}
@@ -763,17 +941,17 @@ fn puppy_editor(path,source,project,report) {
                 let width=gui_width(load64(puppy_device));
                 let current=0;let compact=0;
                 if y<76 {
-                    puppy_forget_click();current=cad_project_open(puppy_history+24);
+                    puppy_forget_click();current=puppy_project_ro();
                     compact=puppy_workspace_toolbar_compact(current,width);
                 }
                 if puppy_history_rows {
-                    let current=cad_project_open(puppy_history+24);
+                    let current=puppy_project_ro();
                     if y>=42 && y<68 {running=puppy_compact_bar(0,width,current,x);}
                     else if x<puppy_objects_width() && y>=76 {puppy_history_click(current,y);}
                     dirty=1;
                 }
                 else if puppy_edge_kind {
-                    let current=cad_project_open(puppy_history+24);
+                    let current=puppy_project_ro();
                     if y>=42 && y<68 {
                         if width<800 {puppy_compact_bar(0,width,current,x);}
                         else {puppy_action_bar(puppy_edge_actions(),0,width,x);}
@@ -822,7 +1000,8 @@ fn puppy_editor(path,source,project,report) {
                     else if x>=164 && x<180 {puppy_tmenu_open(7,128);}
                     else if is_part {
                         let part_node=cad_project_part(current);let feat=puppy_feature(current);
-                        if x>=width-204 && x<width-132 {puppy_netlist_toggle(current);}
+                        if x>=width-264 && x<width-210 {puppy_bom_toggle(current);}
+                        else if x>=width-204 && x<width-132 {puppy_netlist_toggle(current);}
                         else if !puppy_empty && x>=width-126 && x<width-92 {puppy_command(8,192);}
                         else if !puppy_empty && x>=width-86 && x<width-52 {puppy_command(8,195);}
                         else if pc_nodes(part_node) && x>=194 && x<228 {puppy_command(22,3);}
@@ -836,11 +1015,13 @@ fn puppy_editor(path,source,project,report) {
                             if x>=sx && x<sx+30 {puppy_command(45,0);}
                             else if x>=sx+36 && x<sx+66 {puppy_command(46,0);}
                             else if x>=sx+72 && x<sx+106 {puppy_command(59,0);}
-                            else if x>=sx+116 && x<width-212 {puppy_command(43,0);}
+                            else if x>=sx+116 && x<width-272 {puppy_command(43,0);}
                         }
                     }
                     else if cad_project_is_studio(current) {
-                        if j_get(current,"electrical") && x>=width-210 && x<width-138 {puppy_netlist_toggle(current);}
+                        let bom_x=width-192;if j_get(current,"electrical") {bom_x=width-270;}
+                        if x>=bom_x && x<bom_x+54 {puppy_bom_toggle(current);}
+                        else if j_get(current,"electrical") && x>=width-210 && x<width-138 {puppy_netlist_toggle(current);}
                         else if x>=194 && x<232 {puppy_command(45,0);}
                         else if x>=238 && x<276 {puppy_command(46,0);}
                         else if x>=288 && x<366 {puppy_command(43,0);}
@@ -892,13 +1073,15 @@ fn puppy_editor(path,source,project,report) {
                         if x>=194 && x<228 {puppy_mate_begin_kind(current,1);}
                         else if x>=234 && x<268 {puppy_mate_begin_kind(current,2);}
                         else if x>=274 && x<308 {puppy_mate_begin_kind(current,3);}
+                        else if x>=width-362 && x<width-308 {puppy_mrc_toggle(current);}
+                        else if x>=width-302 && x<width-248 {puppy_bom_toggle(current);}
                         else if x>=width-242 && x<width-170 {puppy_netlist_toggle(current);}
                         else if x>=width-164 && x<width-92 {puppy_motion_toggle(current);}
                         else if x>=width-86 && x<width-52 {puppy_command(14,0);}
                         else if puppy_servo(data) {
                             if x>=324 && x<354 {puppy_command(45,0);}
                             else if x>=360 && x<390 {puppy_command(46,0);}
-                            else if x>=398 && x<width-250 {puppy_command(43,0);}
+                            else if x>=398 && x<width-370 {puppy_command(43,0);}
                         }
                     }
                     else if x>=194 && x<232 {puppy_command(45,0);}
@@ -929,7 +1112,7 @@ fn puppy_editor(path,source,project,report) {
             }
             else if kind==GUI_MOUSE_DOWN && gui_event_button(event)==3 && gui_event_y(event)>=42 && gui_event_y(event)<68
                 && gui_event_x(event)>=128 && gui_event_x(event)<180 && !puppy_history_rows && !puppy_edge_kind && !puppy_loft_open {
-                let current=cad_project_open(puppy_history+24);
+                let current=puppy_project_ro();
                 if !puppy_workspace_toolbar_compact(current,gui_width(load64(puppy_device))) {
                     puppy_tmenu_open(7,128);dirty=1;
                 }
@@ -937,7 +1120,7 @@ fn puppy_editor(path,source,project,report) {
             else if kind==GUI_MOUSE_DOWN && gui_event_button(event)==3 && gui_event_y(event)>=42 && gui_event_y(event)<68
                 && puppy_draft && !puppy_curves_page && !puppy_revolve_axis && !puppy_history_rows && !puppy_edge_kind && !puppy_loft_open
                 && gui_event_x(event)>=562 && gui_event_x(event)<608 {
-                let current=cad_project_open(puppy_history+24);
+                let current=puppy_project_ro();
                 if !puppy_workspace_toolbar_compact(current,gui_width(load64(puppy_device))) {
                     puppy_command(19,1);dirty=1;
                 }
@@ -983,7 +1166,9 @@ fn puppy_editor(path,source,project,report) {
             }
             else if kind==GUI_MOUSE_MOVE && puppy_button {puppy_view_move(gui_event_x(event),gui_event_y(event));dirty=1;}
             else if kind==GUI_MOUSE_UP && puppy_button==gui_event_button(event) {
-                puppy_view_move(gui_event_x(event),gui_event_y(event));puppy_view_end(1);dirty=1;
+                let moved=puppy_moved;
+                if moved {puppy_view_move(gui_event_x(event),gui_event_y(event));}
+                if puppy_view_end(1) || moved {dirty=1;}
             }
             else if kind==GUI_FOCUS && !gui_event_code(event) {
                 puppy_draft_orbit_down=0;puppy_draft_orbit_moved=0;
@@ -1012,7 +1197,7 @@ fn puppy_editor(path,source,project,report) {
             }
             else if kind==GUI_MOUSE_MOVE {
                 if puppy_draft {if puppy_sketch_hover_move(gui_event_x(event),gui_event_y(event)) {dirty=1;}}
-                else if puppy_hover_3d_move(gui_event_x(event),gui_event_y(event)) {dirty=1;}
+                else if !puppy_pcb_open && !puppy_sch_open && !puppy_netlist_open && !puppy_bom_open && !puppy_mrc_open && puppy_hover_3d_move(gui_event_x(event),gui_event_y(event)) {dirty=1;}
                 if puppy_tree_dirty || puppy_planes_dirty {dirty=1;}
             }
             else if kind==GUI_WHEEL && puppy_draft && !puppy_draft_3d {
@@ -1029,10 +1214,51 @@ fn puppy_editor(path,source,project,report) {
             let fmark=m_mark();cg_begin();
             if drag_move_kind==2 && puppy_design_drag_active {
                 puppy_design_drag_update_target(cad_project_open(puppy_history+24),drag_move_x,drag_move_y);
-            }else if drag_move_kind==1 && puppy_button==1 && puppy_asm_drag_id {
+            }else if drag_move_kind==1 && puppy_button>0 {
                 puppy_view_move(drag_move_x,drag_move_y);
+            }else if drag_move_kind==3 && puppy_pcb_open && !puppy_pcb_view_3d {
+                puppy_pcb_apply_drag_move(drag_move_x,drag_move_y);
+            }else if drag_move_kind==4 && puppy_sch_open {
+                puppy_sch_apply_drag_move(drag_move_x,drag_move_y);
             }
             m_reset(fmark);drag_move_kind=0;dirty=1;
+        }
+        if running && wheel_pending_dy {
+            let wmark=m_mark();cg_begin();
+            puppy_forget_click();puppy_hover_clear();
+            let wrem=wheel_pending_dy;let wstep=1;if wrem<0 {wstep=-1;}
+            while wrem {puppy_zoom_wheel(wstep);wrem=wrem-wstep;}
+            m_reset(wmark);wheel_pending_dy=0;dirty=1;
+        }
+        if running && hover_move_pending {
+            let hmark=m_mark();cg_begin();
+            let bct=puppy_breadcrumb_target(hover_move_x,hover_move_y);
+            if bct!=last_bc_target {last_bc_target=bct;puppy_toolbar_dirty=1;dirty=1;}
+            if puppy_panel_resize_sync_hover(hover_move_x,hover_move_y) {dirty=1;}
+            if !puppy_reader_report && !puppy_panel_resize_mode && (hover_move_y<76 || puppy_toolbar_hover_id) {
+                let cur=cad_project_open(puppy_history+24);
+                if puppy_toolbar_hover_update(cur,gui_width(load64(puppy_device)),hover_move_x,hover_move_y) {dirty=1;}
+            }
+            if puppy_pcb_open && puppy_pcb_view_3d {
+                if puppy_pcb3d_apply_hover_move(hover_move_x,hover_move_y) {dirty=1;}
+                if puppy_design_available() && puppy_design_eye_move(hover_move_x,hover_move_y-76) {dirty=1;}
+            }else if puppy_pcb_open {
+                if puppy_pcb_apply_hover_move(hover_move_x,hover_move_y) {dirty=1;}
+                if puppy_design_available() && puppy_design_eye_move(hover_move_x,hover_move_y-76) {dirty=1;}
+            }else if puppy_sch_open {
+                if puppy_sch_apply_hover_move(hover_move_x,hover_move_y) {dirty=1;}
+                if puppy_design_available() && puppy_design_eye_move(hover_move_x,hover_move_y-76) {dirty=1;}
+            }else if puppy_bom_open {
+                if puppy_bom_hover_move(hover_move_x,hover_move_y) {dirty=1;}
+                if puppy_design_available() && puppy_design_eye_move(hover_move_x,hover_move_y-76) {dirty=1;}
+            }else if puppy_mrc_open {
+                if puppy_design_available() && puppy_design_eye_move(hover_move_x,hover_move_y-76) {dirty=1;}
+            }else {
+                if puppy_hover_3d_move(hover_move_x,hover_move_y) {dirty=1;}
+                if puppy_design_available() && puppy_design_eye_move(hover_move_x,hover_move_y-76) {dirty=1;}
+            }
+            if puppy_tree_dirty || puppy_planes_dirty {dirty=1;}
+            m_reset(hmark);hover_move_pending=0;
         }
         if running && puppy_live_poll() {dirty=1;}
         if running && puppy_motion_tick() {dirty=1;}
@@ -1062,5 +1288,6 @@ fn puppy_editor(path,source,project,report) {
     puppy_workspace_clear_parent();
     puppy_sheet_close();puppy_step_clear();puppy_join_end_drag();puppy_join_select(0);puppy_split_ellipse_clear();
     if puppy_pending_title {puppy_drop(puppy_pending_title);}
+    if puppy_title_prefix {puppy_drop(puppy_title_prefix);puppy_title_prefix=0;}
     puppy_forget_click();puppy_end_isolation();puppy_clear_pick();puppy_trim(puppy_root);puppy_rename_drop_path();puppy_sketch_face_cache_free();puppy_infer_close();if puppy_disk {puppy_drop(puppy_disk);}if puppy_status {puppy_drop(puppy_status);}puppy_view_close();return 0;
 }

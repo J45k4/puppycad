@@ -72,13 +72,21 @@ TOOLS = [
     },
     {
         "name": "cad_query",
-        "description": "Query live evaluated 3D geometry: scene bounding box, per-body/occurrence bounding boxes and sizes in mm, colors/materials, current selection, optional edge/face pick references, or electrical netlist & ERC.",
+        "description": "Query live evaluated 3D geometry: scene bounding box, per-body/occurrence bounding boxes and sizes in mm, colors/materials, current selection, optional edge/face pick references, electrical netlist & ERC, PCB boards & DRC, or Bill of Materials (BOM).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "include_edges": {"type": "boolean", "description": "Optional: include sharp edge references (index, a, b, length_mm) per part."},
                 "include_faces": {"type": "boolean", "description": "Optional: include planar/cylindrical face references per part."},
                 "include_netlist": {"type": "boolean", "description": "Optional: include the electrical netlist and live ERC diagnostic report."},
+                "include_pcb": {"type": "boolean", "description": "Optional: include PCB boards and live DRC diagnostic report."},
+                "include_bom": {"type": "boolean", "description": "Optional: include the structured Bill of Materials (mechanical parts, actuators/smart servos, PCBs, electrical components, hardware)."},
+                "include_mrc": {"type": "boolean", "description": "Optional: include mechanical connection spec and live MRC-L/MRC-P verification report."},
+                "sweep_joints": {"type": "boolean", "description": "Optional (with include_mrc): sweep all limited revolute/prismatic mates for BVH mesh collisions."},
+                "board": {"type": "string", "description": "Optional PCB board ID or name for DRC."},
+                "assembly": {"type": "string", "description": "Optional assembly ID or name for BOM or MRC scoping."},
+                "animation": {"type": "string", "description": "Optional (with include_mrc): animation clip name to sweep for BVH mesh collisions."},
+                "samples": {"type": "integer", "description": "Optional (with include_mrc): sample count per swept joint or animation."},
             },
             "additionalProperties": False,
         },
@@ -93,6 +101,8 @@ TOOLS = [
                 "b": {"type": "string", "description": "Optional ID or name of the second part or occurrence."},
                 "animation": {"type": "string", "description": "Optional animation ID/name to collision-sweep across its duration."},
                 "samples": {"type": "integer", "description": "Optional sample count for animation sweep (default 16, max 32)."},
+                "mesh": {"type": "boolean", "description": "Optional: use exact BVH triangle-mesh overlap instead of AABB bounds."},
+                "clearance": {"type": "boolean", "description": "Optional: compute exact BVH minimum surface-to-surface clearance in mm."},
             },
             "additionalProperties": False,
         },
@@ -106,7 +116,12 @@ TOOLS = [
             "extrude (endCondition/flip/targetId), revolve, loft, fillet, chamfer, edge_finish, suppress_feature, delete_feature, rollback, "
             "insert_occurrence (scale/color/material), move_occurrence, remove_occurrence, replace_occurrence_part, ground_occurrence, add_mate, remove_mate, drive_mate, solve_assembly, "
             "set_mate_limits, create_animation, delete_animation, set_keyframe, open_motion, "
-            "add_net_class, remove_net_class, add_component, remove_component, add_net, remove_net, connect_pin, disconnect_pin, set_pin_no_connect, open_netlist, "
+            "add_net_class, remove_net_class, add_component, remove_component, add_net, remove_net, connect_pin, disconnect_pin, set_pin_no_connect, open_netlist, generate_schematic, place_symbol, wire_pins, open_schematic, "
+            "generate_pcb, set_board_outline, place_footprint, add_track, remove_track, add_via, add_mounting_hole, add_copper_zone, add_pcb_text, update_pcb_text, remove_pcb_text, auto_route_pcb (preserveExisting), sync_pcb_to_3d, open_pcb (focusComponent|focusNet), focus_pcb_item, "
+            "set_bom_meta (target|part|actuator|board|component, manufacturer, part_number, supplier, supplier_sku, procurement, unit_cost), add_bom_item, remove_bom_item, open_bom, "
+            "set_mech_rules, add_mount_interface, remove_mount_interface, add_mech_connection, remove_mech_connection, open_mrc, "
+            "set_mesh_budget, import_step, add_pipe_sweep, add_hardware, "
+            "import_footprint, add_land_pattern, set_board_stackup, add_keepout, add_registration_check, set_footprint_model, export_pcb_fab, export_section, "
             "set_collision, set_appearance (material|color), set_plane_visibility, set_camera, view (iso|top|front|right|back|left|bottom|fit), undo, redo, save."
         ),
         "inputSchema": {
@@ -164,17 +179,18 @@ TOOLS = [
                     "type": "string",
                     "description": "Optional output PNG path (defaults to a temporary file).",
                 },
+                "studio": {"type": "boolean", "description": "Render on a light studio background."},
             },
         },
     },
     {
         "name": "cad_export",
-        "description": "Export a saved .pcad or .json file to .step, .stl, .3mf, .pdf, .net (KiCad netlist), or .net.json (JSON netlist + ERC) (with optional assembly selector), pack/unpack between binary .pcad and .json, or inspect container headers.",
+        "description": "Export a saved .pcad or .json file to .step, .stl, .3mf, .pdf, .net (KiCad netlist), .net.json (JSON netlist + ERC), .kicad_pcb (KiCad 8 board), .bom.csv, .csv, or .bom.json (with optional assembly selector), pack/unpack between binary .pcad and .json, or inspect container headers.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "input": {"type": "string", "description": "Input .pcad or .json path (defaults to currently open GUI file)."},
-                "output": {"type": "string", "description": "Output file path (.step, .stl, .3mf, .pdf, .net, .net.json, .pcad, or .json). Required except for mode='inspect'."},
+                "output": {"type": "string", "description": "Output file path (.step, .stl, .3mf, .pdf, .net, .net.json, .kicad_pcb, .bom.csv, .csv, .bom.json, .pcad, or .json). Required except for mode='inspect'."},
                 "mode": {
                     "type": "string",
                     "enum": ["export", "pack", "unpack", "inspect"],
@@ -205,6 +221,32 @@ def handle_tool_call(name: str, args: dict) -> dict:
             payload["include_faces"] = True
         if args.get("include_netlist"):
             payload["include_netlist"] = True
+        if args.get("include_pcb"):
+            payload["include_pcb"] = True
+        if args.get("include_bom"):
+            payload["include_bom"] = True
+        if args.get("include_mrc"):
+            payload["include_mrc"] = True
+        if args.get("sweep_joints"):
+            payload["sweep_joints"] = True
+        if args.get("board"):
+            payload["board"] = args["board"]
+        if args.get("assembly"):
+            payload["assembly"] = args["assembly"]
+        if args.get("animation"):
+            payload["animation"] = args["animation"]
+        if args.get("samples") is not None:
+            payload["samples"] = args["samples"]
+        if args.get("include_pdn"):
+            payload["include_pdn"] = True
+        if args.get("pdn") is not None:
+            payload["pdn"] = args["pdn"]
+        if args.get("include_section"):
+            payload["include_section"] = True
+        if args.get("axis"):
+            payload["axis"] = args["axis"]
+        if args.get("offsetMm") is not None:
+            payload["offsetMm"] = args["offsetMm"]
         res = live_rpc(payload)
         return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}], "isError": not res.get("ok")}
     if name == "cad_measure":
@@ -217,6 +259,20 @@ def handle_tool_call(name: str, args: dict) -> dict:
             payload["animation"] = args["animation"]
         if args.get("samples") is not None:
             payload["samples"] = args["samples"]
+        if args.get("include_pdn"):
+            payload["include_pdn"] = True
+        if args.get("pdn") is not None:
+            payload["pdn"] = args["pdn"]
+        if args.get("include_section"):
+            payload["include_section"] = True
+        if args.get("axis"):
+            payload["axis"] = args["axis"]
+        if args.get("offsetMm") is not None:
+            payload["offsetMm"] = args["offsetMm"]
+        if args.get("mesh"):
+            payload["mesh"] = True
+        if args.get("clearance"):
+            payload["clearance"] = True
         res = live_rpc(payload)
         return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}], "isError": not res.get("ok")}
     if name == "cad_apply":
@@ -238,7 +294,7 @@ def handle_tool_call(name: str, args: dict) -> dict:
     if name == "cad_screenshot":
         out_path = args.get("out") or str(Path(tempfile.gettempdir()) / f"puppycad-mcp-{os.getpid()}.png")
         payload = {"cmd": "screenshot", "out": out_path}
-        for key in ("view", "yaw", "pitch", "roll", "zoom", "pan", "orthographic", "fit"):
+        for key in ("view", "yaw", "pitch", "roll", "zoom", "pan", "orthographic", "fit", "studio"):
             if key in args and args[key] is not None:
                 payload[key] = args[key]
         res = live_rpc(payload)

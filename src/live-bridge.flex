@@ -1,6 +1,7 @@
 // Native local AF_UNIX live bridge for AI agents (CLI, MCP, SDK) <-> open PuppyCAD GUI.
 // Strictly local (0600 owner-only socket). Every agent batch commits as one Undo step.
 import "live-ops.flex";
+import "cad-library.flex";
 
 global puppy_live_fd=-1;
 global puppy_live_sock_path=0;
@@ -186,6 +187,7 @@ fn puppy_live_apply_view_preset(preset) {
 }
 
 fn puppy_live_cmd_status(project) {
+    puppy_pcb3d_cam_sync(project);
     let out=puppy_live_ok();
     cg_j_int(out,"pid",syscall(39,0,0,0,0,0,0));
     if puppy_live_sock_path {cg_j_text(out,"socket",puppy_live_sock_path+24);}
@@ -293,6 +295,40 @@ fn puppy_live_cmd_query(project,req) {
         else {j_add(out,"netlist",j_object());}
         j_add(out,"erc",puppy_netlist_check(project));
     }
+    if j_value(j_get(req,"include_pcb")) {
+        let elec=puppy_netlist_electrical(project);
+        let bs=puppy_pcb_boards(elec);
+        if bs {j_add(out,"pcb",j_parse(j_encode(bs)));}
+        else {j_add(out,"pcb",j_array());}
+        j_add(out,"drc",puppy_pcb_check(project,j_string(req,"board")));
+        let scid="";
+        if puppy_pcb3d_sel_kind==1 && puppy_pcb3d_sel_id {scid=puppy_pcb3d_sel_id+24;}
+        else if puppy_pcb_sel_ids {let sa=pc_first(j_parse(puppy_pcb_sel_ids+24));if sa {scid=j_value(sa);}}
+        let snid="";
+        if puppy_pcb3d_sel_kind==2 && puppy_pcb3d_sel_id {snid=puppy_pcb3d_sel_id+24;}
+        else if puppy_pcb_sel_net_id {snid=puppy_pcb_sel_net_id+24;}
+        if scid && m_len(scid) {cg_j_text(out,"selectedComponentId",scid);}
+        if snid && m_len(snid) {cg_j_text(out,"selectedNetId",snid);}
+    }
+    if j_value(j_get(req,"include_bom")) {
+        let bom_report=puppy_bom_build(project,j_string(req,"assembly"));
+        if bom_report {j_add(out,"bom",bom_report);}
+    }
+    if j_value(j_get(req,"include_mrc")) {
+        let mech=puppy_mrc_mechanical(project);
+        if mech {j_add(out,"mechanical",j_parse(j_encode(mech)));}
+        else {j_add(out,"mechanical",j_object());}
+        let sw=j_value(j_get(req,"sweep_joints"))!=0;
+        let anim=j_string(req,"animation");
+        let samp=j_integer(req,"samples");
+        j_add(out,"mrc",puppy_mrc_check(project,j_string(req,"assembly"),sw,anim,samp));
+    }
+    if j_value(j_get(req,"include_pdn")) {
+        j_add(out,"pdn",puppy_pdn_solve(project,req));
+    }
+    if j_value(j_get(req,"include_section")) {
+        j_add(out,"section",puppy_section_slice(project,req));
+    }
     return out;
 }
 
@@ -355,7 +391,7 @@ fn puppy_live_exec_op(doc,op,flags_out) {
         let sel=pc_item_path_json(j_get(doc,"items"),j_string(target,"id"));
         if !sel {cg_fail("Cannot resolve item path");return 0;}
         cg_j_set(doc,"selectedPath",sel);
-        puppy_netlist_open=0;puppy_toolbar_dirty=1;
+        puppy_netlist_open=0;puppy_sch_open=0;puppy_pcb_open=0;puppy_pcb3d_cam_leave();puppy_bom_open=0;puppy_mrc_open=0;puppy_toolbar_dirty=1;
         store64(flags_out,1);store64(flags_out+8,1);
         return doc;
     }
@@ -383,9 +419,44 @@ fn puppy_live_exec_op(doc,op,flags_out) {
         || m_eq(kind,"add_component") || m_eq(kind,"remove_component")
         || m_eq(kind,"add_net") || m_eq(kind,"remove_net")
         || m_eq(kind,"connect_pin") || m_eq(kind,"disconnect_pin")
-        || m_eq(kind,"set_pin_no_connect") || m_eq(kind,"open_netlist") {
+        || m_eq(kind,"set_pin_no_connect") || m_eq(kind,"open_netlist")
+        || m_eq(kind,"generate_schematic") || m_eq(kind,"place_symbol")
+        || m_eq(kind,"wire_pins") || m_eq(kind,"open_schematic") {
         return puppy_live_exec_netlist_op(doc,op,flags_out);
     }
+    if m_eq(kind,"generate_pcb") || m_eq(kind,"set_board_outline")
+        || m_eq(kind,"place_footprint") || m_eq(kind,"add_track")
+        || m_eq(kind,"remove_track") || m_eq(kind,"add_via")
+        || m_eq(kind,"add_mounting_hole") || m_eq(kind,"add_copper_zone")
+        || m_eq(kind,"add_pcb_text") || m_eq(kind,"update_pcb_text") || m_eq(kind,"remove_pcb_text")
+        || m_eq(kind,"auto_route_pcb") || m_eq(kind,"sync_pcb_to_3d") || m_eq(kind,"open_pcb") || m_eq(kind,"focus_pcb_item") {
+        return puppy_live_exec_pcb_op(doc,op,flags_out);
+    }
+    if m_eq(kind,"set_bom_meta") || m_eq(kind,"add_bom_item")
+        || m_eq(kind,"remove_bom_item") || m_eq(kind,"open_bom") {
+        return puppy_live_exec_bom_op(doc,op,flags_out);
+    }
+    if m_eq(kind,"set_mech_rules") || m_eq(kind,"add_mount_interface")
+        || m_eq(kind,"remove_mount_interface") || m_eq(kind,"add_mech_connection")
+        || m_eq(kind,"remove_mech_connection") || m_eq(kind,"add_joint_type")
+        || m_eq(kind,"remove_joint_type") || m_eq(kind,"open_mrc") {
+        return puppy_live_exec_mrc_op(doc,op,flags_out);
+    }
+    if m_eq(kind,"set_mesh_budget") || m_eq(kind,"import_step")
+        || m_eq(kind,"add_pipe_sweep") || m_eq(kind,"add_hardware") {
+        return puppy_live_exec_cad_lib_op(doc,op,flags_out);
+    }
+    if m_eq(kind,"add_coupling") || m_eq(kind,"remove_coupling") {
+        return puppy_couplings_exec_op(doc,op,flags_out);
+    }
+    if m_eq(kind,"import_footprint") {return puppy_pcb_exec_import_footprint(doc,op,flags_out);}
+    if m_eq(kind,"add_land_pattern") {return puppy_pcb_exec_add_land_pattern(doc,op,flags_out);}
+    if m_eq(kind,"set_board_stackup") {return puppy_pcb_exec_set_stackup(doc,op,flags_out);}
+    if m_eq(kind,"add_keepout") {return puppy_pcb_exec_add_keepout(doc,op,flags_out);}
+    if m_eq(kind,"add_registration_check") {return puppy_pcb_exec_add_reg_check(doc,op,flags_out);}
+    if m_eq(kind,"set_footprint_model") {return puppy_pcb_exec_set_footprint_model(doc,op,flags_out);}
+    if m_eq(kind,"export_pcb_fab") {return puppy_pcb_exec_export_fab(doc,op,flags_out);}
+    if m_eq(kind,"export_section") {return puppy_section_exec_op(doc,op,flags_out);}
     if m_eq(kind,"set_appearance") {
         let want=j_string(op,"target");
         let target=0;
@@ -430,7 +501,39 @@ fn puppy_live_exec_op(doc,op,flags_out) {
         let active=cad_project_item(doc);
         if active && m_eq(j_string(active,"type"),"assembly") {target=puppy_live_find_instance(active,want);}
         if !target {target=puppy_live_find_item_by_id_or_name(j_get(doc,"items"),want);}
-        if !target {cg_fail("Target not found");return 0;}
+        if !target {
+            let elec=puppy_netlist_electrical(doc);
+            if elec {
+                if m_eq(want,"electrical") || m_eq(want,"Electrical") || (m_len(j_string(elec,"name")) && m_eq(want,j_string(elec,"name"))) {
+                    puppy_electrical_rename_apply(doc,elec,nm);
+                    store64(flags_out,1);return doc;
+                }
+                let bs=j_get(elec,"boards");
+                if bs && j_kind(bs)==3 {
+                    let b=pc_first(bs);
+                    while b {
+                        if m_eq(j_string(b,"id"),want) || m_eq(j_string(b,"name"),want) {
+                            puppy_board_rename_apply(doc,b,nm);
+                            store64(flags_out,1);return doc;
+                        }
+                        b=load64(b+24);
+                    }
+                }
+                let pcb=j_get(elec,"pcb");
+                if pcb && j_kind(pcb)==4 && (m_eq(j_string(pcb,"id"),want) || m_eq(j_string(pcb,"name"),want)) {
+                    puppy_board_rename_apply(doc,pcb,nm);
+                    store64(flags_out,1);return doc;
+                }
+                let found=puppy_sch_find_sheet(elec,want);
+                if !found {found=puppy_netlist_find_net(elec,want);}
+                if !found {found=puppy_netlist_find_class(elec,want);}
+                if found {
+                    cg_j_text(found,"name",nm);
+                    store64(flags_out,1);return doc;
+                }
+            }
+            cg_fail("Target not found");return 0;
+        }
         cg_j_text(target,"name",nm);
         store64(flags_out,1);return doc;
     }
@@ -456,7 +559,7 @@ fn puppy_live_handle(req_text) {
     let req=j_parse(req_text);
     if !req || j_kind(req)!=4 {return puppy_live_err("Invalid JSON request");}
     let cmd=j_string(req,"cmd");
-    let project=cad_project_open(puppy_history+24);
+    let project=puppy_project_ro();
     if m_eq(cmd,"status") {return puppy_live_cmd_status(project);}
     if m_eq(cmd,"inspect") {return puppy_live_cmd_inspect(project,req);}
     if m_eq(cmd,"query") {return puppy_live_cmd_query(project,req);}
@@ -478,6 +581,7 @@ fn puppy_live_handle(req_text) {
         let out=puppy_live_ok();cg_j_text(out,"status","Redone");return out;
     }
     if m_eq(cmd,"view") {
+        puppy_pcb3d_cam_sync(project);
         let preset=j_string(req,"preset");if !m_len(preset) {preset="fit";}
         if !puppy_live_apply_view_preset(preset) {return puppy_live_err("Unknown view preset");}
         puppy_live_dirty=1;
@@ -485,6 +589,7 @@ fn puppy_live_handle(req_text) {
     }
     if m_eq(cmd,"camera") {
         cg_begin();
+        puppy_pcb3d_cam_sync(project);
         if !puppy_live_apply_camera(req) {return puppy_live_err(cg_error);}
         puppy_live_dirty=1;
         let out=puppy_live_ok();
@@ -496,9 +601,13 @@ fn puppy_live_handle(req_text) {
         let path=j_string(req,"out");
         if !m_len(path) {return puppy_live_err("Missing 'out' PNG path");}
         cg_begin();
+        puppy_pcb3d_cam_sync(project);
         if !puppy_live_apply_camera(req) {return puppy_live_err(cg_error);}
+        if j_value(j_get(req,"studio")) {puppy_studio_bg=1;}
         puppy_draw_frame(0);
-        if !puppy_live_capture_png(path) {return puppy_live_err("Failed to capture PNG");}
+        let shot_ok=puppy_live_capture_png(path);
+        puppy_studio_bg=0;
+        if !shot_ok {return puppy_live_err("Failed to capture PNG");}
         let out=puppy_live_ok();
         cg_j_text(out,"path",path);
         cg_j_int(out,"width",puppy_last_shot_w);
@@ -554,13 +663,21 @@ fn puppy_live_handle(req_text) {
             let cur=cad_project_open(puppy_history+24);
             if puppy_motion_open {
                 let cl=puppy_motion_active_clip(cur);
-                if cl && puppy_motion_col_on {puppy_motion_sweep_clip(cur,cl,16,puppy_motion_limits_on);}
+                if cl && puppy_motion_col_on {puppy_motion_sweep_clip(cur,cl,9,puppy_motion_limits_on);}
                 if cl {puppy_motion_apply_preview(cur);}
             }else {puppy_motion_restore_preview(cur);}
             puppy_toolbar_dirty=1;puppy_live_dirty=1;
         }
         if puppy_netlist_sync_pending {
             puppy_netlist_sync_pending=0;
+            puppy_toolbar_dirty=1;puppy_live_dirty=1;
+        }
+        if puppy_sch_sync_pending {
+            puppy_sch_sync_pending=0;
+            puppy_toolbar_dirty=1;puppy_live_dirty=1;
+        }
+        if puppy_pcb_sync_pending {
+            puppy_pcb_sync_pending=0;
             puppy_toolbar_dirty=1;puppy_live_dirty=1;
         }
         if load64(flags+16) || j_value(j_get(req,"save")) {puppy_save(cad_project_open(puppy_history+24));}

@@ -38,7 +38,7 @@ global PUPPY_PANEL_RESIZE_HIT=4;
 
 fn puppy_objects_button(x) {
     let left=12;if puppy_isolated {left=108;}
-    let project=cad_project_open(puppy_history+24);
+    let project=puppy_project_ro();
     let bw=76;
     if !puppy_draft && !cad_project_is_studio(project) && cad_project_part(project)
         && !puppy_workspace_toolbar_compact(project,gui_width(load64(puppy_device))) {bw=34;}
@@ -382,7 +382,10 @@ fn puppy_panel_rows(project,parts) {
     puppy_panel_group(rows,fields,2,"Driving fields");return rows;
 }
 // The same row height and limits drive the drawing, scrolling and hit targets.
-fn puppy_panel_capacity(h) {return puppy_limit((h-48-118)/28,0,200);}
+fn puppy_panel_capacity(h) {
+    if (puppy_definition || puppy_pick_id) && h>=175 {return puppy_limit((h-48-118)/28,0,200);}
+    return puppy_limit((h-48-4)/28,0,200);
+}
 fn puppy_panel_offset(rows,h) {
     let last=cg_count(rows)-puppy_panel_capacity(h);if last<0 {last=0;}
     puppy_tree_scroll=puppy_limit(puppy_tree_scroll,0,last);return puppy_tree_scroll;
@@ -500,7 +503,7 @@ fn puppy_panel_inspector(rgb,w,h,part,project) {
     }return 1;
 }
 fn puppy_panel_build(w,h) {
-    let project=cad_project_open(puppy_history+24);let parts=j_parse(puppy_catalog+24);
+    let project=puppy_project_ro();let parts=j_parse(puppy_catalog+24);
     let rows=puppy_panel_rows(project,parts);let first=puppy_panel_offset(rows,h);let query=puppy_query();
     let rgb=m_take(w*h*4);puppy_ui_rect(rgb,w,h,0,0,w,h,32,45,49);
     puppy_ui_rect(rgb,w,h,10,8,w-20,31,20,30,34);
@@ -644,18 +647,30 @@ fn puppy_objects_event(event) {
                 return 1;
             }puppy_design_focus=0;puppy_design_click_time=0;puppy_search_focus(0);
         }
-        if inside && kind==GUI_WHEEL && puppy_design_open {puppy_design_scroll=puppy_design_scroll-gui_event_dy(event)*3;puppy_tree_dirty=1;return 1;}
+        if inside && kind==GUI_WHEEL && puppy_design_open {
+            if !puppy_design_last_count {
+                let project=puppy_project_ro();
+                let rows=puppy_design_rows(project);
+                puppy_design_last_count=cg_count(rows);
+                puppy_design_last_has_footer=puppy_design_has_footer(rows)!=0;
+            }
+            let cap=puppy_design_capacity_for(gui_height(load64(puppy_device))-76,puppy_design_last_has_footer);
+            let max=puppy_design_last_count-cap;if max<0 {max=0;}
+            let next_sc=puppy_limit(puppy_design_scroll-gui_event_dy(event)*3,0,max);
+            if next_sc!=puppy_design_scroll {puppy_design_scroll=next_sc;puppy_tree_dirty=1;return 1;}
+            return 0;
+        }
         if kind==GUI_KEY_DOWN && puppy_design_focus && puppy_sheet_setting<0 && !puppy_search_active && !(gui_event_modifiers(event)&0x3c3) {
             let key=gui_event_code(event);
             if key==76 && puppy_design_open && !puppy_assembly_choice_kind {
-                let project=cad_project_open(puppy_history+24);
+                let project=puppy_project_ro();
                 let row=puppy_design_selected(puppy_design_rows(project));
                 if row && m_eq(load64(row+16),"geometry") && puppy_design_owner(row)==cad_project_part(project) {
                     return puppy_design_delete_geometry(project,row);
                 }
             }
             if key==59 && puppy_design_open && !puppy_assembly_choice_kind {
-                let project=cad_project_open(puppy_history+24);
+                let project=puppy_project_ro();
                 if !puppy_active_field(project) {
                     let row=puppy_design_selected(puppy_design_rows(project));
                     if puppy_design_renameable(row) {return puppy_rename_item_begin(project,row);}
@@ -679,7 +694,7 @@ fn puppy_objects_event(event) {
     if puppy_definition && puppy_copy_focus && !puppy_search_active && kind==GUI_KEY_DOWN && !(gui_event_modifiers(event)&0x3c3) {
         let key=gui_event_code(event);
         if key==GUI_KEY_RIGHT || key==GUI_KEY_LEFT || key==40 || key==88 {
-            let project=cad_project_open(puppy_history+24);let copies=puppy_part_copies(j_parse(puppy_catalog+24));
+            let project=puppy_project_ro();let copies=puppy_part_copies(j_parse(puppy_catalog+24));
             if key==40 || key==88 {return puppy_copy_isolate(project,copies);}
             let step=1;if key==GUI_KEY_LEFT {step=-1;}
             return puppy_copy_choose(project,copies,puppy_copy_index+step);

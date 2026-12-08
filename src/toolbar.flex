@@ -3,6 +3,8 @@
 import "gui/text/font.flex";
 import "text-input.flex";
 global puppy_toolbar_font=0;
+global puppy_ui_fb=0;
+global puppy_ui_fb_cap=0;
 global puppy_toolbar_context=0;
 global puppy_toolbar_program=0;
 global puppy_toolbar_vao=0;
@@ -16,6 +18,8 @@ global puppy_breadcrumb_assembly_right=0;
 global puppy_breadcrumb_part_left=0;
 global puppy_breadcrumb_part_right=0;
 global puppy_toolbar_hover_id=0;
+global puppy_toolbar_hover_cx=0;
+global puppy_toolbar_hover_text=0;
 
 fn puppy_toolbar_open() {
     puppy_toolbar_context=tf_context();
@@ -33,13 +37,37 @@ fn puppy_toolbar_open() {
 fn puppy_bar_rect(rgb,w,x,y,width,height,r,g,b) {
     return puppy_ui_rect(rgb,w,76,x,y,width,height,r,g,b);
 }
+// Persistent RGBA scratch surface for full-canvas 2D panels. The per-frame
+// scratch arena caps a single allocation at 16 MB, which ultrawide / 4K windows exceed.
+fn puppy_ui_framebuffer(bytes) {
+    if bytes<=0 || bytes>268435456 {return 0;}
+    if puppy_ui_fb && bytes<=puppy_ui_fb_cap {return puppy_ui_fb;}
+    let cap=(bytes+65535)/65536*65536;
+    let next=alloc(cap);
+    if next<=0 {return 0;}
+    if puppy_ui_fb {syscall(11,puppy_ui_fb,puppy_ui_fb_cap,0,0,0,0);}
+    puppy_ui_fb=next;puppy_ui_fb_cap=cap;
+    return puppy_ui_fb;
+}
+fn puppy_ui_framebuffer_free() {
+    if puppy_ui_fb {syscall(11,puppy_ui_fb,puppy_ui_fb_cap,0,0,0,0);puppy_ui_fb=0;puppy_ui_fb_cap=0;}
+    return 1;
+}
 fn puppy_ui_rect(rgb,w,h,x,y,width,height,r,g,b) {
-    let row=y;if row<0 {row=0;}while row<y+height && row<h {
-        let col=x;if col<0 {col=0;}while col<x+width && col<w {
-            let pixel=rgb+(row*w+col)*4;
-            store8(pixel,r);store8(pixel+1,g);store8(pixel+2,b);store8(pixel+3,255);
-            col=col+1;
-        }
+    let x0=x;if x0<0 {x0=0;}
+    let y0=y;if y0<0 {y0=0;}
+    let x1=x+width;if x1>w {x1=w;}
+    let y1=y+height;if y1>h {y1=h;}
+    if x1<=x0 || y1<=y0 {return 0;}
+    let px32=(r&255)|((g&255)<<8)|((b&255)<<16)|(255<<24);
+    let px64=px32|(px32<<32);
+    let row=y0;
+    while row<y1 {
+        let p=rgb+(row*w+x0)*4;
+        let end=rgb+(row*w+x1)*4;
+        let end8=end-7;
+        while p<end8 {store64(p,px64);p=p+8;}
+        if p<end {store8(p,r);store8(p+1,g);store8(p+2,b);store8(p+3,255);}
         row=row+1;
     }
     return 0;
@@ -1365,8 +1393,12 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
     if x>=164 && x<180 {return cg_v(303,172,"File options (Save as, Rename, New)");}
     if (puppy_draft || puppy_camera_available()) && x>=w-46 && x<w-12 {return cg_v(4,w-29,"Fit view (Home)");}
     if cad_project_is_studio(project) && !puppy_draft {
+        let bom_x=w-192;if j_get(project,"electrical") {bom_x=w-270;}
+        if x>=bom_x && x<bom_x+54 {
+            return cg_v(49,bom_x+27,"Bill of Materials — parts, hardware & procurement");
+        }
         if j_get(project,"electrical") && x>=w-210 && x<w-138 {
-            return cg_v(48,w-174,"Netlist — inspect electrical components, nets, and ERC");
+            return cg_v(48,w-174,"Circuit — schematic, netlist, components, and ERC");
         }
         return 0;
     }
@@ -1374,7 +1406,9 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
         if x>=194 && x<228 {return cg_v(42,211,"Fastened mate — lock two parts rigidly together");}
         if x>=234 && x<268 {return cg_v(43,251,"Revolute mate — rotate around one shared axis");}
         if x>=274 && x<308 {return cg_v(44,291,"Slider mate — slide along one axis");}
-        if x>=w-242 && x<w-170 {return cg_v(48,w-206,"Netlist — inspect & edit electrical components, nets, and ERC");}
+        if x>=w-362 && x<w-308 {return cg_v(50,w-335,"Mechanical Rules Check — mount holes, clearances & BVH collisions");}
+        if x>=w-302 && x<w-248 {return cg_v(49,w-275,"Bill of Materials — parts, servos, PCBs & hardware");}
+        if x>=w-242 && x<w-170 {return cg_v(48,w-206,"Circuit — schematic, netlist, components, and ERC");}
         if x>=w-164 && x<w-92 {return cg_v(47,w-128,"Motion timeline — keyframe & play assembly animations");}
         if x>=w-86 && x<w-52 {
             if puppy_collision_mode {return cg_v(41,w-69,"Collision stop: ON (K)");}
@@ -1404,7 +1438,8 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
             if x>=sx+36 && x<sx+66 {return cg_v(37,sx+51,"Increase value (+)");}
             if x>=sx+72 && x<sx+106 {return cg_v(38,sx+89,"Set value (F2)");}
         }
-        if x>=w-204 && x<w-132 {return cg_v(48,w-168,"Netlist — inspect & edit electrical components, nets, and ERC");}
+        if x>=w-264 && x<w-210 {return cg_v(49,w-237,"Bill of Materials — parts, servos, PCBs & hardware");}
+        if x>=w-204 && x<w-132 {return cg_v(48,w-168,"Circuit — schematic, netlist, components, and ERC");}
         if !puppy_empty && x>=w-126 && x<w-92 {return cg_v(39,w-109,"Export STL (Ctrl+E)");}
         if !puppy_empty && x>=w-86 && x<w-52 {return cg_v(40,w-69,"Export STEP (Ctrl+Shift+E)");}
         return 0;
@@ -1449,6 +1484,17 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
 fn puppy_toolbar_hover_update(project,w,x,y) {
     let info=puppy_toolbar_hover_info(project,w,x,y);
     let id=0;if info {id=load64(info);}
+    if !id {
+        if puppy_toolbar_hover_text {puppy_drop(puppy_toolbar_hover_text);puppy_toolbar_hover_text=0;}
+        puppy_toolbar_hover_cx=0;
+    }else {
+        puppy_toolbar_hover_cx=load64(info+8);
+        let txt=load64(info+16);
+        if !puppy_toolbar_hover_text || !m_eq(puppy_toolbar_hover_text+24,txt) {
+            if puppy_toolbar_hover_text {puppy_drop(puppy_toolbar_hover_text);}
+            puppy_toolbar_hover_text=puppy_snapshot(txt);
+        }
+    }
     if id==puppy_toolbar_hover_id {return 0;}
     puppy_toolbar_hover_id=id;puppy_toolbar_dirty=1;return 1;
 }
@@ -1670,7 +1716,7 @@ fn puppy_toolbar_build(w) {
         let rgb=m_take(w*76*4);puppy_reader_bar(rgb,w);puppy_ui_upload(rgb,w,76);
         puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
     }
-    let project=cad_project_open(puppy_history+24);
+    let project=puppy_project_ro();
     let part=cad_project_item(project);let feature=puppy_feature(project);
     let rgb=m_take(w*76*4);puppy_bar_rect(rgb,w,0,0,w,76,30,43,47);
     puppy_bar_rect(rgb,w,0,75,w,1,73,96,95);
@@ -1839,10 +1885,12 @@ fn puppy_toolbar_build(w) {
             let pins=j_get(j_get(project,"assembly"),"fixed_instances");let label="Fix";if j_get(pins,puppy_pick_id+24) {label="Unfix";}
             puppy_bar_button(rgb,w,452,97,label);left=557;
         }
-        let label_right=w-140;
-        if j_get(project,"electrical") {label_right=w-218;}
+        let label_right=w-198;
+        if j_get(project,"electrical") {label_right=w-276;}
         puppy_bar_text(rgb,w,left,60,puppy_studio_label(project),label_right);
-        if j_get(project,"electrical") {puppy_bar_pill(rgb,w,w-210,72,puppy_netlist_open,48,"Netlist",14);}
+        let bom_x=w-192;if j_get(project,"electrical") {bom_x=w-270;}
+        puppy_bar_pill(rgb,w,bom_x,54,puppy_bom_open,49,"BOM",10);
+        if j_get(project,"electrical") {puppy_bar_pill(rgb,w,w-210,72,puppy_sch_open,48,"Circuit",16);}
     }else if puppy_draft && puppy_revolve_axis {
         puppy_bar_button(rgb,w,194,76,"X axis");puppy_bar_button(rgb,w,278,76,"Y axis");puppy_bar_button(rgb,w,362,76,"Cancel");
     }else if puppy_draft && puppy_curves_page {puppy_curve_bar(project,rgb,w,-1);}
@@ -1895,9 +1943,11 @@ fn puppy_toolbar_build(w) {
             puppy_bar_rect(rgb,w,316,45,1,20,68,92,96);
             puppy_bar_icon_only(rgb,w,324,30,45,puppy_icon_minus(),0);
             puppy_bar_icon_only(rgb,w,360,30,46,puppy_icon_plus(),0);
-            puppy_bar_text(rgb,w,398,60,puppy_servo_label(data,servo),w-250);
+            puppy_bar_text(rgb,w,398,60,puppy_servo_label(data,servo),w-370);
         }
-        puppy_bar_pill(rgb,w,w-242,72,puppy_netlist_open,48,"Netlist",14);
+        puppy_bar_pill(rgb,w,w-362,54,puppy_mrc_open,50,"MRC",11);
+        puppy_bar_pill(rgb,w,w-302,54,puppy_bom_open,49,"BOM",10);
+        puppy_bar_pill(rgb,w,w-242,72,puppy_sch_open,48,"Circuit",16);
         puppy_bar_pill(rgb,w,w-164,72,puppy_motion_open,47,"Motion",11);
         puppy_bar_icon_only(rgb,w,w-86,34,41,puppy_icon_collision(),puppy_collision_mode);
     }else if is_part {
@@ -1931,9 +1981,10 @@ fn puppy_toolbar_build(w) {
             puppy_bar_icon_only(rgb,w,sx+36,30,37,puppy_icon_plus(),0);
             puppy_bar_icon_only(rgb,w,sx+72,34,38,puppy_icon_set_value(),0);
             let label=m_cat(j_string(feature,"name"),m_cat(" / ",m_cat(puppy_field(feature),m_cat("   ",m_cat(puppy_display_dimension(project,feature),puppy_property_unit(feature,puppy_property))))));
-            puppy_bar_text(rgb,w,sx+116,60,label,w-212);
+            puppy_bar_text(rgb,w,sx+116,60,label,w-272);
         }
-        puppy_bar_pill(rgb,w,w-204,72,puppy_netlist_open,48,"Netlist",14);
+        puppy_bar_pill(rgb,w,w-264,54,puppy_bom_open,49,"BOM",10);
+        puppy_bar_pill(rgb,w,w-204,72,puppy_sch_open,48,"Circuit",16);
         if !puppy_empty {
             puppy_bar_icon_only(rgb,w,w-126,34,39,puppy_icon_export(),0);
             puppy_bar_icon_only(rgb,w,w-86,34,40,puppy_icon_step(),0);
@@ -1982,6 +2033,13 @@ fn puppy_ui_upload(rgb,w,h) {
     ffi_call_words(gui_gl_cached_proc(load64(puppy_device),"glTexImage2D"),args);
     render_gl(puppy_device,"glTexParameteri",0x0de1,0x2801,0x2600,0,0,0);
     render_gl(puppy_device,"glTexParameteri",0x0de1,0x2800,0x2600,0,0,0);
+    return 1;
+}
+fn puppy_ui_upload_sub(rgb,w,h) {
+    let args=m_take(88);gui__zero(args,88);
+    store64(args,0x0de1);store64(args+32,w);store64(args+40,h);
+    store64(args+48,0x1908);store64(args+56,0x1401);store64(args+64,rgb);
+    ffi_call_words(gui_gl_cached_proc(load64(puppy_device),"glTexSubImage2D"),args);
     return 1;
 }
 fn puppy_toolbar_draw(w,h) {

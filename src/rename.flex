@@ -54,7 +54,9 @@ fn puppy_design_renameable(row) {
         || m_eq(kind,"extrude") || m_eq(kind,"revolve") || m_eq(kind,"loft")
         || m_eq(kind,"edgeFinish") || m_eq(kind,"chamfer") || m_eq(kind,"instance")
         || m_eq(kind,"mate") || m_eq(kind,"definition") || m_eq(kind,"subassembly")
-        || m_eq(kind,"feature") || m_eq(kind,"sheet");
+        || m_eq(kind,"feature") || m_eq(kind,"sheet")
+        || m_eq(kind,"electrical") || m_eq(kind,"board") || m_eq(kind,"schematic")
+        || m_eq(kind,"net") || m_eq(kind,"net_class");
 }
 fn puppy_rename_prompt_text() {
     if puppy_rename_label {return puppy_rename_label+24;}
@@ -146,7 +148,10 @@ fn puppy_rename_item_apply(project,text) {
     if m_eq(j_string(node,"name"),name) && m_eq(load64(row),name) {
         puppy_number_close();return puppy_title(project,"Name unchanged");
     }
-    cg_j_text(node,"name",name);
+    let kind=load64(row+16);
+    if m_eq(kind,"electrical") {puppy_electrical_rename_apply(project,node,name);}
+    else if m_eq(kind,"board") {puppy_board_rename_apply(project,node,name);}
+    else {cg_j_text(node,"name",name);}
     puppy_push(project);
     puppy_number_close();puppy_tree_dirty=1;puppy_toolbar_dirty=1;
     return puppy_title(project,m_cat("Renamed to ",name));
@@ -308,7 +313,7 @@ fn puppy_new_project_apply(project,text) {
     if puppy_history_rows {puppy_history_close();}
     if puppy_sheet_scene {puppy_sheet_close();}
     if puppy_loft_open {puppy_loft_close();}
-    puppy_workspace_clear_parent();puppy_design_drag_clear();puppy_asm_drag_clear();
+    puppy_workspace_clear_parent();puppy_design_drag_clear();puppy_asm_drag_clear();puppy_cdrag_clear();
     puppy_end_isolation();puppy_clear_pick();puppy_hover_clear();puppy_sketch_hover_clear();
     puppy_draft_notice_clear();puppy_infer_reset();puppy_sketch_sel_clear();
     if puppy_design_folds {puppy_drop(puppy_design_folds);puppy_design_folds=0;}
@@ -327,7 +332,7 @@ fn puppy_new_project_apply(project,text) {
     if puppy_disk {puppy_drop(puppy_disk);puppy_disk=0;}
     if puppy_root {puppy_trim(puppy_root);puppy_root=0;puppy_history=0;puppy_saved_history=0;}
     let encoded=j_encode(fresh);
-    puppy_history=puppy_history_snapshot(encoded);puppy_root=puppy_history;puppy_saved_history=puppy_history;
+    puppy_history=puppy_history_snapshot(encoded);puppy_root=puppy_history;puppy_saved_history=puppy_history;puppy_doc_gen=puppy_doc_gen+1;
     puppy_number_close();
     puppy_refresh(fresh);
     let first_item=pc_first(j_get(fresh,"items"));
