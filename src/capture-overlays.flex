@@ -302,8 +302,7 @@ fn puppy_capture_record_frames(project,req) {
     if m_len(anim_name) && project && !cad_project_is_studio(project) {
         let item=cad_project_item(project);
         if item && m_eq(j_string(item,"type"),"assembly") {
-            let anims=puppy_motion_animations(j_get(item,"data"));
-            clip=puppy_motion_find_clip(anims,anim_name);
+            clip=puppy_motion_find_clip(j_get(item,"data"),anim_name);
             if !clip {return puppy_live_err(m_cat("Animation clip not found: ",anim_name));}
             dur=puppy_motion_num_ms(clip,"durationMs");
             if dur<=0 {dur=1000;}
