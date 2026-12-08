@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import re
 from pathlib import Path
 import struct
 import subprocess
@@ -1493,6 +1494,45 @@ def run(directory):
                 ],
             },
         ],
+        "sheets": [
+            {
+                "id": "sheet-1",
+                "name": "Main Schematic",
+                "mode": "editable",
+                "placements": [
+                    {"id": "sym-comp-3", "component_id": "comp-3", "x": 140, "y": 120, "rotation": 0, "symbol": "connector"},
+                    {"id": "sym-comp-1", "component_id": "comp-1", "x": 420, "y": 120, "rotation": 0, "symbol": "ic"},
+                    {"id": "sym-comp-2", "component_id": "comp-2", "x": 700, "y": 120, "rotation": 0, "symbol": "resistor"},
+                ],
+                "connections": [],
+                "notes": [],
+            }
+        ],
+        "boards": [
+            {
+                "id": "board-1",
+                "name": "Main PCB",
+                "size": [60, 40],
+                "thickness": 1.6,
+                "clearance": 0.25,
+                "outline": [[0, 0], [60, 0], [60, 40], [0, 40]],
+                "holes": [{"id": "mount-1", "at": [4, 4], "diameter": 3.2}],
+                "placements": [
+                    {"component_id": "comp-3", "footprint": "PinHeader_1x02", "at": [12, 24], "rotation": 0, "side": "front", "pad_pins": ["p1", "p2"]},
+                    {"component_id": "comp-1", "footprint": "SOT-223", "at": [30, 24], "rotation": 0, "side": "front", "pad_pins": ["p1", "p2", "p3", "p4"]},
+                    {"component_id": "comp-2", "footprint": "0603", "at": [46, 24], "rotation": 0, "side": "front", "pad_pins": ["p1", "p2"]},
+                ],
+                "tracks": [
+                    {"id": "trk-1", "net_id": "net-1", "layer": "F.Cu", "start": [12, 25.27], "end": [27.7, 20.9], "width": 0.5},
+                ],
+                "vias": [
+                    {"id": "via-1", "net_id": "net-2", "at": [30, 12], "diameter": 1.0, "drill": 0.5},
+                ],
+                "zones": [
+                    {"id": "zone-1", "net_id": "net-2", "layer": "B.Cu", "outline": [[1.5, 1.5], [58.5, 1.5], [58.5, 38.5], [1.5, 38.5]]},
+                ],
+            }
+        ],
     }
     net_pcad = directory / "netlist-part.pcad"
     net_pcad.write_text(json.dumps(net_doc))
@@ -1505,6 +1545,7 @@ def run(directory):
 
     kicad_net = directory / "board.net"
     json_net = directory / "board.net.json"
+    kicad_pcb = directory / "board.kicad_pcb"
     subprocess.run([editor, "--export", net_bin, kicad_net], check=True)
     kicad_txt = kicad_net.read_text()
     assert '(export (version "E")' in kicad_txt
@@ -1512,15 +1553,86 @@ def run(directory):
     assert '(net (code "3") (name "3V3") (class "Power")' in kicad_txt
     assert '(node (ref "R1") (pin "1") (pintype "passive"))' in kicad_txt
 
+    subprocess.run([editor, "--export", net_bin, kicad_pcb], check=True)
+    kpcb_txt = kicad_pcb.read_text()
+    assert '(kicad_pcb (version 20240108)' in kpcb_txt
+    assert '(footprint "SOT-223"' in kpcb_txt and '(layer "Edge.Cuts")' in kpcb_txt
+    assert '(segment ' in kpcb_txt and '(via ' in kpcb_txt and '(zone ' in kpcb_txt
+
     subprocess.run([editor, "--export", net_pcad, json_net], check=True)
     exported_net_json = json.loads(json_net.read_text())
     assert exported_net_json["format"] == "puppycad.netlist"
     assert exported_net_json["erc"]["status"] == "passed"
     assert exported_net_json["erc"]["errorCount"] == 0 and exported_net_json["erc"]["warningCount"] == 0
 
+    # Fine-pitch mezzanine sockets have two rows of 50 contacts.
+    socket_board = json.loads(net_pcad.read_text())
+    socket_fp = "DF40HC(3.0)-100DS-0.4V"
+    socket_pins = [dict(id=f"p{n}", number=str(n), name=f"P{n}", role="passive")
+                   for n in range(1, 101)]
+    socket_board["electrical"]["components"].append(dict(
+        id="socket", reference="M1", value="CM5", footprint=socket_fp, pins=socket_pins))
+    socket_board["electrical"]["boards"][0]["placements"].append(dict(
+        component_id="socket", footprint=socket_fp, at=[30, 8], rotation=0, side="front",
+        pad_pins=[pin["id"] for pin in socket_pins]))
+    socket_input = directory / "socket.json"
+    socket_input.write_text(json.dumps(socket_board))
+    subprocess.run([editor, "--export", socket_input, kicad_pcb], check=True)
+    footprint = kicad_pcb.read_text().split(f'(footprint "{socket_fp}"', 1)[1].split('\n  )', 1)[0]
+    pads = re.findall(r'\(pad "(\d+)" smd rect \(at ([^ ]+) ([^)]+)\) \(size ([^ ]+) ([^)]+)\)', footprint)
+    assert len(pads) == 100
+    for index, (number, x, y, width, height) in enumerate(pads):
+        assert int(number) == index + 1
+        assert abs(float(x) - (-9.8 + (index // 2) * 0.4)) < 1e-6
+        assert float(y) == (1.54 if index % 2 == 0 else -1.54)
+        assert (float(width), float(height)) == (0.2, 0.7)
+
+    assert '"In1.Cu" signal' not in kicad_pcb.read_text()
+    socket_board["electrical"]["boards"][0]["copperLayerCount"] = 4
+    stack_board = socket_board["electrical"]["boards"][0]
+    stack_board["zones"] = [dict(id="power-region",net_id=socket_board["electrical"]["nets"][0]["id"],
+                                 layer="B.Cu",priority=2,outline=[[2,2],[4,2],[4,4],[2,4]])]
+    stack_board["impedanceControlled"] = True
+    stack_board["stackup"] = [
+        {"thickness":0.035}, {"type":"prepreg","thickness":0.1164,"material":"FR4 2116","epsilonR":4.16},
+        {"thickness":0.0152}, {"type":"core","thickness":1.265},
+        {"thickness":0.0152}, {"type":"prepreg","thickness":0.1164}, {"thickness":0.035}]
+    library_part = socket_board["electrical"]["components"][-1]
+    library_part["landPattern"] = {
+        "footprint": socket_fp, "min": [-2,-1], "max": [2,1],
+        "pads": [{"number":"1","at":[-1.25,0.5],"size":[0.25,0.75],"shape":"rect"},
+                 {"number":"2","at":[1.25,-0.5],"size":[1,1],"shape":"circle","drill":0.5}],
+    }
+    socket_input.write_text(json.dumps(socket_board))
+    subprocess.run([editor, "--export", socket_input, kicad_pcb], check=True)
+    footprint = kicad_pcb.read_text().split(f'(footprint "{socket_fp}"', 1)[1].split('\n  )', 1)[0]
+    assert '(name "power-region") (hatch edge 0.5) (priority 2)' in kicad_pcb.read_text()
+    stack_text = kicad_pcb.read_text().split('(stackup ',1)[1].split('(pad_to_mask_clearance',1)[0]
+    assert re.findall(r'\(layer "([^"]+)"',stack_text) == [
+        "F.Cu","dielectric 1","In1.Cu","dielectric 2","In2.Cu","dielectric 3","B.Cu"]
+    assert '(thickness 0.1164) (material "FR4 2116") (epsilon_r 4.16)' in stack_text
+    assert '(dielectric_constraints yes)' in stack_text
+    assert '(1 "In1.Cu" signal) (2 "In2.Cu" signal)' in kicad_pcb.read_text()
+    assert footprint.count('(pad "') == 2
+    assert '(pad "1" smd rect (at -1.250000 -0.500000) (size 0.250000 0.750000)' in footprint
+    assert '(pad "2" thru_hole circle (at 1.250000 0.500000) (size 1.000000 1.000000) (drill 0.500000)' in footprint
+
+    valid_stack = stack_board["stackup"]
+    for invalid in [valid_stack[:-1], [*valid_stack[:-1], {"thickness":0}],
+                    [valid_stack[0], {"thickness":0.2,"type":"foil"}, *valid_stack[2:]]]:
+        stack_board["stackup"] = invalid
+        socket_input.write_text(json.dumps(socket_board))
+        saved = kicad_pcb.read_bytes()
+        rejected = subprocess.run([editor, "--export", socket_input, kicad_pcb], capture_output=True)
+        assert rejected.returncode and kicad_pcb.read_bytes() == saved
+
     studio_net = directory / "sensor-unit.net"
+    studio_pcb = directory / "sensor-unit.kicad_pcb"
     subprocess.run([editor, "--export", FIXTURES / "sensor-unit.pcad", studio_net], check=True)
     assert '(name "VCC")' in studio_net.read_text()
+    subprocess.run([editor, "--export", FIXTURES / "sensor-unit.pcad", studio_pcb], check=True)
+    studio_pcb_txt = studio_pcb.read_text()
+    assert '(kicad_pcb' in studio_pcb_txt and '(footprint "HEADER_1X02_P2_54"' in studio_pcb_txt and '(segment ' in studio_pcb_txt
 
     print("v4 round trips, profiles, face attachments, dimension edits, STEP, STL/3MF topology and failed-export preservation passed")
 
