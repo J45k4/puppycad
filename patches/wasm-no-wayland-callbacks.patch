@@ -1,0 +1,32 @@
+--- a/gui/backends/wayland/client.flex
++++ b/gui/backends/wayland/client.flex
+@@ -24,7 +24,7 @@
+     let m=load64(c+200);while m && (load64(m) || load64(m+8)!=kind){m=load64(m+24);}
+     if !m{m=alloc(40);if m<0{return wl_fail(c,"Wayland listener allocation failed");}store64(m+24,load64(c+200));store64(c+200,m);}
+     store64(m,proxy);store64(m+8,kind);store64(m+16,c);store64(m+32,user);
+-    if load64(c+472){wl_call(c,"wl_proxy_set_queue",proxy,load64(c+472),0,0,0,0);}let dispatcher=load64(c+480);if !dispatcher{dispatcher=native_callback(wl_dispatch);}
++    if load64(c+472){wl_call(c,"wl_proxy_set_queue",proxy,load64(c+472),0,0,0,0);}let dispatcher=load64(c+480);if !dispatcher{dispatcher=0;}
+     if wl_int(c,"wl_proxy_add_dispatcher",proxy,dispatcher,m,m,0,0)!=0{return wl_fail(c,"Cannot install Wayland dispatcher");}return proxy;
+ }
+ fn wl_destroy(c,proxy,request){
+--- a/gui/backends/wayland/input.flex
++++ b/gui/backends/wayland/input.flex
+@@ -73,6 +73,6 @@
+     let clipboard=wc_context();store64(w+224,clipboard);if !clipboard{xk_free(k);syscall(11,w,1024,0,0,0,0);return 0;}
+     let cursor=wn_context();store64(w+248,cursor);if !cursor{wc_close(0,clipboard);xk_free(k);syscall(11,w,1024,0,0,0,0);return 0;}
+     let ime=wm_context();store64(w+256,ime);if !ime{wn_close(0,cursor);wc_close(0,clipboard);xk_free(k);syscall(11,w,1024,0,0,0,0);return wl_fail(0,"Cannot allocate native IME state");}
+-    let c=wl_client_open_flags(0,title,width,height,native_callback(wi_dispatch),w,flags);if !c{wm_close(0,ime);wn_close(0,cursor);wc_close(0,clipboard);xk_free(k);syscall(11,w,1024,0,0,0,0);return 0;}store64(w,c);return c;
++    let c=wl_client_open_flags(0,title,width,height,0,w,flags);if !c{wm_close(0,ime);wn_close(0,cursor);wc_close(0,clipboard);xk_free(k);syscall(11,w,1024,0,0,0,0);return 0;}store64(w,c);return c;
+ }
+ fn wi_close(c){let w=load64(c+192);if w{wm_close(c,load64(w+256));wn_close(c,load64(w+248));wc_close(c,load64(w+224));xk_free(load64(w+16));syscall(11,w,1024,0,0,0,0);store64(c+184,0);store64(c+192,0);}return 0;}
+--- a/gui/backends/wayland/sdl-observer.flex
++++ b/gui/backends/wayland/sdl-observer.flex
+@@ -26,7 +26,7 @@
+ fn gd_open(record){
+     let driver=gui_video_driver();if !driver || !wl_equal(driver,"wayland") || load64(record+648){return 0;}let c=gd_context;if c{if load64(c+112){return gui__fail(load64(c+120));}if load64(c+496) && load64(c+496)!=record{return 0;}if !gd_refresh(record,c){return 0;}return c;}
+     c=alloc(512);if c<0{return 0;}bytes_fill(c,0,512);gd_context=c;store64(c+448,ws_context());store64(c+456,alloc(256));if load64(c+456)>0{bytes_fill(load64(c+456),0,256);}store64(c+464,wpd_context());if !load64(c+448) || load64(c+456)<0 || !load64(c+464){if load64(c+456)<0{store64(c+456,0);}gd_stop();return 0;}
+-    let lib=ffi_open("libwayland-client.so.0");store64(c,lib);if !lib || !wp_protocol_init(lib){gd_stop();return 0;}store64(c+488,1);if !gd_refresh(record,c){gd_stop();return 0;}let queue=wl_call(c,"wl_display_create_queue",load64(c+8),0,0,0,0,0);store64(c+472,queue);store64(c+480,native_callback(gd_dispatch));if !queue{gd_stop();return 0;}store64(c+128,wl_int(c,"wl_display_get_fd",load64(c+8),0,0,0,0,0));let registry=wl_req(c,load64(c+8),1,ffi_symbol(lib,"wl_registry_interface"),wl_args(c,0,0,0,0,0,0),0);store64(c+16,wl_watch(c,registry,1,0));if !load64(c+16) || !wl_sync(c) || !wl_sync(c){gd_stop();return 0;}return c;
++    let lib=ffi_open("libwayland-client.so.0");store64(c,lib);if !lib || !wp_protocol_init(lib){gd_stop();return 0;}store64(c+488,1);if !gd_refresh(record,c){gd_stop();return 0;}let queue=wl_call(c,"wl_display_create_queue",load64(c+8),0,0,0,0,0);store64(c+472,queue);store64(c+480,0);if !queue{gd_stop();return 0;}store64(c+128,wl_int(c,"wl_display_get_fd",load64(c+8),0,0,0,0,0));let registry=wl_req(c,load64(c+8),1,ffi_symbol(lib,"wl_registry_interface"),wl_args(c,0,0,0,0,0,0),0);store64(c+16,wl_watch(c,registry,1,0));if !load64(c+16) || !wl_sync(c) || !wl_sync(c){gd_stop();return 0;}return c;
+ }
+ fn gd_enable(record,enabled){if !enabled{let c=load64(record+696);if !c{return 1;}gd_frame_cancel(c);return wpd_enable(c,0);}let c=gd_open(record);if !c || !wpd_enable(c,1){return 0;}store64(c+496,record);store64(record+696,c);return 1;}
+ fn gd_pending(){let c=gd_context;if !c || !load64(c+472) || load64(c+112){return 0;}let n=wl_pending(c);if n<0{wl_fail(c,"SDL observer dispatch failed");wpd_cancel(c);gd_frame_cancel(c);return 0;}return n;}

@@ -54,16 +54,16 @@ fn puppy_pattern_handles(project,rel) {
 }
 fn puppy_pattern_guides(project,rel,color,w,h) {
     let handles=puppy_pattern_handles(project,rel);let dots=cg_array();let i=0;
-    render_gl(puppy_device,"glUniform1i",color,4,0,0,0,0);
+    render_sketch_set_guide(puppy_sketch_material,4);
     while i<cg_count(handles) {
         let row=cg_at(handles,i);let guide=load64(row+16);
         if guide && !puppy_draft_path(guide,3,w,h) {return 0;}
         cg_push(dots,load64(row));i=i+1;
     }
     if !cg_count(dots) {return 1;}
-    render_gl(puppy_device,"glUniform1i",color,5,0,0,0,0);
-    render_gl(puppy_device,"glEnable",0x8642,0,0,0,0,0);
-    let ok=puppy_draft_path(dots,0,w,h);render_gl(puppy_device,"glDisable",0x8642,0,0,0,0,0);return ok;
+    render_sketch_set_guide(puppy_sketch_material,5);
+    render_point_size(puppy_device,1);
+    let ok=puppy_draft_path(dots,0,w,h);render_point_size(puppy_device,0);return ok;
 }
 fn puppy_pattern_down(project,x,y) {
     let sk=j_string(puppy_draft_sketch(project),"id");let model=puppy_sketch_model(project,sk);

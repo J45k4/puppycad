@@ -118,13 +118,8 @@ fn puppy_reader_draw_source(w,h,do_swap) {
         i=i+1;y=y+21;
     }
     if !render_begin(puppy_device,0,w,h) {return 0;}
-    render_gl(puppy_device,"glUseProgram",puppy_toolbar_program,0,0,0,0,0);
-    render_gl(puppy_device,"glActiveTexture",0x84c0,0,0,0,0,0);
-    render_gl(puppy_device,"glBindTexture",0x0de1,puppy_toolbar_texture,0,0,0,0);
-    puppy_ui_upload(pixels,width,height);puppy_toolbar_dirty=1;
-    render_gl(puppy_device,"glViewport",0,0,w,h,0,0);
-    render_gl(puppy_device,"glDisable",0x0b71,0,0,0,0,0);render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
-    return render_draw(puppy_device,puppy_toolbar_vao,4,0,3) && puppy_finish_frame(window,do_swap);
+    puppy_ui_upload(puppy_toolbar_texture,pixels,width,height);puppy_toolbar_dirty=1;
+    return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_toolbar_texture,0,0,w,h) && puppy_finish_frame(window,do_swap);
 }
 fn puppy_reader_sketch_zoom(steps) {
     let step=puppy_limit(puppy_draft_scale/4,1,8000);

@@ -555,27 +555,25 @@ fn puppy_cdrag_draw_occurrences(moving_uniform) {
             let d0=puppy_limit(run_start,vis_start,vis_end);
             let d1=puppy_limit(run_start+run_count,vis_start,vis_end);
             if d1>d0 {
-                render_gl(puppy_device,"glUniform1i",moving_uniform,0,0,0,0,0);
-                if !render_mesh_draw(puppy_surface,puppy_material,0,d0,d1-d0) {return 0;}
+                render_studio_set_motion(puppy_material,0,0,0,0);
+                if !render_studio_draw(puppy_device,puppy_material,puppy_surface,4,d0,d1-d0) {return 0;}
             }
         }else {
             let d0=puppy_limit(at,vis_start,vis_end);
             let d1=puppy_limit(at+count,vis_start,vis_end);
             if d1>d0 {
                 if mode==1 {
-                    render_gl(puppy_device,"glUniform3fv",u_axis,1,dr+16,0,0,0);
-                    render_gl(puppy_device,"glUniform3fv",u_pivot,1,dr+28,0,0,0);
-                    render_gl(puppy_device,"glUniform2fv",u_cs,1,dr+40,0,0,0);
+                    render_studio_set_motion(puppy_material,mode,dr+16,dr+28,dr+40);
                 }else {
-                    render_gl(puppy_device,"glUniform3fv",u_pivot,1,dr+28,0,0,0);
+                    render_studio_set_motion(puppy_material,mode,0,dr+28,0);
                 }
-                render_gl(puppy_device,"glUniform1i",moving_uniform,mode,0,0,0,0);
-                if !render_mesh_draw(puppy_surface,puppy_material,0,d0,d1-d0) {return 0;}
+                if !render_studio_draw(puppy_device,puppy_material,puppy_surface,4,d0,d1-d0) {return 0;}
             }
             at=at+count;
             i=i+1;
         }
     }
-    render_gl(puppy_device,"glUniform1i",moving_uniform,0,0,0,0,0);
+    render_studio_set_motion(puppy_material,0,0,0,0);
+    render_studio_flush(puppy_material);
     return 1;
 }

@@ -73,9 +73,9 @@ fn puppy_part_sketch_draw() {
     if !puppy_part_sketch_available() {return 1;}
     let ok=puppy_draw_wire(puppy_part_sketch_mesh,2,1,0,puppy_part_sketch_lines);
     if !ok || !puppy_part_sketch_points {return ok;}
-    render_gl(puppy_device,"glEnable",0x8642,0,0,0,0,0);
+    render_point_size(puppy_device,1);
     ok=puppy_draw_wire(puppy_part_sketch_mesh,2,0,puppy_part_sketch_lines,puppy_part_sketch_points);
-    render_gl(puppy_device,"glDisable",0x8642,0,0,0,0,0);return ok;
+    render_point_size(puppy_device,0);return ok;
 }
 fn puppy_part_sketch_pick_edge_ids(project,x,y) {
     let part=cad_project_part(project);if !part {return 0;}

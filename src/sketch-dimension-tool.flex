@@ -725,7 +725,7 @@ fn puppy_dim_apply(project,text) {
 }
 
 fn puppy_dim_draw_witness(ax,ay,bx,by,nx,ny,style,color,w,h) {
-    render_gl(puppy_device,"glUniform1i",color,style,0,0,0,0);
+    render_sketch_set_guide(puppy_sketch_material,style);
     let ext0=cg_array();cg_push(ext0,cg_v(ax,ay,0));cg_push(ext0,cg_v(ax+nx,ay+ny,0));
     if !puppy_draft_path(ext0,1,w,h) {return 0;}
     let ext1=cg_array();cg_push(ext1,cg_v(bx,by,0));cg_push(ext1,cg_v(bx+nx,by+ny,0));
@@ -772,12 +772,12 @@ fn puppy_dim_draw_guides(nodes,sketch,sk_id,color,w,h) {
     }
     if has_active {
         let side=cg_array();cg_push(side,cg_v(a_ax,a_ay,0));cg_push(side,cg_v(a_bx,a_by,0));
-        render_gl(puppy_device,"glUniform1i",color,2,0,0,0,0);
+        render_sketch_set_guide(puppy_sketch_material,2);
         if !puppy_draft_path(side,1,w,h) {return 0;}
-        render_gl(puppy_device,"glUniform1i",color,8,0,0,0,0);
-        render_gl(puppy_device,"glEnable",0x8642,0,0,0,0,0);
+        render_sketch_set_guide(puppy_sketch_material,8);
+        render_point_size(puppy_device,1);
         if !puppy_draft_path(side,0,w,h) {return 0;}
-        render_gl(puppy_device,"glDisable",0x8642,0,0,0,0,0);
+        render_point_size(puppy_device,0);
         let off=puppy_dim_offset_vec(a_ax,a_ay,a_bx,a_by,a_hc,a_cx,a_cy,30);
         if !puppy_dim_draw_witness(a_ax,a_ay,a_bx,a_by,load64(off),load64(off+8),2,color,w,h) {return 0;}
     }
@@ -799,20 +799,13 @@ fn puppy_dim_badge_text(field,val) {
 
 fn puppy_dim_draw_tex_box(pw,ph,w,h,bx,by,bw,bh,rgb) {
     if !puppy_dim_tex {
-        let p=m_take(8);store64(p,0);render_gl(puppy_device,"glGenTextures",1,p,0,0,0,0);
-        puppy_dim_tex=render_track(puppy_device,4,gui__u32(p));
+        puppy_dim_tex=render_rgba_texture(puppy_device);
         if !puppy_dim_tex {return 0;}
     }
-    render_gl(puppy_device,"glUseProgram",puppy_toolbar_program,0,0,0,0,0);
-    render_gl(puppy_device,"glActiveTexture",0x84c0,0,0,0,0,0);
-    render_gl(puppy_device,"glBindTexture",0x0de1,puppy_dim_tex,0,0,0,0);
-    puppy_ui_upload(rgb,bw,bh);
+    puppy_ui_upload(puppy_dim_tex,rgb,bw,bh);
     let x0=bx*pw/w;let x1=(bx+bw)*pw/w;
     let y0=ph-(by+bh)*ph/h;let y1=ph-by*ph/h;
-    render_gl(puppy_device,"glViewport",x0,y0,x1-x0,y1-y0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b71,0,0,0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
-    return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
+    return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_dim_tex,x0,y0,x1-x0,y1-y0);
 }
 
 fn puppy_dim_draw_badge(pw,ph,w,h,left_edge,mx,my,text,active) {
@@ -904,7 +897,7 @@ fn puppy_dim_overlay_draw(pw,ph) {
                             let off=puppy_dim_offset_vec(ax,ay,bx,by,load64(g+32),load64(g+40),load64(g+48),30);
                             let mid=puppy_dim_screen_pt((ax+bx)/2+load64(off),(ay+by)/2+load64(off+8),w,h);
                             if !puppy_dim_draw_badge(pw,ph,w,h,left_edge,load64(mid),load64(mid+8),puppy_dim_badge_text(field,load64(g+56)),0) {
-                                render_gl(puppy_device,"glViewport",0,0,pw,ph,0,0);return 0;
+                                render_viewport(puppy_device,0,0,pw,ph);return 0;
                             }
                         }
                     }
@@ -923,9 +916,9 @@ fn puppy_dim_overlay_draw(pw,ph) {
             ok=puppy_dim_draw_badge(pw,ph,w,h,left_edge,load64(mid),load64(mid+8),puppy_dim_badge_text(active_field,active_val),1);
         }
         if !ok {
-            render_gl(puppy_device,"glViewport",0,0,pw,ph,0,0);return 0;
+            render_viewport(puppy_device,0,0,pw,ph);return 0;
         }
     }
-    render_gl(puppy_device,"glViewport",0,0,pw,ph,0,0);
+    render_viewport(puppy_device,0,0,pw,ph);
     return 1;
 }

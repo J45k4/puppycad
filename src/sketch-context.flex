@@ -270,46 +270,46 @@ fn puppy_sketch_ctx_bind_2d_camera() {
     render_float(camera+52,-76,h);
     render_float(camera+56,0,1);
     render_float(camera+60,1,1);
-    if !render_matrix(puppy_material,0,"camera",camera) {return 0;}
-    let ortho=m_take(8);gui__zero(ortho,8);
-    render_gl(puppy_device,"glUniform2fv",render_uniform(puppy_material,0,"ortho"),1,ortho,0,0,0);
-    let shift=m_take(12);let eye_v=m_take(12);let r_v=m_take(12);let u_v=m_take(12);let f_v=m_take(12);
+    let buf=load64(puppy_material+64);
+    if !buf {return 0;}
+    let i=0;while i<64 {store64(buf+i,load64(camera+i));i=i+8;}
+    render_float(buf+76,0,1);
+    render_float(buf+92,0,1);
     k=0;
     while k<3 {
         let uk=load64(u+k*8)/1000;let vk=load64(v+k*8)/1000;let nk=load64(n+k*8)/1000;
         let center_nm=load64(o+k*8)+(puppy_draft_cx*uk+puppy_draft_cy*vk)/1000000;
-        render_float(shift+k*4,center_nm,1000000000);
-        render_float(eye_v+k*4,center_nm/1000+nk*100,1000000);
-        render_float(r_v+k*4,load64(u+k*8),1000000000);
-        render_float(u_v+k*4,load64(v+k*8),1000000000);
-        render_float(f_v+k*4,-load64(n+k*8),1000000000);
+        render_float(buf+64+k*4,center_nm,1000000000);
+        render_float(buf+80+k*4,center_nm/1000+nk*100,1000000);
+        render_float(buf+96+k*4,load64(u+k*8),1000000000);
+        render_float(buf+112+k*4,load64(v+k*8),1000000000);
+        render_float(buf+128+k*4,-load64(n+k*8),1000000000);
         k=k+1;
     }
-    render_gl(puppy_device,"glUniform3fv",render_uniform(puppy_material,0,"cameraPan"),1,shift,0,0,0);
-    render_gl(puppy_device,"glUniform3fv",render_uniform(puppy_material,0,"camEye"),1,eye_v,0,0,0);
-    render_gl(puppy_device,"glUniform3fv",render_uniform(puppy_material,0,"camRight"),1,r_v,0,0,0);
-    render_gl(puppy_device,"glUniform3fv",render_uniform(puppy_material,0,"camUp"),1,u_v,0,0,0);
-    render_gl(puppy_device,"glUniform3fv",render_uniform(puppy_material,0,"camFwd"),1,f_v,0,0,0);
-    render_gl(puppy_device,"glUniform2i",render_uniform(puppy_material,0,"selection"),0,0,0,0,0);
-    return 1;
+    gui__put32(buf+176,0);
+    gui__put32(buf+180,0);
+    gui__put32(buf+184,0);
+    gui__put32(buf+188,0);
+    if !render_material_bind(puppy_material,0) {return 0;}
+    return render_studio_flush(puppy_material);
 }
 fn puppy_sketch_ctx_draw_solids(use_2d_winding) {
     if !puppy_sketch_ctx_solid_count || !puppy_sketch_ctx_solid_mesh {return 1;}
-    render_gl(puppy_device,"glUniform1i",render_uniform(puppy_material,0,"moving"),0,0,0,0,0);
-    render_gl(puppy_device,"glUniform1i",render_uniform(puppy_material,0,"lineOverlay"),0,0,0,0,0);
+    render_studio_set_motion(puppy_material,0,0,0,0);
+    render_studio_set_overlay(puppy_material,0);
     let flip=use_2d_winding && puppy_sketch_ctx_mirrored;
-    if flip {render_gl(puppy_device,"glFrontFace",0x0900,0,0,0,0,0);}
-    let ok=render_mesh_draw(puppy_sketch_ctx_solid_mesh,puppy_material,0,0,puppy_sketch_ctx_solid_count);
-    if flip {render_gl(puppy_device,"glFrontFace",0x0901,0,0,0,0,0);}
+    if flip {render_front_ccw(puppy_device,0);}
+    let ok=render_studio_draw(puppy_device,puppy_material,puppy_sketch_ctx_solid_mesh,4,0,puppy_sketch_ctx_solid_count);
+    if flip {render_front_ccw(puppy_device,1);}
     return ok;
 }
 fn puppy_sketch_ctx_draw_sketches() {
     if !puppy_sketch_ctx_wire_mesh || (!puppy_sketch_ctx_wire_lines && !puppy_sketch_ctx_wire_points) {return 1;}
     let ok=puppy_draw_wire(puppy_sketch_ctx_wire_mesh,2,1,0,puppy_sketch_ctx_wire_lines);
     if !ok || !puppy_sketch_ctx_wire_points {return ok;}
-    render_gl(puppy_device,"glEnable",0x8642,0,0,0,0,0);
+    render_point_size(puppy_device,1);
     ok=puppy_draw_wire(puppy_sketch_ctx_wire_mesh,2,0,puppy_sketch_ctx_wire_lines,puppy_sketch_ctx_wire_points);
-    render_gl(puppy_device,"glDisable",0x8642,0,0,0,0,0);
+    render_point_size(puppy_device,0);
     return ok;
 }
 fn puppy_sketch_ctx_close() {

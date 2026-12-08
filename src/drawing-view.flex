@@ -176,7 +176,7 @@ fn puppy_sheet_build(w,h,scene) {
     let fit=(h-72-page_top-rows)*2970/1050;if width>fit {width=fit;}
     if width<40 {
         puppy_ui_text(rgb,w,h,12,26,"Enlarge the window to see the sheet",w-8);
-        return puppy_ui_upload(rgb,w,h);
+        return puppy_ui_upload(puppy_sheet_texture,rgb,w,h);
     }
     let height=width*1050/2970;let x=(w-width)/2;let y=page_top+50;
     let paper=cg_v(x,y+(1730-2100)*width/2970,width);
@@ -200,7 +200,7 @@ fn puppy_sheet_build(w,h,scene) {
         let top=y+height+7;puppy_ui_rect(rgb,w,h,x+10,top,width-20,1,178,188,184);
         puppy_sheet_legend(rgb,w,h,scene,x+12,top+17,x+width-10);
     }
-    return puppy_ui_upload(rgb,w,h);
+    return puppy_ui_upload(puppy_sheet_texture,rgb,w,h);
 }
 
 fn puppy_sheet_draw(w,h) {
@@ -209,16 +209,13 @@ fn puppy_sheet_draw(w,h) {
     let width=win_w-sidebar;let height=win_h-76;
     if width<=0 || height<=0 {return 1;}
     if !puppy_sheet_texture {
-        let name=m_take(8);store64(name,0);render_gl(puppy_device,"glGenTextures",1,name,0,0,0,0);
-        puppy_sheet_texture=render_track(puppy_device,4,gui__u32(name));if !puppy_sheet_texture {return 0;}
+        puppy_sheet_texture=render_rgba_texture(puppy_device);if !puppy_sheet_texture {return 0;}
     }
-    render_gl(puppy_device,"glBindTexture",0x0de1,puppy_sheet_texture,0,0,0,0);
     if puppy_sheet_width!=width || puppy_sheet_height!=height {
         puppy_sheet_build(width,height,j_parse(puppy_sheet_scene+24));puppy_sheet_width=width;puppy_sheet_height=height;
     }
     let left=sidebar*w/win_w;
-    render_gl(puppy_device,"glViewport",left,0,w-left,h-76*h/win_h,0,0);
-    return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
+    return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_sheet_texture,left,0,w-left,h-76*h/win_h);
 }
 
 fn puppy_sheet_event(event) {

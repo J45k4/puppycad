@@ -1984,11 +1984,11 @@ fn puppy_draw_face_selection_fills() {
     if !puppy_face_fill_count && !puppy_hover_face_fill_count && !show_tree {return 1;}
     if puppy_draw_ranges && puppy_angle!=puppy_home {return 1;}
     let ok=1;
-    render_gl(puppy_device,"glDepthMask",0,0,0,0,0,0);
+    render_depth_write(puppy_device,0);
     if ok && puppy_hover_face_fill_count && !puppy_draw_wire(puppy_hover_face_fill_mesh,3,4,0,puppy_hover_face_fill_count) {ok=0;}
     if ok && !puppy_props_open && puppy_tree_fill_count && !puppy_draw_wire(puppy_tree_fill_mesh,3,4,0,puppy_tree_fill_count) {ok=0;}
     if ok && puppy_face_fill_count && !puppy_draw_wire(puppy_face_fill_mesh,3,4,0,puppy_face_fill_count) {ok=0;}
-    render_gl(puppy_device,"glDepthMask",1,0,0,0,0,0);
+    render_depth_write(puppy_device,1);
     return ok;
 }
 fn puppy_draw_face_selection_edges() {

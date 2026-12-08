@@ -538,7 +538,7 @@ fn puppy_panel_build(w,h) {
     if puppy_definition && h>=175 {puppy_definition_inspector(rgb,w,h,parts);}
     else if puppy_pick_id && h>=175 {puppy_panel_inspector(rgb,w,h,pc_find(parts,puppy_pick_id+24),project);}
     puppy_panel_draw_border(rgb,w,h);
-    puppy_ui_upload(rgb,w,h);puppy_tree_width=w;puppy_tree_height=h;puppy_tree_dirty=0;return 1;
+    puppy_ui_upload(puppy_tree_texture,rgb,w,h);puppy_tree_width=w;puppy_tree_height=h;puppy_tree_dirty=0;return 1;
 }
 fn puppy_objects_draw(w,h) {
     puppy_panel_resize_sync_hover(puppy_pointer_x,puppy_pointer_y);
@@ -548,18 +548,15 @@ fn puppy_objects_draw(w,h) {
     if design {width=puppy_design_width();if !puppy_design_open {width=85;height=28;}}
     if height<=0 || height>16384 {return 1;}
     if !puppy_tree_texture {
-        let tex=m_take(8);store64(tex,0);render_gl(puppy_device,"glGenTextures",1,tex,0,0,0,0);
-        puppy_tree_texture=render_track(puppy_device,4,gui__u32(tex));if !puppy_tree_texture {return 0;}
+        puppy_tree_texture=render_rgba_texture(puppy_device);if !puppy_tree_texture {return 0;}
     }
-    render_gl(puppy_device,"glBindTexture",0x0de1,puppy_tree_texture,0,0,0,0);
     if puppy_tree_dirty || puppy_tree_width!=width || puppy_tree_height!=height {if design {
             if puppy_design_open {puppy_design_panel(width,height);}else {
                 let rgb=m_take(width*height*4);puppy_ui_rect(rgb,width,height,0,0,width,height,42,61,64);
-                puppy_ui_text(rgb,width,height,10,19,"Design  ›",width-3);puppy_ui_upload(rgb,width,height);
+                puppy_ui_text(rgb,width,height,10,19,"Design  ›",width-3);puppy_ui_upload(puppy_tree_texture,rgb,width,height);
             }puppy_tree_width=width;puppy_tree_height=height;puppy_tree_dirty=0;
         }else if puppy_history_rows {puppy_history_panel(width,height);}else {puppy_panel_build(width,height);}}
-    render_gl(puppy_device,"glViewport",0,h-(76+height)*h/gui_height(window),width*w/gui_width(window),height*h/gui_height(window),0,0);
-    return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
+    return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_tree_texture,0,h-(76+height)*h/gui_height(window),width*w/gui_width(window),height*h/gui_height(window));
 }
 fn puppy_panel_click(x,y) {
     puppy_forget_click();let w=puppy_objects_width();let h=gui_height(load64(puppy_device))-76;y=y-76;

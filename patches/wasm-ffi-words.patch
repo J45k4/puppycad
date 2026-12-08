@@ -1,0 +1,10 @@
+--- a/ffi-words.flex
++++ b/ffi-words.flex
+@@ -23,6 +23,6 @@
+ fn ffi_words_call(c,function,args,count){
+     if !c || !function || count<0 || count>12 || (count && !args){return 0;}
+     store64(c+16,function);let i=0;while i<12{let value=0;if i<count{value=load64(args+i*8);}store64(c+24+i*8,value);i=i+1;}
+-    return native_call1(load64(c),c+16);
++    return ffi_call(load64(c),c+16,0,0,0,0,0);
+ }
+ fn ffi_words_free(c){if c{syscall(11,load64(c),4096,0,0,0,0);syscall(11,c,128,0,0,0,0);}return 0;}

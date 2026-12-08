@@ -1641,23 +1641,16 @@ fn puppy_pcb3d_draw_strip(slot,rgb,pw,sh,sx,sy,win_w,win_h,pw_px,ph_px) {
     if slot==1 {tid=puppy_pcb3d_ftr_tex;}
     else if slot==2 {tid=puppy_pcb3d_lay_tex;}
     if !tid {
-        let p=m_take(8);store64(p,0);render_gl(puppy_device,"glGenTextures",1,p,0,0,0,0);
-        tid=render_track(puppy_device,4,gui__u32(p));
+        tid=render_rgba_texture(puppy_device);
         if !tid {return 0;}
         if slot==1 {puppy_pcb3d_ftr_tex=tid;}
         else if slot==2 {puppy_pcb3d_lay_tex=tid;}
         else {puppy_pcb3d_hdr_tex=tid;}
     }
-    render_gl(puppy_device,"glUseProgram",puppy_toolbar_program,0,0,0,0,0);
-    render_gl(puppy_device,"glActiveTexture",0x84c0,0,0,0,0,0);
-    render_gl(puppy_device,"glBindTexture",0x0de1,tid,0,0,0,0);
-    if rgb {puppy_ui_upload(rgb,pw,sh);}
+    if rgb {puppy_ui_upload(tid,rgb,pw,sh);}
     let x0=sx*pw_px/win_w;let x1=(sx+pw)*pw_px/win_w;
     let y0=ph_px-(sy+sh)*ph_px/win_h;let y1=ph_px-sy*ph_px/win_h;
-    render_gl(puppy_device,"glViewport",x0,y0,x1-x0,y1-y0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b71,0,0,0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
-    return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
+    return render_ui_draw(puppy_device,puppy_toolbar_quad,tid,x0,y0,x1-x0,y1-y0);
 }
 
 fn puppy_pcb3d_has_item(is_scene,kind,id) {
@@ -1683,12 +1676,9 @@ fn puppy_pcb3d_draw_selection(is_scene,dragging) {
         mesh=puppy_pcb3d_scene_mesh;items=puppy_pcb3d_scene_items;n=puppy_pcb3d_scene_items_n;strs=puppy_pcb3d_scene_strs;
     }
     if !mesh || !items || !strs || n<=0 {return 1;}
-    let moving=render_uniform(puppy_material,0,"moving");
-    let sel=render_uniform(puppy_material,0,"selection");
-    let overlay=render_uniform(puppy_material,0,"lineOverlay");
-    render_gl(puppy_device,"glDepthMask",0,0,0,0,0,0);
-    render_gl(puppy_device,"glUniform2i",sel,0,0x7fffffff,0,0,0);
-    render_gl(puppy_device,"glUniform1i",overlay,3,0,0,0,0);
+    render_depth_write(puppy_device,0);
+    render_studio_set_selection(puppy_material,0,0x7fffffff);
+    render_studio_set_overlay(puppy_material,3);
     let ok=1;let i=0;
     while i<n && ok {
         let rec=items+i*160;
@@ -1698,15 +1688,16 @@ fn puppy_pcb3d_draw_selection(is_scene,dragging) {
         if match_sel || match_hov {
             let mv=0;
             if is_scene && dragging && puppy_asm_drag_id && load64(rec+16) && m_eq(strs+load64(rec+16),puppy_asm_drag_id+24) {mv=2;}
-            render_gl(puppy_device,"glUniform1i",moving,mv,0,0,0,0);
-            if !render_mesh_draw(mesh,puppy_material,0,load64(rec+24),load64(rec+32)) {ok=0;}
+            render_studio_set_motion(puppy_material,mv,0,0,0);
+            if !render_studio_draw(puppy_device,puppy_material,mesh,4,load64(rec+24),load64(rec+32)) {ok=0;}
         }
         i=i+1;
     }
-    render_gl(puppy_device,"glUniform1i",moving,0,0,0,0,0);
-    render_gl(puppy_device,"glUniform1i",overlay,0,0,0,0,0);
-    render_gl(puppy_device,"glUniform2i",sel,0,0,0,0,0);
-    render_gl(puppy_device,"glDepthMask",1,0,0,0,0,0);
+    render_studio_set_motion(puppy_material,0,0,0,0);
+    render_studio_set_overlay(puppy_material,0);
+    render_studio_set_selection(puppy_material,0,0);
+    render_studio_flush(puppy_material);
+    render_depth_write(puppy_device,1);
     if ok && !dragging && puppy_pcb3d_hov_kind==1 && puppy_pcb3d_hov_wire_count>0 && puppy_pcb3d_hov_wire_is_scene==is_scene {
         if !puppy_draw_wire(puppy_pcb3d_hov_wire_mesh,2,1,0,puppy_pcb3d_hov_wire_count) {ok=0;}
     }
@@ -2033,9 +2024,9 @@ fn puppy_pcb3d_pick_hover_ray(is_scene,ray,out_kind_ptr,out_id_ptr,out_lbl_ptr,o
 
 fn puppy_pcb3d_draw_mesh() {
     if !puppy_pcb3d_mesh || puppy_pcb3d_vert_count<=0 {return 1;}
-    render_gl(puppy_device,"glUniform1i",render_uniform(puppy_material,0,"moving"),0,0,0,0,0);
-    render_gl(puppy_device,"glUniform1i",render_uniform(puppy_material,0,"lineOverlay"),0,0,0,0,0);
-    if !render_mesh_draw(puppy_pcb3d_mesh,puppy_material,0,0,puppy_pcb3d_vert_count) {return 0;}
+    render_studio_set_motion(puppy_material,0,0,0,0);
+    render_studio_set_overlay(puppy_material,0);
+    if !render_studio_draw(puppy_device,puppy_material,puppy_pcb3d_mesh,4,0,puppy_pcb3d_vert_count) {return 0;}
     return puppy_pcb3d_draw_selection(0,0);
 }
 
@@ -2654,10 +2645,8 @@ fn puppy_pcb3d_upload_scene(project,mesh) {
 
 fn puppy_pcb3d_draw_scene() {
     if !puppy_pcb3d_scene_mesh || puppy_pcb3d_scene_count<=0 {return 1;}
-    let moving=render_uniform(puppy_material,0,"moving");
-    let sel=render_uniform(puppy_material,0,"selection");
-    render_gl(puppy_device,"glUniform2i",sel,0,0,0,0,0);
-    render_gl(puppy_device,"glUniform1i",render_uniform(puppy_material,0,"lineOverlay"),0,0,0,0,0);
+    render_studio_set_selection(puppy_material,0,0);
+    render_studio_set_overlay(puppy_material,0);
 
     let dragging=puppy_asm_drag_id && puppy_moved && (puppy_asm_drag_dx || puppy_asm_drag_dy || puppy_asm_drag_dz);
     if dragging && puppy_pcb3d_scene_ranges {
@@ -2665,19 +2654,20 @@ fn puppy_pcb3d_draw_scene() {
         render_float(shift,puppy_asm_drag_dx,1000000000);
         render_float(shift+4,puppy_asm_drag_dy,1000000000);
         render_float(shift+8,puppy_asm_drag_dz,1000000000);
-        render_gl(puppy_device,"glUniform3fv",render_uniform(puppy_material,0,"pivot"),1,shift,0,0,0);
+        render_studio_set_motion(puppy_material,0,0,shift,0);
         let rr=pc_first(j_parse(puppy_pcb3d_scene_ranges+24));
         while rr {
             let mv=0;if m_eq(j_string(rr,"id"),puppy_asm_drag_id+24) {mv=2;}
-            render_gl(puppy_device,"glUniform1i",moving,mv,0,0,0,0);
-            if !render_mesh_draw(puppy_pcb3d_scene_mesh,puppy_material,0,j_integer(rr,"first"),j_integer(rr,"count")) {return 0;}
+            render_studio_set_motion(puppy_material,mv,0,0,0);
+            if !render_studio_draw(puppy_device,puppy_material,puppy_pcb3d_scene_mesh,4,j_integer(rr,"first"),j_integer(rr,"count")) {return 0;}
             rr=load64(rr+24);
         }
-        render_gl(puppy_device,"glUniform1i",moving,0,0,0,0,0);
+        render_studio_set_motion(puppy_material,0,0,0,0);
+        render_studio_flush(puppy_material);
         return puppy_pcb3d_draw_selection(1,1);
     }
 
-    render_gl(puppy_device,"glUniform1i",moving,0,0,0,0,0);
-    if !render_mesh_draw(puppy_pcb3d_scene_mesh,puppy_material,0,0,puppy_pcb3d_scene_count) {return 0;}
+    render_studio_set_motion(puppy_material,0,0,0,0);
+    if !render_studio_draw(puppy_device,puppy_material,puppy_pcb3d_scene_mesh,4,0,puppy_pcb3d_scene_count) {return 0;}
     return puppy_pcb3d_draw_selection(1,0);
 }

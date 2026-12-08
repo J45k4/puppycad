@@ -11,6 +11,7 @@ global puppy_live_getenv_sym=0;
 global puppy_last_shot_w=0;
 global puppy_last_shot_h=0;
 global puppy_live_dirty=0;
+global puppy_web_mode=0;
 
 fn puppy_getenv(name) {
     if !puppy_live_libc {
@@ -74,6 +75,7 @@ fn puppy_live_write_registry() {
     return 1;
 }
 fn puppy_live_start() {
+    if puppy_web_mode {return 0;}
     if puppy_live_fd>=0 {return 1;}
     let dis=puppy_getenv("PUPPYCAD_LIVE_DISABLE");
     if dis && m_eq(dis,"1") {return 0;}
@@ -100,6 +102,7 @@ fn puppy_live_start() {
     return 1;
 }
 fn puppy_live_stop() {
+    if puppy_web_mode {return 0;}
     if puppy_live_fd>=0 {syscall(3,puppy_live_fd,0,0,0,0,0);puppy_live_fd=-1;}
     if puppy_live_sock_path {
         syscall(87,puppy_live_sock_path+24,0,0,0,0,0);
@@ -690,7 +693,7 @@ fn puppy_live_handle(req_text) {
 }
 
 fn puppy_live_poll() {
-    if puppy_live_fd<0 {return 0;}
+    if puppy_web_mode || puppy_live_fd<0 {return 0;}
     puppy_live_dirty=0;
     while 1 {
         let client=syscall(288,puppy_live_fd,0,0,0x80000,0,0); // accept4(..., SOCK_CLOEXEC)

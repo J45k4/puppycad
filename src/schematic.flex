@@ -1673,16 +1673,13 @@ fn puppy_sch_draw_power_flag_cached(rgb,cw,ch,sx,sy,dx,dy,net_name,nw,is_gnd,is_
 }
 
 fn puppy_sch_gen_tex() {
-    let p=m_take(8);store64(p,0);render_gl(puppy_device,"glGenTextures",1,p,0,0,0,0);
-    return render_track(puppy_device,4,gui__u32(p));
+    return render_rgba_texture(puppy_device);
 }
 
 fn puppy_sch_draw_quad(tex,px,py,qw,qh,win_w,win_h,pw_px,ph_px) {
-    render_gl(puppy_device,"glBindTexture",0x0de1,tex,0,0,0,0);
     let x0=px*pw_px/win_w;let x1=(px+qw)*pw_px/win_w;
     let y0=ph_px-(py+qh)*ph_px/win_h;let y1=ph_px-py*ph_px/win_h;
-    render_gl(puppy_device,"glViewport",x0,y0,x1-x0,y1-y0,0,0);
-    return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
+    return render_ui_draw(puppy_device,puppy_toolbar_quad,tex,x0,y0,x1-x0,y1-y0);
 }
 
 fn puppy_sch_draw(w,h) {
@@ -1713,11 +1710,6 @@ fn puppy_sch_draw(w,h) {
     let hi_comp_id="";if puppy_sch_hi_comp_id {hi_comp_id=puppy_sch_hi_comp_id+24;}
     let hi_is_err=puppy_sch_hi_is_err;
     let has_hi=m_len(hi_net_id) || m_len(hi_comp_id);
-
-    render_gl(puppy_device,"glUseProgram",puppy_toolbar_program,0,0,0,0,0);
-    render_gl(puppy_device,"glActiveTexture",0x84c0,0,0,0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b71,0,0,0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
 
     // 1. Cached Header + Docked Inspector (only rebuilt on doc/tab/selection/scroll/hover-chrome change)
     let ch_h=41;if insp_on {ch_h=ph;}
@@ -1764,12 +1756,11 @@ fn puppy_sch_draw(w,h) {
         puppy_sch_draw_btn(ch_rgb,pw,ch_h,pw-144,44,"PCB",0,ch_hov==24);
         puppy_sch_draw_btn(ch_rgb,pw,ch_h,pw-96,88,"Back to 3D",0,ch_hov==23);
 
-        render_gl(puppy_device,"glBindTexture",0x0de1,puppy_sch_chrome_tex,0,0,0,0);
         if puppy_sch_chrome_pw!=pw || puppy_sch_chrome_ph!=ch_h {
-            puppy_ui_upload(ch_rgb,pw,ch_h);
+            puppy_ui_upload(puppy_sch_chrome_tex,ch_rgb,pw,ch_h);
             puppy_sch_chrome_pw=pw;puppy_sch_chrome_ph=ch_h;
         }else {
-            puppy_ui_upload_sub(ch_rgb,pw,ch_h);
+            puppy_ui_upload_sub(puppy_sch_chrome_tex,ch_rgb,pw,ch_h);
         }
         puppy_sch_chrome_gen=puppy_doc_gen;puppy_sch_chrome_insp=insp_on;
         puppy_sch_chrome_tab=puppy_netlist_tab;puppy_sch_chrome_sel=puppy_netlist_sel_idx;
@@ -1989,12 +1980,11 @@ fn puppy_sch_draw(w,h) {
             puppy_sch_tex=puppy_sch_gen_tex();
             if !puppy_sch_tex {return 0;}
         }
-        render_gl(puppy_device,"glBindTexture",0x0de1,puppy_sch_tex,0,0,0,0);
         if puppy_sch_tex_w!=cw || puppy_sch_tex_h!=ch {
-            puppy_ui_upload(rgb,cw,ch);
+            puppy_ui_upload(puppy_sch_tex,rgb,cw,ch);
             puppy_sch_tex_w=cw;puppy_sch_tex_h=ch;
         }else {
-            puppy_ui_upload_sub(rgb,cw,ch);
+            puppy_ui_upload_sub(puppy_sch_tex,rgb,cw,ch);
         }
         if !puppy_sch_draw_quad(puppy_sch_tex,px+cx0,py+cy0,cw,ch,win_w,win_h,pw_px,ph_px) {return 0;}
     }
@@ -2036,12 +2026,11 @@ fn puppy_sch_draw(w,h) {
         puppy_ui_rect(frgb,pw,ftr_h,pw-112,9,8,8,er,eg,eb);
         puppy_ui_tinted_text(frgb,pw,ftr_h,pw-98,18,elbl,pw-12,puppy_toolbar_font,220);
 
-        render_gl(puppy_device,"glBindTexture",0x0de1,puppy_sch_ftr_tex,0,0,0,0);
         if puppy_sch_ftr_pw!=pw {
-            puppy_ui_upload(frgb,pw,ftr_h);
+            puppy_ui_upload(puppy_sch_ftr_tex,frgb,pw,ftr_h);
             puppy_sch_ftr_pw=pw;
         }else {
-            puppy_ui_upload_sub(frgb,pw,ftr_h);
+            puppy_ui_upload_sub(puppy_sch_ftr_tex,frgb,pw,ftr_h);
         }
         puppy_sch_ftr_gen=puppy_doc_gen;puppy_sch_ftr_tool=puppy_sch_tool;
         puppy_sch_ftr_zoom=puppy_sch_zoom;puppy_sch_ftr_wf=puppy_sch_wire_from_sym;

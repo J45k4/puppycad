@@ -1,6 +1,6 @@
 # Native Flexscript editor
 
-The editor opens a single `.pcad` or `.json` file in PuppyCAD v4 or Biscuit standalone schema version 1 per window on Linux. Its shared 3D viewport primitives (orbit basis, ray unprojection/picking, studio shader, and OpenGL PNG capture) live upstream in Flexscript's `libs/render/`.
+The editor opens a single `.pcad` or `.json` file in PuppyCAD v4 or Biscuit standalone schema version 1 per window on Linux, or in the browser via WebAssembly (`--target wasm32`) on **WebGPU** or **WebGL2** (`?backend=webgpu` / `?backend=webgl2`). Its shared 3D viewport primitives, backend-neutral render state/draw APIs, and typed SetaScript (`.seta`) shaders (compiled to GLSL 450, GLSL ES 300, and WGSL) live upstream in Flexscript's `libs/render/`, leaving zero raw OpenGL or inline GLSL in `src/`.
 Use `./run.sh drawing.pcad` to build and open a file, or `./run.sh` to open
 `untitled.pcad` in the current directory. New `.pcad` files default to the
 compact chunked binary container (`PCAD` magic), while `.json` (including
@@ -1043,4 +1043,17 @@ PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check e
   - Slices assembly meshes on an axis-aligned plane (`x`, `y`, or `z`) into a 2D SVG cross-section (`export_section` via `cad_apply`, `include_section` via `cad_query`).
 - **Studio Render Mode**:
   - `cad_screenshot(studio=true)` renders with a light studio backdrop for documentation and inspection.
+
+### WebAssembly Browser Build & FlexDB Storage (`./build.sh web`)
+- **Build Target (`./build.sh web`)**:
+  - Compiles `main.flex` (`src/web-entry.flex` entrypoints `puppy_web_open`, `puppy_web_step`, `puppy_web_save`, `puppy_web_export`) to `workdir/flexscript/web/puppycad.wasm` using `--target wasm32` (with web-only SDK patches `patches/wasm-no-wayland-callbacks.patch` and `patches/wasm-ffi-words.patch`).
+  - Compiles `server/web-server.flex` to `workdir/flexscript/puppycad-server` (native Linux x86-64 binary using `libs/db/flexdb.flex` and `lib/net.flex`).
+  - Copies static browser assets (`web/index.html`, `web/style.css`, `web/app.js`, `web/puppycad-host.js`, `web/storage.js`) into `workdir/flexscript/web/`.
+- **Browser Runtime (`web/puppycad-host.js`)**:
+  - Implements the `{ flex }` WASM ABI: in-memory POSIX VFS syscalls, SDL2 window/pointer/keyboard/wheel/cursor/clipboard FFI, WebGL2 FFI (translating `#version 450 core` / `330 core` shaders to `#version 300 es`), and Canvas2D FreeType/HarfBuzz/Fontconfig glyph rasterization.
+- **Dual Storage (`web/storage.js` & `server/web-server.flex`)**:
+  - **Browser (IndexedDB)**: stores `.pcad` project blobs locally in `puppycad-local-v1` (`projects` object store) for offline browser editing.
+  - **Server (FlexDB)**: `puppycad-server [--host 127.0.0.1] [--port 8080] [--db workdir/puppycad.flexdb] [--web workdir/flexscript/web] [--seed FILE.pcad]` stores `.pcad` blobs (including external compressed FlexDB blobs) in the `projects` table and exposes `GET /api/health`, `GET /api/projects`, `GET|PUT|DELETE /api/projects/<id>`.
+- **Verification**:
+  - `python3 tests/web_flexdb.py` tests static/WASM serving, FlexDB CRUD + >4 KiB external blobs + restart durability, and headless Chromium WebGL2 rendering (`workdir/web-puppycad.png`).
 

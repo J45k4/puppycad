@@ -632,8 +632,9 @@ with tempfile.TemporaryDirectory() as tmp:
 
         toolbar=toolbar_frame("toolbar-sketch-icons.png")
         assert arrow_tones(toolbar,30,88)==(126,126)
-        for x in (293,457):
-            assert toolbar.getpixel((x,62))==(143,217,184)
+        for x0,x1 in ((194,228),(234,268)):
+            colors={c for _,c in toolbar.crop((x0,44,x1,66)).getcolors(1000)}
+            assert (236,236,236) in colors and (88,176,255) in colors
 
         xlib.XResizeWindow(connection,window,420,460)
         xlib.XSync(connection,0)

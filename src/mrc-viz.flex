@@ -930,19 +930,15 @@ fn puppy_mrc_draw(w,h) {
     }
 
     if !puppy_mrc_tex {
-        let p=m_take(8);store64(p,0);render_gl(puppy_device,"glGenTextures",1,p,0,0,0,0);
-        puppy_mrc_tex=render_track(puppy_device,4,gui__u32(p));
+        puppy_mrc_tex=render_rgba_texture(puppy_device);
         if !puppy_mrc_tex {return 0;}
         puppy_mrc_tex_w=0;puppy_mrc_tex_h=0;
     }
-    render_gl(puppy_device,"glUseProgram",puppy_toolbar_program,0,0,0,0,0);
-    render_gl(puppy_device,"glActiveTexture",0x84c0,0,0,0,0,0);
-    render_gl(puppy_device,"glBindTexture",0x0de1,puppy_mrc_tex,0,0,0,0);
     if need_rebuild {
         if puppy_mrc_tex_w==pw && puppy_mrc_tex_h==ph {
-            puppy_ui_upload_sub(rgb,pw,ph);
+            puppy_ui_upload_sub(puppy_mrc_tex,rgb,pw,ph);
         }else {
-            puppy_ui_upload(rgb,pw,ph);
+            puppy_ui_upload(puppy_mrc_tex,rgb,pw,ph);
             puppy_mrc_tex_w=pw;puppy_mrc_tex_h=ph;
         }
         puppy_mrc_dirty=0;
@@ -958,10 +954,7 @@ fn puppy_mrc_draw(w,h) {
     }
     let x0=px*pw_px/w;let x1=(px+pw)*pw_px/w;
     let y0=ph_px-(py+ph)*ph_px/h;let y1=ph_px-py*ph_px/h;
-    render_gl(puppy_device,"glViewport",x0,y0,x1-x0,y1-y0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b71,0,0,0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
-    return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
+    return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_mrc_tex,x0,y0,x1-x0,y1-y0);
 }
 
 fn puppy_mrc_handle_event(project,event,w,h) {

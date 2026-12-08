@@ -127,9 +127,9 @@ fn puppy_extrusion_view_event(event) {
 
 fn puppy_extrusion_view_draw() {
     let surface=puppy_extrusion_view_surface;if !surface {return 1;}
-    render_gl(puppy_device,"glUniform1i",render_uniform(puppy_material,0,"moving"),0,0,0,0,0);
-    render_gl(puppy_device,"glUniform1i",render_uniform(puppy_material,0,"lineOverlay"),0,0,0,0,0);
-    return render_mesh_draw(surface,puppy_material,0,0,load64(surface+32));
+    render_studio_set_motion(puppy_material,0,0,0,0);
+    render_studio_set_overlay(puppy_material,0);
+    return render_studio_draw(puppy_device,puppy_material,surface,4,0,load64(surface+32));
 }
 
 fn puppy_extrusion_view_close() {

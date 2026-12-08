@@ -28,6 +28,17 @@ workdir/flexscript/puppycad --export tests/fixtures/extruded-rectangle.pcad /tmp
 
 Run `./build.sh test` for the model regressions and the headless Xvfb window suite.
 
+## WebAssembly, WebGPU / WebGL2 & FlexDB Server
+
+PuppyCAD also compiles to WebAssembly (`--target wasm32`) and runs in the browser on **WebGPU** (default when supported) or **WebGL2**, using SetaScript shaders compiled to WGSL / GLSL ES 300 in Flexscript's `libs/render/` (with zero raw OpenGL or inline GLSL in PuppyCAD `src/`). It includes dual storage (**Browser IndexedDB** for offline local projects and **Server FlexDB** via the native Flexscript HTTP server):
+
+```sh
+./build.sh web
+workdir/flexscript/puppycad-server --port 8080 --db workdir/puppycad.flexdb --seed untitled.pcad
+```
+
+Open `http://127.0.0.1:8080` in a WebGPU- or WebGL2-capable browser. You can switch between **WebGPU** and **WebGL2** in the top bar (or via `?backend=webgpu` / `?backend=webgl2`), switch between **Browser (IndexedDB)** and **Server (FlexDB)**, sync/copy projects between them, or import/download `.pcad` files. Run `python3 tests/web_flexdb.py` to verify FlexDB persistence and headless Chromium rendering on both WebGL2 and WebGPU.
+
 The **Design** sidebar shows the parts, sketches and features in the open
 file. Expand a sketch to select its geometry, or select a feature to open
 its history. F3 collapses or reopens the tree.

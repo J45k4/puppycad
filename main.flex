@@ -7,6 +7,7 @@ import "cad/project-access.flex";
 import "cad/studio-edit.flex";
 import "src/files.flex";
 import "src/editor.flex";
+import "src/web-entry.flex";
 import "src/mcp-server.flex";
 
 fn puppy_error(message) {m_print(2,m_cat("PuppyCAD: ",m_cat(message,"\n")));return 1;}

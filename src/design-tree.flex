@@ -152,12 +152,11 @@ fn puppy_draw_drag_preview() {
     render_float(shift,puppy_drag_preview_tx,1000000000);
     render_float(shift+4,puppy_drag_preview_ty,1000000000);
     render_float(shift+8,puppy_drag_preview_tz,1000000000);
-    render_gl(puppy_device,"glUniform3fv",render_uniform(puppy_material,0,"pivot"),1,shift,0,0,0);
     let sel_end=0;if puppy_collision_hit {sel_end=puppy_drag_preview_count;}
-    render_gl(puppy_device,"glUniform2i",render_uniform(puppy_material,0,"selection"),0,sel_end,0,0,0);
-    render_gl(puppy_device,"glUniform1i",render_uniform(puppy_material,0,"moving"),2,0,0,0,0);
-    let ok=render_mesh_draw(puppy_drag_preview_mesh,puppy_material,0,0,puppy_drag_preview_count);
-    render_gl(puppy_device,"glUniform1i",render_uniform(puppy_material,0,"moving"),0,0,0,0,0);
+    render_studio_set_selection(puppy_material,0,sel_end);
+    render_studio_set_motion(puppy_material,2,0,shift,0);
+    let ok=render_studio_draw(puppy_device,puppy_material,puppy_drag_preview_mesh,4,0,puppy_drag_preview_count);
+    render_studio_set_motion(puppy_material,0,0,0,0);
     return ok;
 }
 
@@ -910,13 +909,16 @@ fn puppy_design_activate(project,row) {
     }
     let item=puppy_design_owner(row);
     if !item || !(m_eq(j_string(item,"type"),"part") || m_eq(j_string(item,"type"),"assembly")) {return 1;}
+    let opened=puppy_snapshot(m_cat("Opened ",load64(row)));
     let switched=cad_project_item(project)!=item;
     if switched && !puppy_open_item_node(project,item) {
+        puppy_drop(opened);
         return puppy_title(puppy_project_ro(),"Cannot open this item");
     }
-    if puppy_connector_row(row) {return puppy_connector_begin(project,row,0);}
-    if puppy_replace_row(row) {return puppy_replace_begin(project,node);}
+    if puppy_connector_row(row) {puppy_drop(opened);return puppy_connector_begin(project,row,0);}
+    if puppy_replace_row(row) {puppy_drop(opened);return puppy_replace_begin(project,node);}
     if m_eq(kind,"sketch") || m_eq(kind,"geometry") {
+        puppy_drop(opened);
         let geometry=0;
         if m_eq(kind,"geometry") {geometry=node;node=load64(load64(row+32)+24);}
         let result=puppy_workspace_edit_sketch(project,j_string(node,"id"));
@@ -924,6 +926,7 @@ fn puppy_design_activate(project,row) {
         return result;
     }
     if m_eq(kind,"plane") && !pc_legacy_solid_part(item) {
+        puppy_drop(opened);
         let updated=cad_project_add_plane_sketch(project,j_string(node,"plane"));
         if !updated {return puppy_title(project,cg_error);}
         let row=pc_first(pc_nodes(cad_project_part(updated)));
@@ -933,11 +936,14 @@ fn puppy_design_activate(project,row) {
         return puppy_workspace_edit_sketch(updated,j_string(row,"id"));
     }
     if !m_eq(kind,"part") && !m_eq(kind,"assembly") && pc_model_feature(node) {
+        puppy_drop(opened);
         return puppy_history_begin_at(project,j_string(node,"id"),0);
     }
-    if !switched && !puppy_refresh(project) {return puppy_title(project,cg_error);}
-    if m_eq(kind,"part") {puppy_workspace_show_part(project);}
-    return puppy_title(project,m_cat("Opened ",load64(row)));
+    if !switched && !puppy_refresh(project) {puppy_drop(opened);return puppy_title(project,cg_error);}
+    if m_eq(kind,"part") {puppy_workspace_show_part(puppy_project_ro());}
+    puppy_title(puppy_project_ro(),opened+24);
+    puppy_drop(opened);
+    return 1;
 }
 fn puppy_design_select(key) {
     if !puppy_design_entity && puppy_design_selection && m_eq(puppy_design_selection+24,key) {return 0;}
@@ -1839,7 +1845,7 @@ fn puppy_design_panel(w,h) {
         if puppy_design_menu_blank || mrow {puppy_design_menu_draw(rgb,w,h,project,mrow);}
     }
     if eye_tip && !puppy_design_menu_count {puppy_design_eye_tooltip(rgb,w,h,eye_y,eye_tip);}
-    puppy_ui_upload(rgb,w,h);return 1;
+    puppy_ui_upload(puppy_tree_texture,rgb,w,h);return 1;
 }
 fn puppy_design_click(x,y) {
     let w=puppy_design_width();let h=gui_height(load64(puppy_device))-76;

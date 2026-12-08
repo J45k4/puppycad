@@ -377,6 +377,9 @@ fn puppy_view_close() {
     if puppy_draft_frame {syscall(11,puppy_draft_frame,96,0,0,0,0);puppy_draft_frame=0;}
     render_mesh_close(puppy_part_sketch_mesh);render_mesh_close(puppy_drag_preview_mesh);puppy_drag_preview_mesh=0;puppy_col_free();puppy_face_close();
     puppy_extrusion_view_close();
+    if puppy_sketch_material {render_material_close(puppy_sketch_material);puppy_sketch_material=0;}
+    if puppy_toolbar_quad {render_material_close(puppy_toolbar_quad);puppy_toolbar_quad=0;}
+    if puppy_cube_quad {render_material_close(puppy_cube_quad);puppy_cube_quad=0;}
     render_mesh_close(puppy_harness_mesh);render_mesh_close(puppy_sketch_mesh);render_mesh_close(puppy_surface);render_material_close(puppy_material);
     render_close(puppy_device);gui_quit();return 0;
 }

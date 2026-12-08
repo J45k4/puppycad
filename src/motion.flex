@@ -1113,20 +1113,13 @@ fn puppy_motion_panel_draw(pw_px,ph_px) {
     puppy_ui_rect(rgb,pw,ph,hx,49,2,ph-50,143,217,184);
 
     if !puppy_motion_tex {
-        let p=m_take(8);store64(p,0);render_gl(puppy_device,"glGenTextures",1,p,0,0,0,0);
-        puppy_motion_tex=render_track(puppy_device,4,gui__u32(p));
+        puppy_motion_tex=render_rgba_texture(puppy_device);
         if !puppy_motion_tex {return 0;}
     }
-    render_gl(puppy_device,"glUseProgram",puppy_toolbar_program,0,0,0,0,0);
-    render_gl(puppy_device,"glActiveTexture",0x84c0,0,0,0,0,0);
-    render_gl(puppy_device,"glBindTexture",0x0de1,puppy_motion_tex,0,0,0,0);
-    puppy_ui_upload(rgb,pw,ph);
+    puppy_ui_upload(puppy_motion_tex,rgb,pw,ph);
     let x0=px*pw_px/w;let x1=(px+pw)*pw_px/w;
     let y0=ph_px-(py+ph)*ph_px/h;let y1=ph_px-py*ph_px/h;
-    render_gl(puppy_device,"glViewport",x0,y0,x1-x0,y1-y0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b71,0,0,0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
-    return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
+    return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_motion_tex,x0,y0,x1-x0,y1-y0);
 }
 
 // --- GUI toggling, scrubbing & playback ---

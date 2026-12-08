@@ -297,7 +297,7 @@ fn puppy_history_panel(w,h) {
         row=load64(row+24);index=index+1;
     }
     puppy_panel_draw_border(rgb,w,h);
-    puppy_ui_upload(rgb,w,h);puppy_tree_width=w;puppy_tree_height=h;puppy_tree_dirty=0;return 1;
+    puppy_ui_upload(puppy_tree_texture,rgb,w,h);puppy_tree_width=w;puppy_tree_height=h;puppy_tree_dirty=0;return 1;
 }
 fn puppy_history_click(project,y) {
     if puppy_history_preview {return 1;}

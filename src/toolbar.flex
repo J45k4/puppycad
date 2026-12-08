@@ -6,8 +6,7 @@ global puppy_toolbar_font=0;
 global puppy_ui_fb=0;
 global puppy_ui_fb_cap=0;
 global puppy_toolbar_context=0;
-global puppy_toolbar_program=0;
-global puppy_toolbar_vao=0;
+global puppy_toolbar_quad=0;
 global puppy_toolbar_texture=0;
 global puppy_toolbar_width=0;
 global puppy_toolbar_dirty=1;
@@ -26,13 +25,9 @@ fn puppy_toolbar_open() {
     if !puppy_toolbar_context {return gui__fail(tf_error);}
     puppy_toolbar_font=tf_font_open(puppy_toolbar_context,"sans-serif",15,0,0);
     if !puppy_toolbar_font {return gui__fail(tf_error);}
-    let v="#version 450 core\nout vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=vec2(p.x,1.0-p.y);gl_Position=vec4(p*2.0-1.0,0.0,1.0);}";
-    let f="#version 450 core\nin vec2 uv;uniform sampler2D bar;out vec4 color;void main(){color=texture(bar,uv);}";
-    puppy_toolbar_program=render_program(puppy_device,v,f);
-    puppy_toolbar_vao=render_array(puppy_device);
-    let p=m_take(8);store64(p,0);render_gl(puppy_device,"glGenTextures",1,p,0,0,0,0);
-    puppy_toolbar_texture=render_track(puppy_device,4,gui__u32(p));
-    return puppy_toolbar_program && puppy_toolbar_vao && puppy_toolbar_texture;
+    puppy_toolbar_quad=render_ui_quad(puppy_device);
+    puppy_toolbar_texture=render_rgba_texture(puppy_device);
+    return puppy_toolbar_quad && puppy_toolbar_texture;
 }
 fn puppy_bar_rect(rgb,w,x,y,width,height,r,g,b) {
     return puppy_ui_rect(rgb,w,76,x,y,width,height,r,g,b);
@@ -252,7 +247,7 @@ fn puppy_bar_close(rgb,w) {
 }
 fn puppy_toolbar_finish(rgb,w) {
     puppy_bar_close(rgb,w);
-    puppy_ui_upload(rgb,w,76);
+    puppy_ui_upload(puppy_toolbar_texture,rgb,w,76);
     puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
 }
 fn puppy_bar_icon_only(rgb,w,x,width,id,mask,active) {
@@ -1713,7 +1708,7 @@ fn puppy_toolbar_workspace_status(rgb,w,project,label) {
 fn puppy_toolbar_build(w) {
     puppy_breadcrumb_assembly_right=0;puppy_breadcrumb_part_right=0;
     if puppy_reader_report {
-        let rgb=m_take(w*76*4);puppy_reader_bar(rgb,w);puppy_ui_upload(rgb,w,76);
+        let rgb=m_take(w*76*4);puppy_reader_bar(rgb,w);puppy_ui_upload(puppy_toolbar_texture,rgb,w,76);
         puppy_toolbar_width=w;puppy_toolbar_dirty=0;return 1;
     }
     let project=puppy_project_ro();
@@ -2026,34 +2021,18 @@ fn puppy_breadcrumb_navigate(project,target) {
     if target==1 {return puppy_workspace_return_to_assembly(project);}
     return puppy_workspace_return_to_part(project);
 }
-fn puppy_ui_upload(rgb,w,h) {
-    let args=m_take(88);gui__zero(args,88);
-    store64(args,0x0de1);store64(args+16,0x8058);store64(args+24,w);store64(args+32,h);
-    store64(args+48,0x1908);store64(args+56,0x1401);store64(args+64,rgb);
-    ffi_call_words(gui_gl_cached_proc(load64(puppy_device),"glTexImage2D"),args);
-    render_gl(puppy_device,"glTexParameteri",0x0de1,0x2801,0x2600,0,0,0);
-    render_gl(puppy_device,"glTexParameteri",0x0de1,0x2800,0x2600,0,0,0);
-    return 1;
+fn puppy_ui_upload(tex,rgb,w,h) {
+    return render_rgba_upload(puppy_device,tex,rgb,w,h,0);
 }
-fn puppy_ui_upload_sub(rgb,w,h) {
-    let args=m_take(88);gui__zero(args,88);
-    store64(args,0x0de1);store64(args+32,w);store64(args+40,h);
-    store64(args+48,0x1908);store64(args+56,0x1401);store64(args+64,rgb);
-    ffi_call_words(gui_gl_cached_proc(load64(puppy_device),"glTexSubImage2D"),args);
-    return 1;
+fn puppy_ui_upload_sub(tex,rgb,w,h) {
+    return render_rgba_sub(puppy_device,tex,rgb,w,h);
 }
 fn puppy_toolbar_draw(w,h) {
     let window=load64(puppy_device);let logical=gui_width(window);
     if logical<=0 || logical>16384 {return 0;}
-    render_gl(puppy_device,"glUseProgram",puppy_toolbar_program,0,0,0,0,0);
-    render_gl(puppy_device,"glActiveTexture",0x84c0,0,0,0,0,0);
-    render_gl(puppy_device,"glBindTexture",0x0de1,puppy_toolbar_texture,0,0,0,0);
     if puppy_toolbar_width!=logical || puppy_toolbar_dirty {puppy_toolbar_build(logical);}
     let height=76*h/gui_height(window);
-    render_gl(puppy_device,"glViewport",0,h-height,w,height,0,0);
-    render_gl(puppy_device,"glDisable",0x0b71,0,0,0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
-    return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
+    return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_toolbar_texture,0,h-height,w,height);
 }
 
 // A compact window pages through the same editor commands. Drawing and input

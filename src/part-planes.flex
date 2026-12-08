@@ -514,27 +514,26 @@ fn puppy_planes_fit() {
 
 fn puppy_planes_draw() {
     if !puppy_planes_available() {return 1;}
-    render_gl(puppy_device,"glEnable",0x0be2,0,0,0,0,0);
-    render_gl(puppy_device,"glBlendFunc",0x0302,0x0303,0,0,0,0);
-    render_gl(puppy_device,"glDepthMask",0,0,0,0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
+    render_blend(puppy_device,1);
+    render_depth_write(puppy_device,0);
+    render_cull(puppy_device,0);
     let ok=1;
     if puppy_planes_fill_count {
         ok=puppy_draw_wire(puppy_planes_fill_mesh,4,4,0,puppy_planes_fill_count);
     }
-    render_gl(puppy_device,"glDepthMask",1,0,0,0,0,0);
+    render_depth_write(puppy_device,1);
     if ok && puppy_planes_line_count {
-        render_gl(puppy_device,"glDepthFunc",0x0203,0,0,0,0,0);
+        render_depth_lequal(puppy_device,1);
         ok=puppy_draw_wire(puppy_planes_line_mesh,2,1,0,puppy_planes_line_count);
-        render_gl(puppy_device,"glDepthFunc",0x0201,0,0,0,0,0);
+        render_depth_lequal(puppy_device,0);
     }
     if ok && puppy_planes_fill_count && (puppy_planes_origin_mesh || puppy_planes_handle_count) {
-        render_gl(puppy_device,"glEnable",0x8642,0,0,0,0,0);
+        render_point_size(puppy_device,1);
         if puppy_planes_origin_mesh {ok=puppy_draw_wire(puppy_planes_origin_mesh,5,0,0,1);}
         if ok && puppy_planes_handle_count {ok=puppy_draw_wire(puppy_planes_handle_mesh,6,0,0,puppy_planes_handle_count);}
-        render_gl(puppy_device,"glDisable",0x8642,0,0,0,0,0);
+        render_point_size(puppy_device,0);
     }
-    render_gl(puppy_device,"glDisable",0x0be2,0,0,0,0,0);
+    render_blend(puppy_device,0);
     return ok;
 }
 

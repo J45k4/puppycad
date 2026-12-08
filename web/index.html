@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>PuppyCAD Web</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-dot"></span>
+            <span class="brand-name">PuppyCAD</span>
+        </div>
+
+        <div class="storage-toggle" role="group" aria-label="Storage backend">
+            <button id="btn-mode-browser" class="seg-btn active" type="button" title="Store projects locally in Browser IndexedDB">
+                Browser (IndexedDB)
+            </button>
+            <button id="btn-mode-server" class="seg-btn" type="button" title="Store projects on server in FlexDB">
+                <span id="server-dot" class="status-dot offline"></span>
+                Server (FlexDB)
+            </button>
+        </div>
+
+        <div class="project-controls">
+            <select id="project-select" aria-label="Active project"></select>
+            <button id="btn-new" class="bar-btn" type="button">New</button>
+            <button id="btn-save" class="bar-btn primary" type="button">Save</button>
+            <button id="btn-sync" class="bar-btn" type="button" title="Copy current project to the other storage backend">Sync → FlexDB</button>
+            <label class="bar-btn file-btn">
+                Import
+                <input id="file-import" type="file" accept=".pcad,.json" hidden>
+            </label>
+            <button id="btn-download" class="bar-btn" type="button">Download</button>
+            <button id="btn-delete" class="bar-btn danger" type="button">Delete</button>
+        </div>
+
+        <div class="storage-toggle" role="group" aria-label="Render backend">
+            <button id="btn-gfx-webgpu" class="seg-btn" type="button" title="Render using WebGPU">WebGPU</button>
+            <button id="btn-gfx-webgl2" class="seg-btn" type="button" title="Render using WebGL2">WebGL2</button>
+        </div>
+
+        <div id="status-pill" class="status-pill">Loading WebAssembly…</div>
+    </header>
+
+    <main class="viewport-wrap">
+        <canvas id="puppycad-canvas" tabindex="0"></canvas>
+    </main>
+
+    <script type="module" src="app.js"></script>
+</body>
+</html>

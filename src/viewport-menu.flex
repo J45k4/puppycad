@@ -172,20 +172,13 @@ fn puppy_tmenu_draw(pw,ph) {
         i=i+1;
     }
     if !puppy_vmenu_tex {
-        let p=m_take(8);store64(p,0);render_gl(puppy_device,"glGenTextures",1,p,0,0,0,0);
-        puppy_vmenu_tex=render_track(puppy_device,4,gui__u32(p));
+        puppy_vmenu_tex=render_rgba_texture(puppy_device);
         if !puppy_vmenu_tex {return 0;}
     }
-    render_gl(puppy_device,"glUseProgram",puppy_toolbar_program,0,0,0,0,0);
-    render_gl(puppy_device,"glActiveTexture",0x84c0,0,0,0,0,0);
-    render_gl(puppy_device,"glBindTexture",0x0de1,puppy_vmenu_tex,0,0,0,0);
-    puppy_ui_upload(rgb,mw,mh);
+    puppy_ui_upload(puppy_vmenu_tex,rgb,mw,mh);
     let tx=puppy_tmenu_x;let ty=74;
     let x0=tx*pw/w;let x1=(tx+mw)*pw/w;let y0=ph-(ty+mh)*ph/h;let y1=ph-ty*ph/h;
-    render_gl(puppy_device,"glViewport",x0,y0,x1-x0,y1-y0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b71,0,0,0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
-    return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
+    return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_vmenu_tex,x0,y0,x1-x0,y1-y0);
 }
 
 fn puppy_draft_notice_clear() {
@@ -571,19 +564,12 @@ fn puppy_vmenu_draw(pw,ph) {
             puppy_ui_rect(rgb,tw,th,1,1,tw-2,th-2,fr,fg,fb);
             puppy_ui_text(rgb,tw,th,11,18,text,tw-8);
             if !puppy_vmenu_tex {
-                let p=m_take(8);store64(p,0);render_gl(puppy_device,"glGenTextures",1,p,0,0,0,0);
-                puppy_vmenu_tex=render_track(puppy_device,4,gui__u32(p));
+                puppy_vmenu_tex=render_rgba_texture(puppy_device);
                 if !puppy_vmenu_tex {return 0;}
             }
-            render_gl(puppy_device,"glUseProgram",puppy_toolbar_program,0,0,0,0,0);
-            render_gl(puppy_device,"glActiveTexture",0x84c0,0,0,0,0,0);
-            render_gl(puppy_device,"glBindTexture",0x0de1,puppy_vmenu_tex,0,0,0,0);
-            puppy_ui_upload(rgb,tw,th);
+            puppy_ui_upload(puppy_vmenu_tex,rgb,tw,th);
             let x0=tx*pw/w;let x1=(tx+tw)*pw/w;let y0=ph-(ty+th)*ph/h;let y1=ph-ty*ph/h;
-            render_gl(puppy_device,"glViewport",x0,y0,x1-x0,y1-y0,0,0);
-            render_gl(puppy_device,"glDisable",0x0b71,0,0,0,0,0);
-            render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
-            return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
+            return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_vmenu_tex,x0,y0,x1-x0,y1-y0);
         }
         if puppy_draft_notice && !puppy_reader_report {
             let left=12;if puppy_design_open && puppy_design_available() {left=puppy_design_width()+12;}
@@ -596,19 +582,12 @@ fn puppy_vmenu_draw(pw,ph) {
             puppy_ui_rect(rgb,nw,nh,1,1,nw-2,nh-2,54,42,26);
             puppy_ui_text(rgb,nw,nh,14,19,text,nw-12);
             if !puppy_vmenu_tex {
-                let p=m_take(8);store64(p,0);render_gl(puppy_device,"glGenTextures",1,p,0,0,0,0);
-                puppy_vmenu_tex=render_track(puppy_device,4,gui__u32(p));
+                puppy_vmenu_tex=render_rgba_texture(puppy_device);
                 if !puppy_vmenu_tex {return 0;}
             }
-            render_gl(puppy_device,"glUseProgram",puppy_toolbar_program,0,0,0,0,0);
-            render_gl(puppy_device,"glActiveTexture",0x84c0,0,0,0,0,0);
-            render_gl(puppy_device,"glBindTexture",0x0de1,puppy_vmenu_tex,0,0,0,0);
-            puppy_ui_upload(rgb,nw,nh);
+            puppy_ui_upload(puppy_vmenu_tex,rgb,nw,nh);
             let x0=nx*pw/w;let x1=(nx+nw)*pw/w;let y0=ph-(ny+nh)*ph/h;let y1=ph-ny*ph/h;
-            render_gl(puppy_device,"glViewport",x0,y0,x1-x0,y1-y0,0,0);
-            render_gl(puppy_device,"glDisable",0x0b71,0,0,0,0,0);
-            render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
-            return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
+            return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_vmenu_tex,x0,y0,x1-x0,y1-y0);
         }
         if !puppy_toolbar_hover_id || !puppy_toolbar_hover_text || puppy_reader_report {return 1;}
         let text=puppy_toolbar_hover_text+24;let cx=puppy_toolbar_hover_cx;
@@ -620,19 +599,12 @@ fn puppy_vmenu_draw(pw,ph) {
         puppy_ui_rect(rgb,tw,th,1,1,tw-2,th-2,24,34,37);
         puppy_ui_text(rgb,tw,th,10,18,text,tw-8);
         if !puppy_vmenu_tex {
-            let p=m_take(8);store64(p,0);render_gl(puppy_device,"glGenTextures",1,p,0,0,0,0);
-            puppy_vmenu_tex=render_track(puppy_device,4,gui__u32(p));
+            puppy_vmenu_tex=render_rgba_texture(puppy_device);
             if !puppy_vmenu_tex {return 0;}
         }
-        render_gl(puppy_device,"glUseProgram",puppy_toolbar_program,0,0,0,0,0);
-        render_gl(puppy_device,"glActiveTexture",0x84c0,0,0,0,0,0);
-        render_gl(puppy_device,"glBindTexture",0x0de1,puppy_vmenu_tex,0,0,0,0);
-        puppy_ui_upload(rgb,tw,th);
+        puppy_ui_upload(puppy_vmenu_tex,rgb,tw,th);
         let x0=tx*pw/w;let x1=(tx+tw)*pw/w;let y0=ph-(ty+th)*ph/h;let y1=ph-ty*ph/h;
-        render_gl(puppy_device,"glViewport",x0,y0,x1-x0,y1-y0,0,0);
-        render_gl(puppy_device,"glDisable",0x0b71,0,0,0,0,0);
-        render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
-        return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
+        return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_vmenu_tex,x0,y0,x1-x0,y1-y0);
     }
     let project=puppy_project_ro();
     let rows=puppy_vmenu_entries(project);let count=cg_count(rows);
@@ -655,18 +627,11 @@ fn puppy_vmenu_draw(pw,ph) {
         i=i+1;
     }
     if !puppy_vmenu_tex {
-        let p=m_take(8);store64(p,0);render_gl(puppy_device,"glGenTextures",1,p,0,0,0,0);
-        puppy_vmenu_tex=render_track(puppy_device,4,gui__u32(p));
+        puppy_vmenu_tex=render_rgba_texture(puppy_device);
         if !puppy_vmenu_tex {return 0;}
     }
-    render_gl(puppy_device,"glUseProgram",puppy_toolbar_program,0,0,0,0,0);
-    render_gl(puppy_device,"glActiveTexture",0x84c0,0,0,0,0,0);
-    render_gl(puppy_device,"glBindTexture",0x0de1,puppy_vmenu_tex,0,0,0,0);
-    puppy_ui_upload(rgb,mw,mh);
+    puppy_ui_upload(puppy_vmenu_tex,rgb,mw,mh);
     let x0=puppy_vmenu_x*pw/w;let x1=(puppy_vmenu_x+mw)*pw/w;
     let y0=ph-(puppy_vmenu_y+mh)*ph/h;let y1=ph-puppy_vmenu_y*ph/h;
-    render_gl(puppy_device,"glViewport",x0,y0,x1-x0,y1-y0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b71,0,0,0,0,0);
-    render_gl(puppy_device,"glDisable",0x0b44,0,0,0,0,0);
-    return render_draw(puppy_device,puppy_toolbar_vao,4,0,3);
+    return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_vmenu_tex,x0,y0,x1-x0,y1-y0);
 }

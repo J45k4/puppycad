@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 case ${1:-build} in
-    build|test) ;;
-    *) echo "Usage: ./build.sh [build|test]" >&2; exit 2 ;;
+    build|test|web) ;;
+    *) echo "Usage: ./build.sh [build|test|web]" >&2; exit 2 ;;
 esac
 output="$PWD/workdir/flexscript"
 mkdir -p "$output"
@@ -94,12 +94,36 @@ PY
             mv "$stage/compiler" "$FLEX_COMPILER"
         fi
     fi
+    export FLEXSCRIPT_LIB FLEX_COMPILER
 fi
-export FLEXSCRIPT_LIB FLEX_COMPILER
-"$FLEX_COMPILER" --native-pipeline direct main.flex -o "$stage/puppycad"
-mv "$stage/puppycad" "$output/puppycad"
-if [[ ${1:-build} == test ]]; then
-    python3 tests/project.py
-    python3 tests/large_assembly.py
-    python3 tests/window.py
+if [[ ${1:-build} == web ]]; then
+    sdk_root=$(cd "$FLEXSCRIPT_LIB/.." && pwd)
+    for sibling in extensions platform scripts; do
+        [[ ! -d "$sdk_root/$sibling" ]] || ln -s "$sdk_root/$sibling" "$stage/$sibling"
+    done
+    cp -aL "$sdk_root/lib" "$stage/lib"
+    if ! patch --silent --reverse --dry-run --force -d "$stage/lib" -p1 < patches/wasm-ffi-words.patch >/dev/null 2>&1; then
+        patch --silent --forward -d "$stage/lib" -p1 < patches/wasm-ffi-words.patch
+    fi
+    cp -aL "$FLEXSCRIPT_LIB" "$stage/libs"
+    if ! patch --silent --reverse --dry-run --force -d "$stage/libs" -p1 < patches/wasm-no-wayland-callbacks.patch >/dev/null 2>&1; then
+        patch --silent --forward -d "$stage/libs" -p1 < patches/wasm-no-wayland-callbacks.patch
+    fi
+    FLEXSCRIPT_LIB="$stage/libs"
+    export FLEXSCRIPT_LIB FLEX_COMPILER
+    "$FLEX_COMPILER" --target wasm32 main.flex -o "$stage/puppycad.wasm"
+    "$FLEX_COMPILER" --native-pipeline direct server/web-server.flex -o "$stage/puppycad-server"
+    mkdir -p "$output/web"
+    cp -a web/. "$output/web/"
+    mv "$stage/puppycad.wasm" "$output/web/puppycad.wasm"
+    mv "$stage/puppycad-server" "$output/puppycad-server"
+else
+    export FLEXSCRIPT_LIB FLEX_COMPILER
+    "$FLEX_COMPILER" --native-pipeline direct main.flex -o "$stage/puppycad"
+    mv "$stage/puppycad" "$output/puppycad"
+    if [[ ${1:-build} == test ]]; then
+        python3 tests/project.py
+        python3 tests/large_assembly.py
+        python3 tests/window.py
+    fi
 fi

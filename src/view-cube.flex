@@ -1,6 +1,6 @@
 // Project each labelled cube face onto the camera's right and up axes. Mouse
 // picking inverts the same two projected edges used to draw each face.
-global puppy_cube_program=0;
+global puppy_cube_quad=0;
 global puppy_cube_atlas=0;
 global puppy_views_open=0;
 global puppy_menu_rows=0;
@@ -23,12 +23,9 @@ fn puppy_standard_view(face) {
     return puppy_title(project,m_cat(puppy_view_name(face)," view"));
 }
 fn puppy_cube_init() {
-    let v="#version 450 core\nout vec2 uv;uniform vec2 center,across,down,band;void main(){int i=gl_VertexID;vec2 p=vec2(i==1||i==3||i==4?1:-1,i==2||i==4||i==5?1:-1);vec2 xy=center+p.x*across+p.y*down;gl_Position=vec4(xy.x,-xy.y,0,1);uv=vec2((p.x+1)*0.5,band.x+(p.y+1)*0.5*band.y);}";
-    let f="#version 450 core\nin vec2 uv;uniform sampler2D atlas;out vec4 color;void main(){color=texture(atlas,uv);}";
-    puppy_cube_program=render_program(puppy_device,v,f);
-    if !puppy_cube_program {return 0;}
-    let name=m_take(8);store64(name,0);render_gl(puppy_device,"glGenTextures",1,name,0,0,0,0);
-    puppy_cube_atlas=render_track(puppy_device,4,gui__u32(name));if !puppy_cube_atlas {return 0;}
+    puppy_cube_quad=render_atlas_quad(puppy_device);
+    if !puppy_cube_quad {return 0;}
+    puppy_cube_atlas=render_rgba_texture(puppy_device);if !puppy_cube_atlas {return 0;}
     // Six square face labels followed by the view chooser and normal/focused context actions.
     let font=tf_font_open(puppy_toolbar_context,"sans-serif",28,0,0);if !font {return 0;}
     let w=96;let h=PUPPY_VIEW_ATLAS_HEIGHT;let rgb=m_take(w*h*4);let i=0;
@@ -55,9 +52,7 @@ fn puppy_cube_init() {
         }
         i=i+1;
     }
-    render_gl(puppy_device,"glBindTexture",0x0de1,puppy_cube_atlas,0,0,0,0);puppy_ui_upload(rgb,w,h);
-    render_gl(puppy_device,"glTexParameteri",0x0de1,0x2801,0x2601,0,0,0);
-    render_gl(puppy_device,"glTexParameteri",0x0de1,0x2800,0x2601,0,0,0);
+    render_rgba_upload(puppy_device,puppy_cube_atlas,rgb,w,h,1);
     return 1;
 }
 fn puppy_cube_available() {
@@ -98,15 +93,10 @@ fn puppy_cube_face(basis,face) {
     store64(out+16,puppy_axis_component(right,across));store64(out+24,-puppy_axis_component(up,across));
     store64(out+32,puppy_axis_component(right,down));store64(out+40,-puppy_axis_component(up,down));return out;
 }
-fn puppy_cube_uniform(name,x,y,scale) {
-    let pair=m_take(8);render_float(pair,x,scale);render_float(pair+4,y,scale);
-    let location=render_gl(puppy_device,"glGetUniformLocation",puppy_cube_program,name,0,0,0,0);
-    return render_gl(puppy_device,"glUniform2fv",location,1,pair,0,0,0);
-}
 fn puppy_cube_rect(x,y,w,h) {
     let window=load64(puppy_device);let width=gui_width(window);let height=gui_height(window);
     let pw=gui_pixel_width(window);let ph=gui_pixel_height(window);
-    return render_gl(puppy_device,"glViewport",x*pw/width,ph-(y+h)*ph/height,(x+w)*pw/width-x*pw/width,(y+h)*ph/height-y*ph/height,0,0);
+    return render_viewport(puppy_device,x*pw/width,ph-(y+h)*ph/height,(x+w)*pw/width-x*pw/width,(y+h)*ph/height-y*ph/height);
 }
 fn puppy_cube_draw() {
     if !puppy_cube_available() {puppy_views_open=0;return 1;}
@@ -114,36 +104,29 @@ fn puppy_cube_draw() {
     let top=puppy_cube_top();let menu_y=top+90;
     let bottom_pad=0;if puppy_pcb3d_active() {bottom_pad=26;}
     if x<0 || h<top+116+bottom_pad {return 1;}
-    render_gl(puppy_device,"glActiveTexture",0x84c0,0,0,0,0,0);
-    if !puppy_cube_program && !puppy_cube_init() {return 0;}
-    render_gl(puppy_device,"glBindTexture",0x0de1,puppy_cube_atlas,0,0,0,0);
-    render_gl(puppy_device,"glUseProgram",puppy_cube_program,0,0,0,0,0);
+    if !puppy_cube_quad && !puppy_cube_init() {return 0;}
     let basis=puppy_cube_basis();puppy_cube_rect(x,top,96,96);
     let i=0;while i<6 {
         let face=puppy_cube_face(basis,i);if face {
-            puppy_cube_uniform("center",load64(face),load64(face+8),1800000);
-            puppy_cube_uniform("across",load64(face+16),load64(face+24),1800000);
-            puppy_cube_uniform("down",load64(face+32),load64(face+40),1800000);
-            puppy_cube_uniform("band",i*96,96,PUPPY_VIEW_ATLAS_HEIGHT);
-            if !render_draw(puppy_device,puppy_toolbar_vao,4,0,6) {return 0;}
+            if !render_atlas_draw(puppy_device,puppy_cube_quad,puppy_cube_atlas,load64(face),load64(face+8),load64(face+16),load64(face+24),load64(face+32),load64(face+40),1800000,i*96,96,PUPPY_VIEW_ATLAS_HEIGHT) {return 0;}
         }
         i=i+1;
     }
-    puppy_cube_uniform("center",0,0,1);puppy_cube_uniform("across",1,0,1);puppy_cube_uniform("down",0,1,1);
     i=0;let count=1;if puppy_views_open {count=8;}
     // Keep all seven choices reachable on short windows.
     let row=puppy_limit((h-menu_y-bottom_pad)/8,1,24);
     while i<count {
-        puppy_cube_rect(x,menu_y+i*row,96,row);puppy_cube_uniform("band",576+i*24,24,PUPPY_VIEW_ATLAS_HEIGHT);
-        if !render_draw(puppy_device,puppy_toolbar_vao,4,0,6) {return 0;}i=i+1;
+        puppy_cube_rect(x,menu_y+i*row,96,row);
+        if !render_atlas_draw(puppy_device,puppy_cube_quad,puppy_cube_atlas,0,0,1,0,0,1,1,576+i*24,24,PUPPY_VIEW_ATLAS_HEIGHT) {return 0;}
+        i=i+1;
     }
     if puppy_menu_rows {
         i=0;while i<puppy_menu_rows {
             let action=puppy_menu_first;if i {action=2;}
             if i==puppy_menu_selected {action=action+3;}
             puppy_cube_rect(puppy_menu_x,puppy_menu_y+i*24,96,24);
-            puppy_cube_uniform("band",768+action*24,24,PUPPY_VIEW_ATLAS_HEIGHT);
-            if !render_draw(puppy_device,puppy_toolbar_vao,4,0,6) {return 0;}i=i+1;
+            if !render_atlas_draw(puppy_device,puppy_cube_quad,puppy_cube_atlas,0,0,1,0,0,1,1,768+action*24,24,PUPPY_VIEW_ATLAS_HEIGHT) {return 0;}
+            i=i+1;
         }
     }
     return 1;

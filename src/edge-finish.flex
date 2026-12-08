@@ -38,9 +38,9 @@ fn puppy_edge_preview(project) {
 }
 fn puppy_edge_draw_preview() {
     if !puppy_edge_kind || !puppy_edge_preview_count {return 0;}
-    render_gl(puppy_device,"glUniform1i",render_uniform(puppy_material,0,"moving"),0,0,0,0,0);
-    render_gl(puppy_device,"glUniform2i",render_uniform(puppy_material,0,"selection"),0,0,0,0,0);
-    return render_mesh_draw(puppy_edge_preview_mesh,puppy_material,0,0,puppy_edge_preview_count);
+    render_studio_set_motion(puppy_material,0,0,0,0);
+    render_studio_set_selection(puppy_material,0,0);
+    return render_studio_draw(puppy_device,puppy_material,puppy_edge_preview_mesh,4,0,puppy_edge_preview_count);
 }
 fn puppy_edge_set_size(project,size) {
     if size<=0 || size>500000000 {return puppy_title(project,"Enter a positive size up to 500 mm");}
