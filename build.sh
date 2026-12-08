@@ -95,10 +95,28 @@ PY
         fi
     fi
 fi
+# Apply PuppyCAD's assembly mesh budget to a build-local copy of the SDK
+# library. Both the pinned SDK and caller-supplied SDK directories stay reusable.
+sdk_root=$(cd "$FLEXSCRIPT_LIB/.." && pwd)
+for sibling in lib extensions platform scripts; do
+    [[ ! -d "$sdk_root/$sibling" ]] || ln -s "$sdk_root/$sibling" "$stage/$sibling"
+done
+cp -aL "$FLEXSCRIPT_LIB" "$stage/libs"
+if ! patch --silent --reverse --dry-run --force -d "$stage/libs" -p1 < patches/assembly-mesh-budget.patch >/dev/null 2>&1; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/assembly-mesh-budget.patch
+fi
+if ! patch --silent --reverse --dry-run --force -d "$stage/libs" -p1 < patches/native-scale-and-sweep.patch >/dev/null 2>&1; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/native-scale-and-sweep.patch
+fi
+if ! patch --silent --reverse --dry-run --force -d "$stage/libs" -p1 < patches/json-tail-append.patch >/dev/null 2>&1; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/json-tail-append.patch
+fi
+FLEXSCRIPT_LIB="$stage/libs"
 export FLEXSCRIPT_LIB FLEX_COMPILER
 "$FLEX_COMPILER" --native-pipeline direct main.flex -o "$stage/puppycad"
 mv "$stage/puppycad" "$output/puppycad"
 if [[ ${1:-build} == test ]]; then
     python3 tests/project.py
+    python3 tests/large_assembly.py
     python3 tests/window.py
 fi

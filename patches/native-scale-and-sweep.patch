@@ -1,0 +1,356 @@
+--- a/cad/project-assembly.flex
++++ b/cad/project-assembly.flex
+@@ -176,9 +176,15 @@
+     let world=pc_instance_row(0);store64(world+24,load64(world+16));
+     // Bound a detailed assembly separately from any one part. The existing
+     // vertex, polygon and elapsed-time limits still apply to this evaluation.
+-    if m_eq(j_string(data,"meshBudget"),"large") {
+-        cg_work_limit=10000000;
+-        cg_triangle_limit=30000;
++    let mb=j_string(data,"meshBudget");
++    if m_eq(mb,"large") {
++        cg_work_limit=40000000;
++        cg_triangle_limit=100000;
++        cg_deadline=m_now()+15000;
++    }else if m_eq(mb,"xl") {
++        cg_work_limit=100000000;
++        cg_triangle_limit=250000;
++        cg_deadline=m_now()+30000;
+     }
+     if !pc_solve_instances(data,rows,world) {return 0;}
+     return rows;
+--- a/cad/step.flex
++++ b/cad/step.flex
+@@ -94,7 +94,7 @@
+ 
+ fn cst_join(edges,parents,a,b,face) {
+     if a>b {let swap=a;a=b;b=swap;}
+-    let slot=edges+((a*73856093+b*19349663)&4095)*8;
++    let slot=edges+((a*73856093+b*19349663)&65535)*8;
+     let row=load64(slot);
+     while row {
+         if load64(row)==a && load64(row+8)==b {
+@@ -135,10 +135,10 @@
+ fn cst_shells(writer,points,part,bodies) {
+     let triangles=j_get(part,"triangles");let count=cg_j_count(triangles)/3;
+     if !j_value(j_get(part,"closed")) || !count {return cg_fail("STEP requires closed oriented part geometry");}
+-    let entities=m_take(cg_count(points)*8);let parents=m_take(count*8);let edges=m_take(4096*8);
++    let entities=m_take(cg_count(points)*8);let parents=m_take(count*8);let edges=m_take(65536*8);
+     let i=0;
+     while i<cg_count(points) {store64(entities+i*8,0);i=i+1;}
+-    i=0;while i<4096 {store64(edges+i*8,0);i=i+1;}
++    i=0;while i<65536 {store64(edges+i*8,0);i=i+1;}
+     i=0;while i<count {store64(parents+i*8,i);i=i+1;}
+     let faces=m_take(count*16);
+     let p=load64(triangles+16);i=0;
+@@ -148,7 +148,7 @@
+         let face=cst_face(writer,points,entities,a,b,c);
+         store64(faces+i*16,face);
+         store64(faces+i*16+8,cg_volume(cg_at(points,a),cg_at(points,b),cg_at(points,c)));
+-        if load64(load64(writer)+8)>2097152 {return cg_fail("STEP assembly exceeds the 2 MiB artifact limit");}
++        if load64(load64(writer)+8)>67108864 {return cg_fail("STEP assembly exceeds the 64 MiB artifact limit");}
+         i=i+1;
+     }
+     if cg_error {return 0;}
+@@ -318,7 +318,7 @@
+ 
+ fn cst_finish(writer,definitions,occurrences) {
+     let out=load64(writer);m_text(out,"ENDSEC;\nEND-ISO-10303-21;\n");
+-    if load64(out+8)>2097152 {cg_fail("STEP assembly exceeds the 2 MiB artifact limit");return ca_error();}
++    if load64(out+8)>67108864 {cg_fail("STEP assembly exceeds the 64 MiB artifact limit");return ca_error();}
+     let result=j_object();cg_j_text(result,"text",m_data(out));
+     cg_j_int(result,"definitions",definitions);cg_j_int(result,"occurrences",occurrences);
+     return result;
+@@ -343,7 +343,7 @@
+     if cg_error {return ca_error();}
+     let poses=j_get(j_get(mesh,"assembly"),"instances");
+     let authored=j_get(j_get(work,"assembly"),"instances");
+-    let nested=j_get(work,"assembly_definitions");let limit=16;if nested {limit=32;}
++    let nested=j_get(work,"assembly_definitions");let limit=256;
+     if j_kind(poses)!=3 || !cg_j_count(poses) || cg_j_count(poses)>limit {cg_fail("STEP exchange requires an evaluated assembly");return ca_error();}
+     let selected=cg_array();let loaded=j_object();
+     let pose=load64(poses+16);
+@@ -407,6 +407,7 @@
+ // are rigid. Build one local part definition for each distinct scale, then
+ // attach exactly the solved rotation and translation to each occurrence.
+ fn cst_v4_assembly(project,item,writer) {
++    cg_deadline=m_now()+30000;
+     let data=j_get(item,"data");let rows=pc_assembly_poses(data);
+     let solids=cg_array();let variants=j_object();let prototypes=cg_array();let poses=j_array();
+     let i=0;while i<cg_count(rows) && !cg_error {
+@@ -436,7 +437,7 @@
+ }
+ 
+ fn cad_project_step(project) {
+-    cg_begin();let item=cad_project_item(project);let result=0;
++    cg_begin();cg_deadline=m_now()+30000;let item=cad_project_item(project);let result=0;
+     if m_eq(j_string(item,"type"),"assembly") {result=cst_v4_assembly(project,item,cst_start(0));}
+     else {
+         let mesh=cad_project_mesh(project);if cg_error {return 0;}
+--- a/cad/step-read.flex
++++ b/cad/step-read.flex
+@@ -18,7 +18,7 @@
+     return 0;
+ }
+ fn sr_token() {
+-    sr_tokens=sr_tokens+1;if sr_tokens>600000 {return cg_fail("STEP token limit exceeded");}
++    sr_tokens=sr_tokens+1;if sr_tokens>12000000 {return cg_fail("STEP token limit exceeded");}
+     return cg_step();
+ }
+ fn sr_punct(c) {
+@@ -127,7 +127,7 @@
+     let node=load64(entry+8);if type && !sr_type(node,type) {return cg_fail(m_cat("Expected STEP entity ",type));}return node;
+ }
+ fn cad_step_read(text) {
+-    cg_begin();if !text || m_len(text)>2097152 {return cg_fail("STEP input exceeds 2 MiB");}
++    cg_begin();if !text || m_len(text)>67108864 {return cg_fail("STEP input exceeds 64 MiB");}
+     sr_cursor=text;sr_tokens=0;
+     if !sr_section("ISO-10303-21") || !sr_section("HEADER") {return 0;}
+     let word=sr_word(0);while !cg_error && !m_eq(word,"ENDSEC") {
+@@ -139,7 +139,7 @@
+     let tail=file+8;let count=0;
+     while sr_peek()==35 && !cg_error {
+         let id=sr_reference();if !id || !sr_punct(61) {return 0;}if sr_find(file,id) {return cg_fail("Duplicate STEP entity ID");}
+-        count=count+1;if count>50000 {return cg_fail("STEP entity limit exceeded");}
++        count=count+1;if count>1000000 {return cg_fail("STEP entity limit exceeded");}
+         let node=sr_definition();if !node || !sr_punct(59) {return 0;}
+         let bucket=buckets+(id%8191)*8;let entry=m_take(32);store64(entry,id);store64(entry+8,node);
+         store64(entry+16,load64(bucket));store64(entry+24,0);store64(bucket,entry);store64(tail,entry);tail=entry+24;
+@@ -182,7 +182,7 @@
+     cg_begin();if !file {return cg_fail("Missing STEP file");}
+     let out=j_array();let row=load64(file+8);let count=0;while row {
+         let node=load64(row+8);if sr_type(node,"FACETED_BREP") {
+-            count=count+1;if count>128 {return cg_fail("STEP exceeds 128 faceted solids");}
++            count=count+1;if count>2048 {return cg_fail("STEP exceeds 2048 faceted solids");}
+             let item=j_object();cg_j_int(item,"id",load64(row));cg_j_text(item,"name",sr_name(sr_arg(node,0),load64(row)));j_add(out,0,item);
+         }row=load64(row+24);
+     }
+--- a/cad/faceted.flex
++++ b/cad/faceted.flex
+@@ -14,8 +14,8 @@
+ }
+ 
+ fn cf_points(rows) {
+-    if j_kind(rows)!=3 || cg_j_count(rows)<4 || cg_j_count(rows)>256 {
+-        return cg_fail("A faceted body needs 4–256 vertices");
++    if j_kind(rows)!=3 || cg_j_count(rows)<4 || cg_j_count(rows)>4096 {
++        return cg_fail("A faceted body needs 4–4096 vertices");
+     }
+     let points=cg_array();
+     let row=load64(rows+16);
+@@ -43,12 +43,12 @@
+ fn cf_pair(table,halves,half,a,b) {
+     let lo=a;let hi=b;
+     if a>b {lo=b;hi=a;}
+-    let key=1+lo*256+hi;
+-    let index=(lo*73856093+hi*19349663)&4095;
++    let key=1+lo*65536+hi;
++    let index=(lo*73856093+hi*19349663)&32767;
+     let entry=table+index*16;
+     while load64(entry) && load64(entry)!=key && !cg_error {
+         cg_step();
+-        index=(index+1)&4095;
++        index=(index+1)&32767;
+         entry=table+index*16;
+     }
+     if cg_error {return 0;}
+@@ -126,14 +126,14 @@
+     let count=cg_count(points);
+     let triangles=j_get(node,"triangles");
+     let half_count=cg_j_count(triangles);
+-    if j_kind(triangles)!=3 || half_count<12 || half_count>1536 || half_count%3 {
+-        cg_fail("A faceted import needs 4–512 triangles");return out;
++    if j_kind(triangles)!=3 || half_count<12 || half_count>24576 || half_count%3 {
++        cg_fail("A faceted import needs 4–8192 triangles");return out;
+     }
+     let halves=m_take((half_count+1)*16);
+-    let table=m_take(4096*16);
++    let table=m_take(32768*16);
+     let incidence=m_take(count*16);
+     let i=0;
+-    while i<4096 {store64(table+i*16,0);i=i+1;}
++    while i<32768 {store64(table+i*16,0);i=i+1;}
+     i=0;while i<count {store64(incidence+i*16,0);store64(incidence+i*16+8,0);i=i+1;}
+     let row=load64(triangles+16);
+     i=1;
+--- a/cad/project.flex
++++ b/cad/project.flex
+@@ -1,5 +1,6 @@
+ // PuppyCAD v4 graph. Retain the complete JSON tree so unevaluated records can round-trip.
+ import "api.flex";
++import "faceted.flex";
+ import "assembly.flex";
+ import "project-revolve.flex";
+ import "project-loft.flex";
+@@ -71,7 +72,153 @@
+     if m_eq(j_string(plane,"type"),"referencePlane") {return pc_reference_frame(j_string(plane,"plane"));}
+     return cg_fail("Unsupported sketch attachment frame");
+ }
++fn pc_pipe_lerp(a,b,num,den) {
++    return cg_v(load64(a)+(load64(b)-load64(a))*num/den,
++        load64(a+8)+(load64(b+8)-load64(a+8))*num/den,
++        load64(a+16)+(load64(b+16)-load64(a+16))*num/den);
++}
++fn pc_pipe_scale_add(p,d,s_nm,s_den) {
++    return cg_v(load64(p)+load64(d)*s_nm/s_den,
++        load64(p+8)+load64(d+8)*s_nm/s_den,
++        load64(p+16)+load64(d+16)*s_nm/s_den);
++}
++fn pc_pipe_expand(raw,bend_r) {
++    let n=cg_count(raw);
++    if bend_r<=0 || n<3 {return raw;}
++    let out=cg_array();
++    cg_push(out,cg_at(raw,0));
++    let i=1;
++    while i<n-1 {
++        let prev=cg_at(raw,i-1);let cur=cg_at(raw,i);let nxt=cg_at(raw,i+1);
++        let d1=cg_sqrt(cg_distance2(cur,prev));
++        let d2=cg_sqrt(cg_distance2(nxt,cur));
++        let trim=bend_r;
++        if d1>0 && trim>d1*4/10 {trim=d1*4/10;}
++        if d2>0 && trim>d2*4/10 {trim=d2*4/10;}
++        if trim<50000 {
++            cg_push(out,cur);
++        }else {
++            let p_in=pc_pipe_lerp(cur,prev,trim,d1);
++            let p_out=pc_pipe_lerp(cur,nxt,trim,d2);
++            cg_push(out,p_in);
++            cg_push(out,pc_pipe_lerp(pc_pipe_lerp(p_in,cur,5,10),pc_pipe_lerp(cur,p_out,5,10),5,10));
++            cg_push(out,p_out);
++        }
++        i=i+1;
++    }
++    cg_push(out,cg_at(raw,n-1));
++    return out;
++}
++fn pc_pipe_sweep(feature) {
++    let jpts=j_get(feature,"points");
++    if j_kind(jpts)!=3 || cg_j_count(jpts)<2 {return cg_fail("Pipe sweep needs at least 2 points");}
++    let raw=cg_array();
++    let row=load64(jpts+16);
++    while row && !cg_error {
++        cg_push(raw,cg_vector(row,0));
++        row=load64(row+24);
++    }
++    if cg_error {return 0;}
++    let dia=cg_number(j_get(feature,"diameterMm"));
++    if cg_error || dia<=0 {return cg_fail("Pipe sweep needs positive diameterMm");}
++    let rad=dia/2;
++    let segs=j_integer(feature,"segments");if segs<=0 {segs=12;}
++    if segs<6 {segs=6;}if segs>32 {segs=32;}
++    let bend_r=0;
++    if j_get(feature,"bendRadiusMm") {
++        bend_r=cg_number(j_get(feature,"bendRadiusMm"));
++        if cg_error || bend_r<0 {cg_error=0;bend_r=0;}
++    }
++    let pts=pc_pipe_expand(raw,bend_r);
++    let n=cg_count(pts);
++    if n<2 {return cg_fail("Pipe sweep path collapsed");}
++    // Parallel-transport (Bishop) frames
++    let t0=cg_normal(cg_sub(cg_at(pts,1),cg_at(pts,0)));
++    if !t0 {return cg_fail("Pipe sweep has zero-length segment");}
++    let up=cg_v(0,0,1000000000);
++    if cg_abs(load64(t0+16))>900000000 {up=cg_v(1000000000,0,0);}
++    let n0=cg_normal(cg_cross(up,t0));
++    if !n0 {return cg_fail("Pipe sweep frame failed");}
++    let b0=cg_normal(cg_cross(t0,n0));
++
++    let rings=cg_array();
++    let cur_t=t0;let cur_n=n0;let cur_b=b0;
++    let i=0;
++    while i<n && !cg_error {
++        if i>0 {
++            let next_t=0;
++            if i<n-1 {
++                let t_a=cg_normal(cg_sub(cg_at(pts,i),cg_at(pts,i-1)));
++                let t_b=cg_normal(cg_sub(cg_at(pts,i+1),cg_at(pts,i)));
++                if t_a && t_b {
++                    next_t=cg_normal(cg_v(load64(t_a)+load64(t_b),load64(t_a+8)+load64(t_b+8),load64(t_a+16)+load64(t_b+16)));
++                }
++                if !next_t {next_t=t_a;}
++            }else {
++                next_t=cg_normal(cg_sub(cg_at(pts,i),cg_at(pts,i-1)));
++            }
++            if next_t {
++                // Project cur_n orthogonal to next_t
++                let dot=cg_dot(cur_n,next_t);
++                let pn=cg_v(load64(cur_n)-load64(next_t)*dot/1000000000,
++                    load64(cur_n+8)-load64(next_t+8)*dot/1000000000,
++                    load64(cur_n+16)-load64(next_t+16)*dot/1000000000);
++                let nn=cg_normal(pn);
++                if nn {cur_n=nn;}
++                cur_t=next_t;
++                cur_b=cg_normal(cg_cross(cur_t,cur_n));
++            }
++        }
++        let ring=cg_array();
++        let c=cg_at(pts,i);
++        let k=0;
++        while k<segs {
++            let ang=k*360000/segs;
++            let ca=cg_cos(ang);let sa=cg_sin(ang);
++            let vx=load64(c)+(load64(cur_n)*ca+load64(cur_b)*sa)/1000000000*rad/1000000;
++            let vy=load64(c+8)+(load64(cur_n+8)*ca+load64(cur_b+8)*sa)/1000000000*rad/1000000;
++            let vz=load64(c+16)+(load64(cur_n+16)*ca+load64(cur_b+16)*sa)/1000000000*rad/1000000;
++            cg_push(ring,cg_v(vx,vy,vz));
++            k=k+1;
++        }
++        cg_push(rings,ring);
++        i=i+1;
++    }
++    let out=cg_array();
++    // Start cap (outward normal = -t0)
++    let r0=cg_at(rings,0);let c0=cg_at(pts,0);
++    let k=0;
++    while k<segs {
++        cg_face(out,c0,cg_at(r0,(k+1)%segs),cg_at(r0,k),0);
++        k=k+1;
++    }
++    // Side walls (two triangles per quad)
++    i=0;
++    while i<n-1 {
++        let ra=cg_at(rings,i);let rb=cg_at(rings,i+1);
++        k=0;
++        while k<segs {
++            let k1=(k+1)%segs;
++            let a0=cg_at(ra,k);let a1=cg_at(ra,k1);
++            let b0=cg_at(rb,k);let b1=cg_at(rb,k1);
++            cg_face(out,a0,a1,b1,0);
++            cg_face(out,a0,b1,b0,0);
++            k=k+1;
++        }
++        i=i+1;
++    }
++    // End cap (outward normal = +t_end)
++    let rn=cg_at(rings,n-1);let cn=cg_at(pts,n-1);
++    k=0;
++    while k<segs {
++        cg_face(out,cn,cg_at(rn,k),cg_at(rn,(k+1)%segs),0);
++        k=k+1;
++    }
++    return out;
++}
+ fn pc_profile_feature(nodes,feature,bodies,sources) {
++    if m_eq(j_string(feature,"type"),"pipeSweep") {return pc_pipe_sweep(feature);}
++    if m_eq(j_string(feature,"type"),"faceted") {return cf_solid(feature);}
+     if m_eq(j_string(feature,"type"),"loft") {return pc_loft(nodes,feature,sources);}
+     let sketch=pc_find(nodes,j_string(feature,"sketchId"));let frame=pc_profile_frame(nodes,sketch,sources);
+     if !frame || cg_error {return 0;}
+@@ -231,7 +378,7 @@
+                 if !cg_error {
+                     if m_eq(kind,"edgeFinish") {pc_apply_edge_finish(bodies,row);}
+                     else if m_eq(kind,"chamfer") {pc_check_chamfer_result(chamfers,nodes,sources,row);}
+-                    else if !m_eq(kind,"extrude") && !m_eq(kind,"revolve") && !m_eq(kind,"loft") {cg_fail("Unsupported solid feature");}
++                    else if !m_eq(kind,"extrude") && !m_eq(kind,"revolve") && !m_eq(kind,"loft") && !m_eq(kind,"pipeSweep") && !m_eq(kind,"faceted") {cg_fail("Unsupported solid feature");}
+                     else {
+                         let shape=pc_profile_feature(nodes,row,bodies,sources);
+                         if chamfers && shape && !cg_error && m_eq(kind,"extrude") {
+@@ -257,7 +404,7 @@
+                     // A failed extrusion can already have registered its face
+                     // frame. A later sketch cannot use that abandoned source.
+                     store64(sources,source_count);
+-                    if !m_eq(kind,"extrude") && !m_eq(kind,"loft") && !m_eq(kind,"edgeFinish") && !m_eq(kind,"revolve") && !m_eq(kind,"chamfer") {return bodies;}
++                    if !m_eq(kind,"extrude") && !m_eq(kind,"loft") && !m_eq(kind,"pipeSweep") && !m_eq(kind,"faceted") && !m_eq(kind,"edgeFinish") && !m_eq(kind,"revolve") && !m_eq(kind,"chamfer") {return bodies;}
+                     if cg_work>2000000 || m_now()>cg_deadline || m_eq(cg_error,"Geometry polygon/vertex limit exceeded") {return bodies;}
+                     state="error";message=cg_error;cg_error=0;
+                 }

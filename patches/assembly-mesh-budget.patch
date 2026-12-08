@@ -1,0 +1,93 @@
+--- a/cad/math.flex
++++ b/cad/math.flex
+@@ -5,9 +5,13 @@
+ global cg_error=0;
+ global cg_work=0;
+ global cg_deadline=0;
++global cg_work_limit=2000000;
++global cg_triangle_limit=10000;
+ fn cg_begin() {
+     cg_error=0;
+     cg_work=0;
++    cg_work_limit=2000000;
++    cg_triangle_limit=10000;
+     cg_deadline=m_now()+1500;
+     return 0;
+ }
+@@ -19,7 +23,7 @@
+ }
+ fn cg_step() {
+     cg_work=cg_work+1;
+-    if cg_work>2000000 {
++    if cg_work>cg_work_limit {
+         return cg_fail("Geometry work limit exceeded; reduce segments or split the design");
+     }
+     if cg_work%256==0 && m_now()>cg_deadline {
+--- a/cad/project-assembly.flex
++++ b/cad/project-assembly.flex
+@@ -174,6 +174,12 @@
+         cg_push(rows,pc_instance_row(instance));instance=load64(instance+24);
+     }
+     let world=pc_instance_row(0);store64(world+24,load64(world+16));
++    // Bound a detailed assembly separately from any one part. The existing
++    // vertex, polygon and elapsed-time limits still apply to this evaluation.
++    if m_eq(j_string(data,"meshBudget"),"large") {
++        cg_work_limit=10000000;
++        cg_triangle_limit=30000;
++    }
+     if !pc_solve_instances(data,rows,world) {return 0;}
+     return rows;
+ }
+--- a/cad/mesh.flex
++++ b/cad/mesh.flex
+@@ -253,6 +253,17 @@
+             }
+             if count>=3 {
+                 let center=cg_v(load64(sum)/count,load64(sum+8)/count,load64(sum+16)/count);
++                // Triangulate simple convex faces without redundant centroid spokes.
++                if cg_triangle_limit>10000 {
++                    let first=cg_at(verts,0);
++                    if count==3 {center=first;}
++                    if count==4 {
++                        let diagonal=cg_sub(cg_at(verts,2),first);
++                        let left=cg_normal(cg_cross(cg_sub(cg_at(verts,1),first),diagonal));
++                        let right=cg_normal(cg_cross(diagonal,cg_sub(cg_at(verts,3),first)));
++                        if left && right && cg_dot(left,right)>0 {center=first;}
++                    }
++                }
+                 let ci=cg_vertex(center);
+                 k=0;
+                 while k<count && !cg_error {
+@@ -272,20 +274,20 @@
+                         cg_edge_count(edges,bi,ci);
+                         volume=volume+cg_volume(center,a,b);
+                         total_triangles=total_triangles+1;
+-                        if total_triangles>10000 {
+-                            cg_fail("Preview exceeds 10000 triangles; reduce design complexity");
++                        if total_triangles>cg_triangle_limit {
++                            cg_fail(m_cat("Preview exceeds ",m_cat(m_int(cg_triangle_limit)," triangles; reduce design complexity")));
+                         }
+-                        let axis=0;
+-                        while axis<3 {
+-                            let val=load64(a+axis*8);
+-                            if val<load64(minimum+axis*8) {
+-                                store64(minimum+axis*8,val);
+-                            }
+-                            if val>load64(maximum+axis*8) {
+-                                store64(maximum+axis*8,val);
+-                            }
+-                            axis=axis+1;
++                    }
++                    let axis=0;
++                    while axis<3 {
++                        let val=load64(a+axis*8);
++                        if val<load64(minimum+axis*8) {
++                            store64(minimum+axis*8,val);
+                         }
++                        if val>load64(maximum+axis*8) {
++                            store64(maximum+axis*8,val);
++                        }
++                        axis=axis+1;
+                     }
+                     k=k+1;
+                 }
