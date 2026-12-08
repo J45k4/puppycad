@@ -7,7 +7,7 @@ global puppy_motion_clip_idx=0;
 global puppy_motion_time_ms=0;
 global puppy_motion_last_tick=0;
 global puppy_motion_limits_on=1;
-global puppy_motion_col_on=1;
+global puppy_motion_col_on=0;
 global puppy_motion_scrubbing=0;
 global puppy_motion_hover=0;
 global puppy_motion_tex=0;
@@ -51,7 +51,7 @@ fn puppy_motion_panel_rect(out) {
 
 fn puppy_motion_panel_contains(x,y) {
     if !puppy_motion_open {return 0;}
-    let project=cad_project_open(puppy_history+24);
+    let project=puppy_project_ro();
     if !puppy_motion_available(project) {return 0;}
     let r=m_take(32);if !puppy_motion_panel_rect(r) {return 0;}
     let px=load64(r);let py=load64(r+8);let pw=load64(r+16);let ph=load64(r+24);
@@ -319,9 +319,9 @@ fn puppy_motion_eval_project(project,clip,t_ms,enforce_limits) {
         puppy_motion_track_eval_pose(data,tr,t_ms,enforce_limits);
         tr=load64(tr+24);
     }
-    let solved=cad_project_solve_assembly(posed);
-    if !solved {cg_error=0;return 0;}
-    return solved;
+    puppy_couplings_solve_data(data,"");
+    if !pc_record_poses(data) {cg_error=0;return 0;}
+    return posed;
 }
 
 fn puppy_motion_apply_preview(project) {
@@ -370,6 +370,101 @@ fn puppy_motion_pair_mated(mates,ida,idb) {
     return 0;
 }
 
+fn puppy_motion_pose_eq(pa,pb) {
+    if !pa || !pb {return 0;}
+    let k=0;
+    while k<12 {
+        if load64(pa+k*8)!=load64(pb+k*8) {return 0;}
+        k=k+1;
+    }
+    return 1;
+}
+
+fn puppy_motion_transform_body(base_rec,p0,ps) {
+    let tbuf0=load64(base_rec+16);
+    let tbytes=load64(base_rec+24);
+    let bbytes=load64(base_rec+40);
+    let tcount=tbytes/144;
+    if tcount<=0 {return 0;}
+    let tbuf=alloc(tbytes);
+    let bbuf=alloc(bbytes);
+    if tbuf<=0 || bbuf<=0 {
+        if tbuf>0 {syscall(11,tbuf,tbytes,0,0,0,0);}
+        if bbuf>0 {syscall(11,bbuf,bbytes,0,0,0,0);}
+        return 0;
+    }
+    let r00=(load64(ps)*load64(p0)+load64(ps+8)*load64(p0+8)+load64(ps+16)*load64(p0+16))/1000000;
+    let r01=(load64(ps)*load64(p0+24)+load64(ps+8)*load64(p0+32)+load64(ps+16)*load64(p0+40))/1000000;
+    let r02=(load64(ps)*load64(p0+48)+load64(ps+8)*load64(p0+56)+load64(ps+16)*load64(p0+64))/1000000;
+    let r10=(load64(ps+24)*load64(p0)+load64(ps+32)*load64(p0+8)+load64(ps+40)*load64(p0+16))/1000000;
+    let r11=(load64(ps+24)*load64(p0+24)+load64(ps+32)*load64(p0+32)+load64(ps+40)*load64(p0+40))/1000000;
+    let r12=(load64(ps+24)*load64(p0+48)+load64(ps+32)*load64(p0+56)+load64(ps+40)*load64(p0+64))/1000000;
+    let r20=(load64(ps+48)*load64(p0)+load64(ps+56)*load64(p0+8)+load64(ps+64)*load64(p0+16))/1000000;
+    let r21=(load64(ps+48)*load64(p0+24)+load64(ps+56)*load64(p0+32)+load64(ps+64)*load64(p0+40))/1000000;
+    let r22=(load64(ps+48)*load64(p0+48)+load64(ps+56)*load64(p0+56)+load64(ps+64)*load64(p0+64))/1000000;
+    let t0x=load64(p0+72);let t0y=load64(p0+80);let t0z=load64(p0+88);
+    let tsx=load64(ps+72);let tsy=load64(ps+80);let tsz=load64(ps+88);
+    let minx=0;let miny=0;let minz=0;let maxx=0;let maxy=0;let maxz=0;let any=0;
+    let ti=0;
+    while ti<tcount {
+        let src=tbuf0+ti*144;
+        let dst=tbuf+ti*144;
+        let dx=load64(src)-t0x;let dy=load64(src+8)-t0y;let dz=load64(src+16)-t0z;
+        let ax=(r00*dx+r01*dy+r02*dz)/1000000+tsx;
+        let ay=(r10*dx+r11*dy+r12*dz)/1000000+tsy;
+        let az=(r20*dx+r21*dy+r22*dz)/1000000+tsz;
+        dx=load64(src+24)-t0x;dy=load64(src+32)-t0y;dz=load64(src+40)-t0z;
+        let bx=(r00*dx+r01*dy+r02*dz)/1000000+tsx;
+        let by=(r10*dx+r11*dy+r12*dz)/1000000+tsy;
+        let bz=(r20*dx+r21*dy+r22*dz)/1000000+tsz;
+        dx=load64(src+48)-t0x;dy=load64(src+56)-t0y;dz=load64(src+64)-t0z;
+        let cx=(r00*dx+r01*dy+r02*dz)/1000000+tsx;
+        let cy=(r10*dx+r11*dy+r12*dz)/1000000+tsy;
+        let cz=(r20*dx+r21*dy+r22*dz)/1000000+tsz;
+        puppy_col_store_tri(dst,ax,ay,az,bx,by,bz,cx,cy,cz);
+        if !any {
+            minx=load64(dst+72);miny=load64(dst+80);minz=load64(dst+88);
+            maxx=load64(dst+96);maxy=load64(dst+104);maxz=load64(dst+112);any=1;
+        }else {
+            if load64(dst+72)<minx {minx=load64(dst+72);}
+            if load64(dst+80)<miny {miny=load64(dst+80);}
+            if load64(dst+88)<minz {minz=load64(dst+88);}
+            if load64(dst+96)>maxx {maxx=load64(dst+96);}
+            if load64(dst+104)>maxy {maxy=load64(dst+104);}
+            if load64(dst+112)>maxz {maxz=load64(dst+112);}
+        }
+        ti=ti+1;
+    }
+    let next_node=m_take(8);store64(next_node,0);
+    let root=puppy_col_bvh_build(tbuf,0,tcount,bbuf,next_node,0);
+    let rec=m_take(112);
+    store64(rec,load64(base_rec));store64(rec+8,load64(base_rec+8));
+    store64(rec+16,tbuf);store64(rec+24,tbytes);
+    store64(rec+32,bbuf);store64(rec+40,bbytes);
+    store64(rec+48,root);store64(rec+56,load64(base_rec+56));
+    store64(rec+64,minx);store64(rec+72,miny);store64(rec+80,minz);
+    store64(rec+88,maxx);store64(rec+96,maxy);store64(rec+104,maxz);
+    return rec;
+}
+
+fn puppy_motion_rigid_root(mates,inst_id,max_hops) {
+    let cur=inst_id;let hop=0;
+    while hop<max_hops {
+        let next_id="";let m=pc_first(mates);
+        while m && !m_len(next_id) {
+            if m_eq(j_string(m,"type"),"fasten") && m_eq(j_string(j_get(m,"b"),"instanceId"),cur) {
+                let pa=j_string(j_get(m,"a"),"instanceId");
+                if m_len(pa) {next_id=pa;}
+                else {return "__world__";}
+            }
+            m=load64(m+24);
+        }
+        if !m_len(next_id) {return cur;}
+        cur=next_id;hop=hop+1;
+    }
+    return cur;
+}
+
 fn puppy_motion_sweep_clip(project,clip,samples,enforce_limits) {
     if samples<2 {samples=2;}
     if samples>32 {samples=32;}
@@ -380,64 +475,217 @@ fn puppy_motion_sweep_clip(project,clip,samples,enforce_limits) {
     if dur<=0 {dur=1000;}
     let global_min=500000000;let worst_ms=0;let total_hits=0;
     let timeline=j_array();
+    let col_pairs=j_array();
+    let mech=puppy_mrc_mechanical(project);
+    let asm_item=cad_project_item(project);
+    let asm_id="";if asm_item {asm_id=j_string(asm_item,"id");}
+
+    let base_doc=j_parse(j_encode(project));
+    let base_item=cad_project_item(base_doc);
+    let base_data=0;if base_item {base_data=j_get(base_item,"data");}
+    if base_data {pc_record_poses(base_data);if cg_error {cg_error=0;}}
+    let base_mesh=cad_project_mesh(base_doc);
+    let base_bodies=puppy_mrc_build_bodies(base_doc,base_mesh);
+    let base_poses=0;if base_data {base_poses=pc_assembly_poses(base_data);}
+    let base_data_str="";if base_data {base_data_str=j_encode(base_data);}
+    let nbod=0;if base_bodies {nbod=cg_count(base_bodies);}
+    let base_p0=0;let frame_bodies=0;let frame_owned=0;let skip_mat=0;
+    let body_moves=0;let poses_all=0;let rigid_group=0;
+    let static_min=500000000;let static_hits=0;
+    if nbod>0 {
+        base_p0=alloc(nbod*8);frame_bodies=alloc(nbod*8);frame_owned=alloc(nbod*8);
+        skip_mat=alloc(nbod*nbod);body_moves=alloc(nbod);poses_all=alloc(samples*8);
+        rigid_group=alloc(nbod*8);
+        let bi=0;
+        while bi<nbod {
+            let b0=cg_at(base_bodies,bi);
+            store64(base_p0+bi*8,puppy_mrc_pose_for(base_poses,load64(b0)));
+            store8(body_moves+bi,0);
+            bi=bi+1;
+        }
+        let base_mates=0;if base_data {base_mates=j_get(base_data,"mates");}
+        let si=0;
+        while si<nbod {
+            let ba=cg_at(base_bodies,si);
+            let sj=si+1;
+            while sj<nbod {
+                let bb=cg_at(base_bodies,sj);
+                let sk=0;
+                if mech {sk=puppy_mrc_pair_allow_overlap(mech,asm_id,load64(ba),load64(bb));}
+                else {sk=puppy_motion_pair_mated(base_mates,load64(ba),load64(bb));}
+                store8(skip_mat+si*nbod+sj,sk);
+                sj=sj+1;
+            }
+            si=si+1;
+        }
+        let ps_idx=0;
+        while ps_idx<samples {
+            let t_ps=(ps_idx*dur)/(samples-1);
+            let poses_s=0;
+            if m_len(base_data_str) {
+                let sdata=j_parse(base_data_str);
+                let tr=pc_first(j_get(clip,"tracks"));
+                while tr {
+                    puppy_motion_track_eval_pose(sdata,tr,t_ps,enforce_limits);
+                    tr=load64(tr+24);
+                }
+                puppy_couplings_solve_data(sdata,"");
+                poses_s=pc_assembly_poses(sdata);
+                if cg_error {cg_error=0;poses_s=0;}
+            }
+            store64(poses_all+ps_idx*8,poses_s);
+            if poses_s {
+                bi=0;
+                while bi<nbod {
+                    if !load8(body_moves+bi) {
+                        let b0=cg_at(base_bodies,bi);
+                        let p0=load64(base_p0+bi*8);
+                        let ps=puppy_mrc_pose_for(poses_s,load64(b0));
+                        if !p0 || !ps || !puppy_motion_pose_eq(p0,ps) {
+                            store8(body_moves+bi,1);
+                        }
+                    }
+                    bi=bi+1;
+                }
+            }
+            ps_idx=ps_idx+1;
+        }
+        bi=0;
+        while bi<nbod {
+            if !load8(body_moves+bi) {store64(rigid_group+bi*8,"__world__");}
+            else {store64(rigid_group+bi*8,puppy_motion_rigid_root(base_mates,load64(cg_at(base_bodies,bi)),nbod));}
+            bi=bi+1;
+        }
+        let i0=0;
+        while i0<nbod {
+            let g0=load64(rigid_group+i0*8);
+            let ba=cg_at(base_bodies,i0);
+            if load64(ba+56) {
+                let j0=i0+1;
+                while j0<nbod {
+                    if m_eq(g0,load64(rigid_group+j0*8)) && !load8(skip_mat+i0*nbod+j0) {
+                            let bb=cg_at(base_bodies,j0);
+                            if load64(bb+56) {
+                                let hit=puppy_col_mesh_pair_overlap(
+                                    load64(ba+16),load64(ba+32),load64(ba+48),load64(ba+64),load64(ba+72),load64(ba+80),load64(ba+88),load64(ba+96),load64(ba+104),
+                                    load64(bb+16),load64(bb+32),load64(bb+48),load64(bb+64),load64(bb+72),load64(bb+80),load64(bb+88),load64(bb+96),load64(bb+104),
+                                    50000);
+                                let gx=load64(ba+64)-load64(bb+88);let gx2=load64(bb+64)-load64(ba+88);if gx2>gx {gx=gx2;}
+                                let gy=load64(ba+72)-load64(bb+96);let gy2=load64(bb+72)-load64(ba+96);if gy2>gy {gy=gy2;}
+                                let gz=load64(ba+80)-load64(bb+104);let gz2=load64(bb+80)-load64(ba+104);if gz2>gz {gz=gz2;}
+                                if hit {
+                                    static_hits=static_hits+1;
+                                    let pen=gx;if gy>pen {pen=gy;}if gz>pen {pen=gz;}
+                                    if pen>=0 {pen=-50000;}
+                                    if pen<static_min {static_min=pen;}
+                                    let cp=j_object();
+                                    cg_j_int(cp,"tMs",0);
+                                    cg_j_text(cp,"a",load64(ba+8));
+                                    cg_j_text(cp,"b",load64(bb+8));
+                                    j_add(col_pairs,0,cp);
+                                }else if gx>0 || gy>0 || gz>0 {
+                                    let sx=0;if gx>0 {sx=gx/1000;}
+                                    let sy=0;if gy>0 {sy=gy/1000;}
+                                    let sz=0;if gz>0 {sz=gz/1000;}
+                                    let d_nm=cg_sqrt(sx*sx+sy*sy+sz*sz)*1000;
+                                    if d_nm<static_min {static_min=d_nm;}
+                                }else if static_min>200000 {
+                                    static_min=200000;
+                                }
+                            }
+                        }
+                        j0=j0+1;
+                    }
+                }
+            i0=i0+1;
+        }
+    }
 
     let s=0;
     while s<samples {
         let t_ms=(s*dur)/(samples-1);
-        let sample_min=500000000;let sample_hits=0;
-        let posed=puppy_motion_eval_project(project,clip,t_ms,enforce_limits);
-        if posed {
-            let data=j_get(cad_project_item(posed),"data");
-            let mates=j_get(data,"mates");
-            let instances=j_get(data,"instances");
-            let mesh=cad_project_mesh(posed);
-            if mesh && !j_get(mesh,"error") {
-                let boxes=cg_array();
-                let p=pc_first(j_get(mesh,"parts"));
-                while p {
-                    let id=j_string(p,"id");
-                    let inst=pc_find(instances,id);
-                    let col_flag=1;
-                    if inst && j_get(inst,"collision") && !j_value(j_get(inst,"collision")) {col_flag=0;}
-                    let b=j_get(p,"bounds");
-                    if col_flag && b {
-                        let p0=pc_first(b);let p1=0;if p0 {p1=load64(p0+24);}
-                        if p0 && p1 {
-                            let rec=m_take(24);
-                            store64(rec,id);store64(rec+8,cg_vector(p0,0));store64(rec+16,cg_vector(p1,0));
-                            cg_push(boxes,rec);
+        let sample_min=static_min;let sample_hits=static_hits;
+        let poses_s=0;
+        if nbod>0 {poses_s=load64(poses_all+s*8);}
+        if poses_s && nbod>0 {
+            let bi=0;
+            while bi<nbod {
+                let b0=cg_at(base_bodies,bi);
+                if !load8(body_moves+bi) {
+                    store64(frame_bodies+bi*8,b0);
+                    store64(frame_owned+bi*8,0);
+                }else {
+                    let p0=load64(base_p0+bi*8);
+                    let ps=puppy_mrc_pose_for(poses_s,load64(b0));
+                    if !p0 || !ps || puppy_motion_pose_eq(p0,ps) {
+                        store64(frame_bodies+bi*8,b0);
+                        store64(frame_owned+bi*8,0);
+                    }else {
+                        let tb=puppy_motion_transform_body(b0,p0,ps);
+                        if tb {
+                            store64(frame_bodies+bi*8,tb);
+                            store64(frame_owned+bi*8,1);
+                        }else {
+                            store64(frame_bodies+bi*8,b0);
+                            store64(frame_owned+bi*8,0);
                         }
                     }
-                    p=load64(p+24);
                 }
-                let n=cg_count(boxes);let i=0;
-                while i<n {
-                    let ba=cg_at(boxes,i);let alo=load64(ba+8);let ahi=load64(ba+16);
+                bi=bi+1;
+            }
+            let i=0;
+            while i<nbod {
+                let ba=load64(frame_bodies+i*8);
+                if load64(ba+56) {
+                    let gi=load64(rigid_group+i*8);
                     let j=i+1;
-                    while j<n {
-                        let bb=cg_at(boxes,j);
-                        if !puppy_motion_pair_mated(mates,load64(ba),load64(bb)) {
-                            let blo=load64(bb+8);let bhi=load64(bb+16);
-                            let gx=load64(alo)-load64(bhi);let gx2=load64(blo)-load64(ahi);if gx2>gx {gx=gx2;}
-                            let gy=load64(alo+8)-load64(bhi+8);let gy2=load64(blo+8)-load64(ahi+8);if gy2>gy {gy=gy2;}
-                            let gz=load64(alo+16)-load64(bhi+16);let gz2=load64(blo+16)-load64(ahi+16);if gz2>gz {gz=gz2;}
-                            if gx<0 && gy<0 && gz<0 {
-                                sample_hits=sample_hits+1;
-                                // Negative penetration depth on narrowest overlapping axis
-                                let pen=gx;if gy>pen {pen=gy;}if gz>pen {pen=gz;}
-                                if pen<sample_min {sample_min=pen;}
-                            }else {
-                                let sx=0;if gx>0 {sx=gx/1000;}
-                                let sy=0;if gy>0 {sy=gy/1000;}
-                                let sz=0;if gz>0 {sz=gz/1000;}
-                                let d_nm=cg_sqrt(sx*sx+sy*sy+sz*sz)*1000;
-                                if d_nm<sample_min {sample_min=d_nm;}
+                    while j<nbod {
+                        if !m_eq(gi,load64(rigid_group+j*8)) {
+                            let bb=load64(frame_bodies+j*8);
+                            if load64(bb+56) && !load8(skip_mat+i*nbod+j) {
+                                let hit=puppy_col_mesh_pair_overlap(
+                                    load64(ba+16),load64(ba+32),load64(ba+48),load64(ba+64),load64(ba+72),load64(ba+80),load64(ba+88),load64(ba+96),load64(ba+104),
+                                    load64(bb+16),load64(bb+32),load64(bb+48),load64(bb+64),load64(bb+72),load64(bb+80),load64(bb+88),load64(bb+96),load64(bb+104),
+                                    50000);
+                                let gx=load64(ba+64)-load64(bb+88);let gx2=load64(bb+64)-load64(ba+88);if gx2>gx {gx=gx2;}
+                                let gy=load64(ba+72)-load64(bb+96);let gy2=load64(bb+72)-load64(ba+96);if gy2>gy {gy=gy2;}
+                                let gz=load64(ba+80)-load64(bb+104);let gz2=load64(bb+80)-load64(ba+104);if gz2>gz {gz=gz2;}
+                                if hit {
+                                    sample_hits=sample_hits+1;
+                                    let pen=gx;if gy>pen {pen=gy;}if gz>pen {pen=gz;}
+                                    if pen>=0 {pen=-50000;}
+                                    if pen<sample_min {sample_min=pen;}
+                                    let cp=j_object();
+                                    cg_j_int(cp,"tMs",t_ms);
+                                    cg_j_text(cp,"a",load64(ba+8));
+                                    cg_j_text(cp,"b",load64(bb+8));
+                                    j_add(col_pairs,0,cp);
+                                }else if gx>0 || gy>0 || gz>0 {
+                                    let sx=0;if gx>0 {sx=gx/1000;}
+                                    let sy=0;if gy>0 {sy=gy/1000;}
+                                    let sz=0;if gz>0 {sz=gz/1000;}
+                                    let d_nm=cg_sqrt(sx*sx+sy*sy+sz*sz)*1000;
+                                    if d_nm<sample_min {sample_min=d_nm;}
+                                }else if sample_min>200000 {
+                                    sample_min=200000;
+                                }
                             }
                         }
                         j=j+1;
                     }
-                    i=i+1;
                 }
+                i=i+1;
+            }
+            bi=0;
+            while bi<nbod {
+                if load64(frame_owned+bi*8) {
+                    let fb=load64(frame_bodies+bi*8);
+                    let tb=load64(fb+16);let tsz=load64(fb+24);
+                    let bb=load64(fb+32);let bsz=load64(fb+40);
+                    if tb>0 {syscall(11,tb,tsz,0,0,0,0);}
+                    if bb>0 {syscall(11,bb,bsz,0,0,0,0);}
+                }
+                bi=bi+1;
             }
         }
         let status=0;
@@ -454,6 +702,16 @@ fn puppy_motion_sweep_clip(project,clip,samples,enforce_limits) {
         j_add(timeline,0,row);
         s=s+1;
     }
+    if nbod>0 {
+        syscall(11,base_p0,nbod*8,0,0,0,0);
+        syscall(11,frame_bodies,nbod*8,0,0,0,0);
+        syscall(11,frame_owned,nbod*8,0,0,0,0);
+        syscall(11,skip_mat,nbod*nbod,0,0,0,0);
+        syscall(11,body_moves,nbod,0,0,0,0);
+        syscall(11,poses_all,samples*8,0,0,0,0);
+        syscall(11,rigid_group,nbod*8,0,0,0,0);
+    }
+    if base_bodies {puppy_mrc_free_bodies(base_bodies);}
 
     puppy_motion_sweep_count=samples;
     puppy_motion_sweep_min_nm=global_min;
@@ -468,6 +726,7 @@ fn puppy_motion_sweep_clip(project,clip,samples,enforce_limits) {
     cg_j_int(res,"worstTimeMs",worst_ms);
     j_add(res,"minGapMm",cg_json_number(global_min));
     j_add(res,"timeline",timeline);
+    j_add(res,"collidingPairs",col_pairs);
     return res;
 }
 
@@ -622,7 +881,7 @@ fn puppy_motion_record_pose_key(project,t_ms) {
     }
     if !count {return puppy_title(project,"No servos to keyframe");}
     puppy_push(updated);
-    if puppy_motion_col_on {puppy_motion_sweep_clip(updated,clip,16,puppy_motion_limits_on);}
+    if puppy_motion_col_on {puppy_motion_sweep_clip(updated,clip,9,puppy_motion_limits_on);}
     return puppy_title(updated,m_cat("Keyframed ",m_cat(m_int(count),m_cat(" servos @ ",puppy_motion_format_secs(t_ms)))));
 }
 
@@ -643,12 +902,12 @@ fn puppy_motion_track_label(data,tr) {
 
 fn puppy_motion_panel_draw(pw_px,ph_px) {
     if !puppy_motion_open {return 1;}
-    let project=cad_project_open(puppy_history+24);
+    let project=puppy_project_ro();
     if !puppy_motion_available(project) {return 1;}
     let r=m_take(32);if !puppy_motion_panel_rect(r) {return 1;}
     let px=load64(r);let py=load64(r+8);let pw=load64(r+16);let ph=load64(r+24);
     let window=load64(puppy_device);let w=gui_width(window);let h=gui_height(window);
-    let rgb=m_take(pw*ph*4);
+    let rgb=puppy_ui_framebuffer(pw*ph*4);if !rgb {return 0;}
 
     let data=j_get(cad_project_item(project),"data");
     let clip=puppy_motion_active_clip(project);
@@ -880,12 +1139,14 @@ fn puppy_motion_open_clip_id(project,clip_id) {
         if m_eq(j_string(c,"id"),clip_id) {puppy_motion_clip_idx=i;c=0;}
         else {c=load64(c+24);i=i+1;}
     }
-    puppy_netlist_open=0;
+    puppy_netlist_open=0;puppy_sch_open=0;puppy_pcb_open=0;
     puppy_motion_open=1;puppy_motion_playing=0;puppy_motion_time_ms=0;
     puppy_motion_sweep_valid=0;
     let clip=puppy_motion_active_clip(project);
-    if clip && puppy_motion_col_on {puppy_motion_sweep_clip(project,clip,16,puppy_motion_limits_on);}
+    if clip && puppy_motion_col_on {puppy_motion_sweep_clip(project,clip,9,puppy_motion_limits_on);}
     puppy_motion_apply_preview(project);
+    puppy_toolbar_dirty=1;
+    if clip {return puppy_title(project,m_cat("Motion: ",j_string(clip,"name")));}
     return 1;
 }
 
@@ -897,11 +1158,11 @@ fn puppy_motion_toggle(project) {
         puppy_toolbar_dirty=1;
         return puppy_title(project,"Motion closed");
     }
-    puppy_netlist_open=0;
+    puppy_netlist_open=0;puppy_sch_open=0;puppy_pcb_open=0;
     puppy_motion_open=1;puppy_motion_playing=0;puppy_motion_time_ms=0;
     puppy_motion_sweep_valid=0;
     let clip=puppy_motion_active_clip(project);
-    if clip && puppy_motion_col_on {puppy_motion_sweep_clip(project,clip,16,puppy_motion_limits_on);}
+    if clip && puppy_motion_col_on {puppy_motion_sweep_clip(project,clip,9,puppy_motion_limits_on);}
     if clip {puppy_motion_apply_preview(project);}
     puppy_toolbar_dirty=1;
     return puppy_title(project,"Motion timeline opened");
@@ -941,7 +1202,7 @@ fn puppy_motion_scrub_to_x(project,lx,pw) {
 
 fn puppy_motion_event(event) {
     if !puppy_motion_open {return 0;}
-    let project=cad_project_open(puppy_history+24);
+    let project=puppy_project_ro();
     if !puppy_motion_available(project) {return 0;}
     let kind=gui_event_kind(event);
     let r=m_take(32);if !puppy_motion_panel_rect(r) {return 0;}
@@ -999,7 +1260,7 @@ fn puppy_motion_event(event) {
                 puppy_motion_clip_idx=(puppy_motion_clip_idx+1)%n;
                 puppy_motion_time_ms=0;puppy_motion_playing=0;puppy_motion_sweep_valid=0;
                 clip=puppy_motion_active_clip(project);
-                if clip && puppy_motion_col_on {puppy_motion_sweep_clip(project,clip,16,puppy_motion_limits_on);}
+                if clip && puppy_motion_col_on {puppy_motion_sweep_clip(project,clip,9,puppy_motion_limits_on);}
                 puppy_motion_apply_preview(project);
             }
             return 1;
@@ -1046,13 +1307,13 @@ fn puppy_motion_event(event) {
         if hid==8 {
             puppy_motion_limits_on=!puppy_motion_limits_on;
             puppy_motion_sweep_valid=0;
-            if clip && puppy_motion_col_on {puppy_motion_sweep_clip(project,clip,16,puppy_motion_limits_on);}
+            if clip && puppy_motion_col_on {puppy_motion_sweep_clip(project,clip,9,puppy_motion_limits_on);}
             if clip {puppy_motion_apply_preview(project);}
             return 1;
         }
         if hid==9 {
             puppy_motion_col_on=!puppy_motion_col_on;
-            if puppy_motion_col_on && clip {puppy_motion_sweep_clip(project,clip,16,puppy_motion_limits_on);}
+            if puppy_motion_col_on && clip {puppy_motion_sweep_clip(project,clip,9,puppy_motion_limits_on);}
             return 1;
         }
         if hid==20 && clip {
@@ -1067,7 +1328,7 @@ fn puppy_motion_event(event) {
 
 fn puppy_motion_tick() {
     if !puppy_motion_open || !puppy_motion_playing {return 0;}
-    let project=cad_project_open(puppy_history+24);
+    let project=puppy_project_ro();
     if !puppy_motion_available(project) {puppy_motion_playing=0;return 0;}
     let clip=puppy_motion_active_clip(project);
     if !clip {puppy_motion_playing=0;return 0;}
