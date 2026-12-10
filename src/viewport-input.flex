@@ -498,15 +498,17 @@ fn puppy_drag_assembly(x,y) {
     }
     let resolved=m_take(24);
     puppy_col_resolve(want_dx,want_dy,want_dz,resolved);
+    puppy_cables_resolve_translate_drag(puppy_project_ro(),puppy_asm_drag_dx,puppy_asm_drag_dy,puppy_asm_drag_dz,resolved);
     puppy_asm_drag_dx=load64(resolved);
     puppy_asm_drag_dy=load64(resolved+8);
     puppy_asm_drag_dz=load64(resolved+16);
+    puppy_cables_update_translate_drag(puppy_project_ro(),puppy_asm_drag_dx,puppy_asm_drag_dy,puppy_asm_drag_dz);
     puppy_face_clear();
     puppy_first=puppy_asm_drag_first;puppy_last=puppy_asm_drag_first+puppy_asm_drag_count;
     let name="occurrence";if puppy_asm_drag_name {name=puppy_asm_drag_name+24;}
     let label=m_cat("Moving ",m_cat(name,m_cat("  (",m_cat(puppy_display_number(puppy_asm_drag_dx),m_cat(", ",m_cat(puppy_display_number(puppy_asm_drag_dy),m_cat(", ",m_cat(puppy_display_number(puppy_asm_drag_dz)," mm)"))))))));
     if puppy_collision_hit {label=m_cat(label,"  ·  Contact");}
-    return puppy_title_status(label);
+    return puppy_title_status(puppy_cables_append_status(label));
 }
 fn puppy_part_pick_feature_id(project,ray,entry) {
     if puppy_selected_face {
@@ -788,8 +790,9 @@ fn puppy_drag_hinge(x,y) {
     }
     if best==puppy_angle {return 1;}
     if puppy_draw_ranges {
-        puppy_angle=best;
-        return puppy_title_status(m_cat("Dragging hinge  ",m_cat(puppy_display_number(best)," deg")));
+        let chosen=puppy_cables_drag_hinge_step(puppy_project_ro(),puppy_arc,puppy_arc+72,puppy_angle,best,puppy_home);
+        puppy_angle=chosen;
+        return puppy_title_status(puppy_cables_append_status(m_cat("Dragging hinge  ",m_cat(puppy_display_number(chosen)," deg"))));
     }
     if puppy_cdrag_active {
         let mate_id=puppy_hinge+24;
@@ -797,7 +800,7 @@ fn puppy_drag_hinge(x,y) {
         let mini=puppy_cdrag_eval_mini(mate_id,chosen);
         if !mini {
             let lo=puppy_angle;let hi=best;let best_mini=0;let step_i=0;
-            while step_i<5 {
+            while step_i<8 {
                 let mid=lo+(hi-lo)/2;
                 let cand=puppy_cdrag_eval_mini(mate_id,mid);
                 if cand {best_mini=cand;chosen=mid;lo=mid;}
@@ -807,7 +810,42 @@ fn puppy_drag_hinge(x,y) {
             mini=best_mini;
             if !mini || chosen==puppy_angle {return 1;}
         }
-        if puppy_cdrag_update_gpu(mini) {
+        let poses=m_take(puppy_cdrag_pcount*96);
+        let pose_ok=puppy_cdrag_compute_poses(mini,poses,1);
+        let pose_buf_ptr=m_take(8);store64(pose_buf_ptr,0);
+        let pose_n_ptr=m_take(8);store64(pose_n_ptr,0);
+        let frame_obs_ptr=m_take(8);store64(frame_obs_ptr,0);
+        let need_recompute=0;
+        if pose_ok && puppy_cables_count {
+            let blocker=m_take(8);
+            let ex_want=puppy_cdrag_cables_excess_poses(poses,blocker,pose_buf_ptr,pose_n_ptr,frame_obs_ptr);
+            if ex_want>0 {
+                let mini_cur=puppy_cdrag_eval_mini(mate_id,puppy_angle);
+                let ex_cur=0;if mini_cur {ex_cur=puppy_cdrag_cables_excess(mini_cur,0);}
+                let lim=0;if ex_cur>lim {lim=ex_cur;}
+                if ex_want>lim {
+                    let lo=puppy_angle;let hi=chosen;let best_mini=mini_cur;let step_i=0;
+                    let b_tmp=m_take(8);
+                    while step_i<8 {
+                        let mid=lo+(hi-lo)/2;
+                        let cand=puppy_cdrag_eval_mini(mate_id,mid);
+                        if cand && puppy_cdrag_cables_excess(cand,b_tmp)<=lim {best_mini=cand;chosen=mid;lo=mid;}
+                        else {hi=mid;if load64(b_tmp) {store64(blocker,load64(b_tmp));}}
+                        step_i=step_i+1;
+                    }
+                    if best_mini {mini=best_mini;}
+                    chosen=lo;
+                    need_recompute=1;
+                    puppy_cables_set_clamp(load64(blocker));
+                }else {puppy_cables_clear_clamp();}
+            }else {puppy_cables_clear_clamp();}
+        }
+        let gpu_ok=0;
+        if pose_ok {
+            if need_recompute {gpu_ok=puppy_cdrag_update_gpu(mini);}
+            else {gpu_ok=puppy_cdrag_apply_gpu_with_poses(mini,poses,load64(pose_buf_ptr),load64(pose_n_ptr),load64(frame_obs_ptr));}
+        }
+        if gpu_ok {
             if puppy_face_fill_count || puppy_face_edge_count {
                 puppy_face_clear();
                 if puppy_pick_id && puppy_catalog {
@@ -816,7 +854,7 @@ fn puppy_drag_hinge(x,y) {
                 }
             }
             puppy_angle=chosen;
-            return puppy_title_status(m_cat("Dragging hinge  ",m_cat(puppy_display_number(chosen)," deg")));
+            return puppy_title_status(puppy_cables_append_status(m_cat("Dragging hinge  ",m_cat(puppy_display_number(chosen)," deg"))));
         }
         puppy_cdrag_clear();
     }
@@ -839,7 +877,7 @@ fn puppy_drag_hinge(x,y) {
     let mesh=cad_project_mesh(edit);
     if !mesh || j_get(mesh,"error") || !puppy_upload(edit,mesh) {return puppy_title(original,cg_error);}
     puppy_angle=chosen;
-    return puppy_title_status(m_cat("Dragging hinge  ",m_cat(puppy_display_number(chosen)," deg")));
+    return puppy_title_status(puppy_cables_append_status(m_cat("Dragging hinge  ",m_cat(puppy_display_number(chosen)," deg"))));
 }
 fn puppy_view_move(x,y) {
     if !puppy_moved && cg_abs(x-puppy_start_x)+cg_abs(y-puppy_start_y)<4 {return 1;}
@@ -1008,6 +1046,7 @@ fn puppy_view_end(commit) {
     if menu {puppy_asm_drag_clear();return puppy_open_context_menu(puppy_start_x,puppy_start_y,1);}
     if puppy_planes_drag_active {return puppy_planes_drag_end(commit,was_moved);}
     if puppy_asm_drag_id {
+        puppy_cables_clear_clamp();
         let project=puppy_project_ro();
         let id=m_slice(puppy_asm_drag_id+24,m_len(puppy_asm_drag_id+24));
         let name="occurrence";if puppy_asm_drag_name {name=m_slice(puppy_asm_drag_name+24,m_len(puppy_asm_drag_name+24));}
@@ -1015,6 +1054,54 @@ fn puppy_view_end(commit) {
         let nx=puppy_asm_drag_base_tx+dx;let ny=puppy_asm_drag_base_ty+dy;let nz=puppy_asm_drag_base_tz+dz;
         let toggle=puppy_asm_drag_toggle;let first=puppy_asm_drag_first;let count=puppy_asm_drag_count;
         if commit && was_moved && (dx || dy || dz) {
+            let fast_asm_done=0;
+            if !cad_project_is_studio(project) && project==puppy_ro_doc {
+                let orig_item=cad_project_item(project);
+                if orig_item && m_eq(j_string(orig_item,"type"),"assembly") {
+                    let new_data=j_parse(j_encode(j_get(orig_item,"data")));
+                    if new_data {
+                        let ids=0;
+                        if puppy_asm_drag_group_ids {ids=pc_first(j_parse(puppy_asm_drag_group_ids+24));}
+                        if !ids {
+                            let one=j_array();j_add(one,0,j_new(2,id));ids=pc_first(one);
+                        }
+                        while ids {
+                            let gid=j_value(ids);
+                            let inst=pc_find(j_get(new_data,"instances"),gid);
+                            if inst {
+                                let tr=j_get(inst,"transform");if !tr {tr=j_object();j_add(inst,"transform",tr);}
+                                let tv=j_get(tr,"translation");if !tv {tv=pc_pose_json(0,0,0);j_add(tr,"translation",tv);}
+                                let gx=puppy_limit(pc_pose_number(j_get(tv,"x"))+dx,-500000000,500000000);
+                                let gy=puppy_limit(pc_pose_number(j_get(tv,"y"))+dy,-500000000,500000000);
+                                let gz=puppy_limit(pc_pose_number(j_get(tv,"z"))+dz,-500000000,500000000);
+                                cg_j_set(tv,"x",cg_json_number(gx));
+                                cg_j_set(tv,"y",cg_json_number(gy));
+                                cg_j_set(tv,"z",cg_json_number(gz));
+                            }
+                            ids=load64(ids+24);
+                        }
+                        if pc_record_poses(new_data) {
+                            let new_poses=pc_assembly_poses(new_data);
+                            if new_poses && !cg_error && puppy_upload_rigid_commit_data(project,new_data,new_poses) {
+                                let nd_text=j_encode(new_data);
+                                if puppy_commit_assembly_data(nd_text) {
+                                    let cur_doc=puppy_project_ro();
+                                    puppy_cables_upload(cur_doc);
+                                    puppy_asm_drag_clear();
+                                    if puppy_pick_id {puppy_drop(puppy_pick_id);}
+                                    puppy_pick_id=puppy_snapshot(id);
+                                    puppy_first=first;puppy_last=first+count;
+                                    puppy_tree_dirty=1;puppy_toolbar_dirty=1;
+                                    puppy_title(cur_doc,m_cat("Moved ",name));
+                                    fast_asm_done=1;
+                                }
+                            }
+                        }
+                        cg_error=0;
+                    }
+                }
+            }
+            if fast_asm_done {return 1;}
             let edit=j_parse(j_encode(project));
             let data=j_get(cad_project_item(edit),"data");
             let ok=pc_record_poses(data);
@@ -1040,7 +1127,7 @@ fn puppy_view_end(commit) {
                     ids=load64(ids+24);
                 }
                 edit=pc_apply_assembly(edit,data);
-                ok=edit && puppy_upload(edit,cad_project_mesh(edit));
+                ok=edit && (puppy_upload_rigid_commit(project,edit) || puppy_upload(edit,cad_project_mesh(edit)));
             }
             puppy_asm_drag_clear();
             if ok {
@@ -1054,7 +1141,7 @@ fn puppy_view_end(commit) {
             return puppy_title(project,"Drag cancelled");
         }
         puppy_asm_drag_clear();
-        if !commit && was_moved {return puppy_title(project,"Drag cancelled");}
+        if !commit && was_moved {puppy_cables_upload(project);return puppy_title(project,"Drag cancelled");}
         if commit && !was_moved && toggle {puppy_clear_pick();puppy_design_clear_selection();return puppy_title(project,"Selection cleared");}
         if click {return puppy_occurrence_click();}
         return was_moved!=0;
@@ -1065,12 +1152,44 @@ fn puppy_view_end(commit) {
     let changed=(puppy_angle!=puppy_home) || (was_moved!=0);
     let used_cdrag=puppy_cdrag_active;
     puppy_cdrag_clear();
+    puppy_cables_clear_clamp();
     if puppy_angle!=puppy_home {
         let project=puppy_project_ro();
-        let edit=0;if commit {edit=puppy_apply_angle(project,puppy_angle);}
-        let mesh=0;if edit {mesh=cad_project_mesh(edit);}
-        if edit && mesh && !j_get(mesh,"error") && puppy_upload(edit,mesh) {puppy_push(edit);puppy_title(edit,"Hinge moved");}
-        else {if !puppy_draw_ranges && !used_cdrag {puppy_upload(project,cad_project_mesh(project));}puppy_title(project,"Drag cancelled");}
+        let fast_done=0;
+        if commit && (puppy_draw_ranges || used_cdrag) && !cad_project_is_studio(project) && project==puppy_ro_doc {
+            let orig_item=cad_project_item(project);
+            if orig_item && m_eq(j_string(orig_item,"type"),"assembly") {
+                let new_data=puppy_couplings_eval_data_clone(j_get(orig_item,"data"),puppy_hinge+24,puppy_angle);
+                if new_data {
+                    let new_poses=pc_assembly_poses(new_data);
+                    if new_poses && !cg_error && puppy_upload_rigid_commit_data(project,new_data,new_poses) {
+                        let nd_text=j_encode(new_data);
+                        if puppy_commit_assembly_data(nd_text) {
+                            let cur_doc=puppy_project_ro();
+                            puppy_cables_upload(cur_doc);
+                            puppy_title(cur_doc,"Hinge moved");
+                            fast_done=1;
+                        }
+                    }
+                    cg_error=0;
+                }
+            }
+        }
+        if !fast_done {
+            let edit=0;if commit {edit=puppy_apply_angle(project,puppy_angle);}
+            let ok=0;
+            if edit {
+                if (puppy_draw_ranges || used_cdrag) && !cad_project_is_studio(edit) {
+                    ok=puppy_upload_rigid_commit(project,edit);
+                }
+                if !ok {
+                    let mesh=cad_project_mesh(edit);
+                    if mesh && !j_get(mesh,"error") {ok=puppy_upload(edit,mesh);}
+                }
+            }
+            if ok {puppy_push(edit);puppy_title(edit,"Hinge moved");}
+            else {if !puppy_draw_ranges && !used_cdrag {puppy_upload(project,cad_project_mesh(project));} else {puppy_cables_upload(project);} puppy_title(project,"Drag cancelled");}
+        }
     }
     if puppy_draw_ranges {syscall(11,puppy_draw_ranges,puppy_range_bytes,0,0,0,0);puppy_draw_ranges=0;}
     puppy_drop(puppy_hinge);puppy_hinge=0;

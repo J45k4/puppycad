@@ -5,6 +5,7 @@ import "draft.flex";
 import "viewport-input.flex";
 import "objects.flex";
 import "harness.flex";
+import "cables.flex";
 import "view-cube.flex";
 import "drawing-view.flex";
 import "part-sketches.flex";
@@ -17,10 +18,12 @@ import "properties-panel.flex";
 import "couplings.flex";
 import "coupled-drag.flex";
 import "motion.flex";
+import "physics-sim.flex";
 import "netlist.flex";
 import "schematic.flex";
 import "pcb-silkfont.flex";
 import "pcb.flex";
+import "pcb-silk-solver.flex";
 import "pcb-kicad-import.flex";
 import "pcb-pdn.flex";
 import "section.flex";
@@ -131,6 +134,7 @@ fn puppy_upload(project,mesh) {
     m_copy(puppy_mesh_bounds,low,24);m_copy(puppy_mesh_bounds+24,high,24);
     puppy_frame_bounds(low,high);
     puppy_hover_cache_mesh(project,mesh,isolated);
+    if !puppy_cables_upload(project) {return 0;}
     let triangles=j_integer(mesh,"triangles");
     let data=m_take(triangles*84);let at=0;let corner=0;
     puppy_visible_first=0;puppy_visible_count=triangles*3;
@@ -162,6 +166,228 @@ fn puppy_upload(project,mesh) {
     if assembly {puppy_solved_assembly=puppy_snapshot(j_encode(assembly));}
     if puppy_catalog {puppy_drop(puppy_catalog);}
     puppy_catalog=puppy_snapshot(j_encode(catalog));puppy_tree_dirty=1;return 1;
+}
+
+fn puppy_upload_rigid_commit_data(old_project,new_data,new_poses) {
+    if !old_project || !new_data || !new_poses || cad_project_is_studio(old_project) || puppy_isolated {return 0;}
+    if !puppy_last_gpu_buf || puppy_last_gpu_verts<=0 || !puppy_hover_verts || !puppy_hover_tris
+        || !puppy_hover_part_boxes || puppy_hover_part_count<=0 || !puppy_catalog {
+        return 0;
+    }
+    let old_poses=puppy_asm_poses_ro(old_project);
+    if !old_poses || cg_error {cg_error=0;return 0;}
+
+    let parts=j_parse(puppy_catalog+24);
+    let pcount=cg_j_count(parts);
+    if pcount<=0 || pcount!=puppy_hover_part_count {return 0;}
+
+    if puppy_pcb3d_scene_count>0 && puppy_pcb3d_scene_ranges {
+        let rr=pc_first(j_parse(puppy_pcb3d_scene_ranges+24));
+        while rr {
+            let rid=j_string(rr,"id");
+            let po=puppy_mrc_pose_for(old_poses,rid);
+            let pn=puppy_mrc_pose_for(new_poses,rid);
+            if !po || !pn || !puppy_cables_poses_equal(po,pn) {return 0;}
+            rr=load64(rr+24);
+        }
+    }
+
+    let chk_part=pc_first(parts);
+    let chk_pi=0;
+    while chk_part && chk_pi<pcount {
+        let chk_id=j_string(chk_part,"id");
+        if !puppy_mrc_pose_for(old_poses,chk_id) || !puppy_mrc_pose_for(new_poses,chk_id) {return 0;}
+        chk_part=load64(chk_part+24);chk_pi=chk_pi+1;
+    }
+
+    let visited=m_take(puppy_hover_vert_count);
+    gui__zero(visited,puppy_hover_vert_count);
+    let inv_mil=f64_div(f64_from_i64(1),f64_from_i64(1000000));
+    let inv_bil=f64_div(f64_from_i64(1),f64_from_i64(1000000000));
+    let half=f64_div(f64_from_i64(1),f64_from_i64(2));
+
+    let part=pc_first(parts);
+    let pi=0;
+    while part && pi<pcount {
+        let iid=j_string(part,"id");
+        let p_old=puppy_mrc_pose_for(old_poses,iid);
+        let p_new=puppy_mrc_pose_for(new_poses,iid);
+        if !p_old || !p_new {return 0;}
+        if !puppy_cables_poses_equal(p_old,p_new) {
+            let dmat=ca_product(p_new,ca_inverse(p_old));
+            let d00=load64(dmat);let d01=load64(dmat+8);let d02=load64(dmat+16);
+            let d10=load64(dmat+24);let d11=load64(dmat+32);let d12=load64(dmat+40);
+            let d20=load64(dmat+48);let d21=load64(dmat+56);let d22=load64(dmat+64);
+            let dtx=load64(dmat+72);let dty=load64(dmat+80);let dtz=load64(dmat+88);
+
+            let r00=f64_mul(f64_from_i64(d00),inv_mil);let r01=f64_mul(f64_from_i64(d01),inv_mil);let r02=f64_mul(f64_from_i64(d02),inv_mil);
+            let r10=f64_mul(f64_from_i64(d10),inv_mil);let r11=f64_mul(f64_from_i64(d11),inv_mil);let r12=f64_mul(f64_from_i64(d12),inv_mil);
+            let r20=f64_mul(f64_from_i64(d20),inv_mil);let r21=f64_mul(f64_from_i64(d21),inv_mil);let r22=f64_mul(f64_from_i64(d22),inv_mil);
+            let tx_m=f64_mul(f64_from_i64(dtx),inv_bil);let ty_m=f64_mul(f64_from_i64(dty),inv_bil);let tz_m=f64_mul(f64_from_i64(dtz),inv_bil);
+
+            let first=j_integer(part,"first");
+            let cnt=j_integer(part,"count");
+            let vi=first;
+            let vend=first+cnt;
+            if vend>puppy_last_gpu_verts {vend=puppy_last_gpu_verts;}
+            while vi<vend {
+                let v=puppy_last_gpu_buf+vi*28;
+                let px=gpu_f32_unpack(bytes_load32(v));
+                let py=gpu_f32_unpack(bytes_load32(v+4));
+                let pz=gpu_f32_unpack(bytes_load32(v+8));
+                let nx_p=f64_add(f64_add(f64_mul(r00,px),f64_mul(r01,py)),f64_add(f64_mul(r02,pz),tx_m));
+                let ny_p=f64_add(f64_add(f64_mul(r10,px),f64_mul(r11,py)),f64_add(f64_mul(r12,pz),ty_m));
+                let nz_p=f64_add(f64_add(f64_mul(r20,px),f64_mul(r21,py)),f64_add(f64_mul(r22,pz),tz_m));
+                bytes_store32(v,gpu_f32_pack(nx_p));
+                bytes_store32(v+4,gpu_f32_pack(ny_p));
+                bytes_store32(v+8,gpu_f32_pack(nz_p));
+
+                let nrmx=gpu_f32_unpack(bytes_load32(v+16));
+                let nrmy=gpu_f32_unpack(bytes_load32(v+20));
+                let nrmz=gpu_f32_unpack(bytes_load32(v+24));
+                let nnx=f64_add(f64_mul(r00,nrmx),f64_add(f64_mul(r01,nrmy),f64_mul(r02,nrmz)));
+                let nny=f64_add(f64_mul(r10,nrmx),f64_add(f64_mul(r11,nrmy),f64_mul(r12,nrmz)));
+                let nnz=f64_add(f64_mul(r20,nrmx),f64_add(f64_mul(r21,nrmy),f64_mul(r22,nrmz)));
+                bytes_store32(v+16,gpu_f32_pack(nnx));
+                bytes_store32(v+20,gpu_f32_pack(nny));
+                bytes_store32(v+24,gpu_f32_pack(nnz));
+
+                if puppy_hover_tri_norms && vi<puppy_hover_raw_tri_count*3 {
+                    m_copy(puppy_hover_tri_norms+vi*12,v+16,12);
+                }
+                vi=vi+1;
+            }
+
+            let pb=puppy_hover_part_boxes+pi*64;
+            let t0=load64(pb+48);let t1=load64(pb+56);
+            let pminx=0;let pminy=0;let pminz=0;let pmaxx=0;let pmaxy=0;let pmaxz=0;let pinit=0;
+            let ti=t0;
+            while ti<t1 {
+                let row=puppy_hover_tris+ti*72;
+                let tnx=load64(row+24);let tny=load64(row+32);let tnz=load64(row+40);
+                store64(row+24,(d00*tnx+d01*tny+d02*tnz)/1000000);
+                store64(row+32,(d10*tnx+d11*tny+d12*tnz)/1000000);
+                store64(row+40,(d20*tnx+d21*tny+d22*tnz)/1000000);
+                let k=0;
+                while k<3 {
+                    let vidx=load64(row+k*8);
+                    if vidx>=0 && vidx<puppy_hover_vert_count {
+                        let vp=puppy_hover_verts+vidx*24;
+                        if !load8(visited+vidx) {
+                            store8(visited+vidx,1);
+                            let vx=load64(vp);let vy=load64(vp+8);let vz=load64(vp+16);
+                            store64(vp,(d00*vx+d01*vy+d02*vz)/1000000+dtx);
+                            store64(vp+8,(d10*vx+d11*vy+d12*vz)/1000000+dty);
+                            store64(vp+16,(d20*vx+d21*vy+d22*vz)/1000000+dtz);
+                        }
+                        let hx=load64(vp);let hy=load64(vp+8);let hz=load64(vp+16);
+                        if !pinit {
+                            pminx=hx;pminy=hy;pminz=hz;pmaxx=hx;pmaxy=hy;pmaxz=hz;pinit=1;
+                        }else {
+                            if hx<pminx {pminx=hx;}if hx>pmaxx {pmaxx=hx;}
+                            if hy<pminy {pminy=hy;}if hy>pmaxy {pmaxy=hy;}
+                            if hz<pminz {pminz=hz;}if hz>pmaxz {pmaxz=hz;}
+                        }
+                    }
+                    k=k+1;
+                }
+                ti=ti+1;
+            }
+            if pinit {
+                store64(pb,pminx);store64(pb+8,pminy);store64(pb+16,pminz);
+                store64(pb+24,pmaxx);store64(pb+32,pmaxy);store64(pb+40,pmaxz);
+                let nb=j_array();
+                let b0=j_array();j_add(b0,0,cg_json_number(pminx));j_add(b0,0,cg_json_number(pminy));j_add(b0,0,cg_json_number(pminz));
+                let b1=j_array();j_add(b1,0,cg_json_number(pmaxx));j_add(b1,0,cg_json_number(pmaxy));j_add(b1,0,cg_json_number(pmaxz));
+                j_add(nb,0,b0);j_add(nb,0,b1);
+                cg_j_set(part,"bounds",nb);
+
+                if puppy_cables_obs_recs && puppy_cables_obs_count>0 {
+                    let oi=0;
+                    while oi<puppy_cables_obs_count {
+                        let rec=puppy_cables_obs_recs+oi*352;
+                        if load64(rec+328)==pi && !load64(rec+8) {
+                            m_copy(rec+48,pb,48);
+                            m_copy(rec+96,p_new,96);
+                            m_copy(rec+192,ca_inverse(p_new),96);
+                            let bx0=f64_mul(f64_from_i64(pminx),inv_mil);let by0=f64_mul(f64_from_i64(pminy),inv_mil);let bz0=f64_mul(f64_from_i64(pminz),inv_mil);
+                            let bx1=f64_mul(f64_from_i64(pmaxx),inv_mil);let by1=f64_mul(f64_from_i64(pmaxy),inv_mil);let bz1=f64_mul(f64_from_i64(pmaxz),inv_mil);
+                            let hx_s=f64_mul(half,f64_sub(bx1,bx0));let hy_s=f64_mul(half,f64_sub(by1,by0));let hz_s=f64_mul(half,f64_sub(bz1,bz0));
+                            store64(rec+296,f64_mul(half,f64_add(bx0,bx1)));
+                            store64(rec+304,f64_mul(half,f64_add(by0,by1)));
+                            store64(rec+312,f64_mul(half,f64_add(bz0,bz1)));
+                            store64(rec+320,f64_sqrt(f64_add(f64_mul(hx_s,hx_s),f64_add(f64_mul(hy_s,hy_s),f64_mul(hz_s,hz_s)))));
+                        }
+                        oi=oi+1;
+                    }
+                }
+            }
+        }
+        part=load64(part+24);pi=pi+1;
+    }
+
+    if puppy_cables_inst_map && puppy_cables_inst_count>0 {
+        let inst=pc_first(j_get(new_data,"instances"));let ii=0;
+        while inst && ii<puppy_cables_inst_count {
+            let p_n=puppy_mrc_pose_for(new_poses,j_string(inst,"id"));
+            if p_n {m_copy(puppy_cables_inst_map+ii*112,p_n,96);}
+            inst=load64(inst+24);ii=ii+1;
+        }
+    }
+
+    let sinit=0;let sminx=0;let sminy=0;let sminz=0;let smaxx=0;let smaxy=0;let smaxz=0;
+    let si=0;
+    while si<pcount {
+        let pb=puppy_hover_part_boxes+si*64;
+        if load64(pb+56)>load64(pb+48) {
+            if !sinit {
+                sminx=load64(pb);sminy=load64(pb+8);sminz=load64(pb+16);
+                smaxx=load64(pb+24);smaxy=load64(pb+32);smaxz=load64(pb+40);
+                sinit=1;
+            }else {
+                if load64(pb)<sminx {sminx=load64(pb);}
+                if load64(pb+8)<sminy {sminy=load64(pb+8);}
+                if load64(pb+16)<sminz {sminz=load64(pb+16);}
+                if load64(pb+24)>smaxx {smaxx=load64(pb+24);}
+                if load64(pb+32)>smaxy {smaxy=load64(pb+32);}
+                if load64(pb+40)>smaxz {smaxz=load64(pb+40);}
+            }
+        }
+        si=si+1;
+    }
+    if sinit {
+        puppy_hover_sminx=sminx;puppy_hover_sminy=sminy;puppy_hover_sminz=sminz;
+        puppy_hover_smaxx=smaxx;puppy_hover_smaxy=smaxy;puppy_hover_smaxz=smaxz;
+        puppy_hover_sbox_valid=1;
+        let low=cg_v(sminx,sminy,sminz);let high=cg_v(smaxx,smaxy,smaxz);
+        m_copy(puppy_mesh_bounds,low,24);m_copy(puppy_mesh_bounds+24,high,24);
+        puppy_frame_bounds(low,high);
+    }
+
+    if !render_mesh_upload(puppy_surface,puppy_last_gpu_buf,puppy_last_gpu_verts,0x88e4) {return 0;}
+    if puppy_solved_assembly {puppy_drop(puppy_solved_assembly);puppy_solved_assembly=0;}
+    puppy_solved_assembly=puppy_snapshot(j_encode(new_data));
+    if puppy_catalog {puppy_drop(puppy_catalog);}
+    puppy_catalog=puppy_snapshot(j_encode(parts));
+    puppy_face_clear();puppy_hover_clear();
+    puppy_first=0;puppy_last=0;
+    if puppy_pick_id {
+        let pe=pc_find(parts,puppy_pick_id+24);
+        if pe {puppy_first=j_integer(pe,"first");puppy_last=puppy_first+j_integer(pe,"count");}
+    }
+    puppy_tree_dirty=1;
+    return 1;
+}
+fn puppy_upload_rigid_commit(old_project,new_project) {
+    if !old_project || !new_project || cad_project_is_studio(new_project) || puppy_isolated {return 0;}
+    let new_item=cad_project_item(new_project);
+    if !new_item || !m_eq(j_string(new_item,"type"),"assembly") {return 0;}
+    let new_data=j_get(new_item,"data");
+    let new_poses=pc_assembly_poses(new_data);
+    if !new_poses || cg_error {cg_error=0;return 0;}
+    if !puppy_upload_rigid_commit_data(old_project,new_data,new_poses) {return 0;}
+    if !puppy_cables_upload(new_project) {return 0;}
+    return 1;
 }
 fn puppy_camera_orthonormalize(basis) {return render_basis_orthonormalize(basis);}
 fn puppy_camera_roll_basis(dst,src,angle) {return render_basis_roll(dst,src,angle);}
@@ -350,7 +576,7 @@ fn puppy_draw_frame(do_swap) {
         if !puppy_bind_camera(camera,distance,sel_a,sel_b) {return 0;}
         if puppy_empty {drawn=puppy_draw_face_selection();}
         else if puppy_edge_kind && puppy_edge_preview_count {drawn=puppy_edge_draw_preview() && puppy_draw_face_selection();}
-        else {drawn=puppy_draw_occurrences() && puppy_draw_face_selection_fills() && puppy_pcb3d_draw_scene() && puppy_draw_face_selection_edges() && puppy_draw_harness();}
+        else {drawn=puppy_draw_occurrences() && puppy_draw_face_selection_fills() && puppy_pcb3d_draw_scene() && puppy_cables_draw() && puppy_draw_face_selection_edges() && puppy_draw_harness();}
         if drawn && puppy_capture_grid {drawn=puppy_capture_draw_grid();}
         if drawn {drawn=puppy_draw_drag_preview();}
         if drawn && puppy_capture_sketches!=0 {drawn=puppy_part_sketch_draw();}
@@ -388,6 +614,7 @@ fn puppy_view_close() {
     if puppy_toolbar_quad {render_material_close(puppy_toolbar_quad);puppy_toolbar_quad=0;}
     if puppy_cube_quad {render_material_close(puppy_cube_quad);puppy_cube_quad=0;}
     puppy_capture_close();
+    puppy_cables_close();
     render_mesh_close(puppy_harness_mesh);render_mesh_close(puppy_sketch_mesh);render_mesh_close(puppy_surface);render_material_close(puppy_material);
     render_close(puppy_device);gui_quit();return 0;
 }

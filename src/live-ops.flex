@@ -1288,12 +1288,71 @@ fn puppy_live_exec_pcb_op(doc,op,flags_out) {
         if !puppy_pcb_remove_text(doc,bw,tid) {return 0;}
         store64(flags_out,1);return doc;
     }
+    if m_eq(kind,"place_ref_label") {
+        let cw=j_string(op,"component");if !m_len(cw) {cw=j_string(op,"comp");}
+        if !m_len(cw) {cw=j_string(op,"reference");}
+        if !puppy_pcb_place_ref_label(doc,bw,cw,op) {return 0;}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"solve_silkscreen") {
+        let lock_f=j_value(j_get(op,"lock"))!=0 || j_value(j_get(op,"ref_locked"))!=0;
+        let bake_f=1;
+        let bk_n=j_get(op,"bake");
+        if bk_n && j_kind(bk_n)==5 && !j_value(bk_n) {bake_f=0;}
+        if bake_f {
+            if !puppy_pcb_bake_silk_labels(doc,bw,lock_f) {return 0;}
+            store64(flags_out,1);
+        }
+        return doc;
+    }
     if m_eq(kind,"auto_route_pcb") {
         let pres=0;
         let jp=j_get(op,"preserveExisting");if !jp {jp=j_get(op,"preserve_existing");}
         if jp && j_value(jp) {pres=1;}
-        if !puppy_pcb_auto_route_ex(doc,bw,pres) {return 0;}
+        let sd=0;if j_get(op,"seed") {sd=j_integer(op,"seed");}
+        let nsd=1;if j_get(op,"seeds") {nsd=j_integer(op,"seeds");}
+        if !puppy_pcb_auto_route_seeded(doc,bw,pres,sd,nsd) {return 0;}
         store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"start_autoroute_race") {
+        let bsd=0;if j_get(op,"baseSeed") {bsd=j_integer(op,"baseSeed");}
+        else if j_get(op,"base_seed") {bsd=j_integer(op,"base_seed");}
+        let pres=0;
+        let jp=j_get(op,"preserveExisting");if !jp {jp=j_get(op,"preserve_existing");}
+        if jp && j_value(jp) {pres=1;}
+        let nsd=0;
+        if j_get(op,"seeds") {nsd=j_integer(op,"seeds");}
+        else if j_get(op,"count") {nsd=j_integer(op,"count");}
+        let rcols=0;if j_get(op,"cols") {rcols=j_integer(op,"cols");}
+        let rrows=0;if j_get(op,"rows") {rrows=j_integer(op,"rows");}
+        let paused=1;
+        let jpa=j_get(op,"paused");
+        if jpa && j_kind(jpa)==5 && !j_value(jpa) {paused=0;}
+        let hs=j_get(op,"hideSidebar");if !hs {hs=j_get(op,"hide_sidebar");}
+        if hs && j_value(hs) {puppy_design_open=0;}
+        if !puppy_ar_race_start_ex(bw,bsd,pres,paused,nsd,rcols,rrows) {cg_fail("Cannot start autoroute race");return 0;}
+        puppy_pcb_sync_pending=1;
+        return doc;
+    }
+    if m_eq(kind,"step_autoroute_race") {
+        if j_value(j_get(op,"finish")) {puppy_ar_race_finish_all();}
+        else {
+            let steps=1;if j_get(op,"steps") {steps=j_integer(op,"steps");}
+            puppy_ar_race_step_all(steps);
+        }
+        puppy_pcb_sync_pending=1;
+        return doc;
+    }
+    if m_eq(kind,"apply_autoroute_race") {
+        let idx=-1;
+        if j_get(op,"index") {idx=j_integer(op,"index");}
+        if !puppy_ar_race_apply_to_doc(doc,idx) {cg_fail("Cannot apply autoroute race");return 0;}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"cancel_autoroute_race") {
+        puppy_ar_race_close();
+        puppy_pcb_sync_pending=1;
+        return doc;
     }
     if m_eq(kind,"sync_pcb_to_3d") {
         let asm_w=j_string(op,"assembly");

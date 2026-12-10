@@ -36,6 +36,24 @@ fn puppy_couplings_get_deg_nm(data,mate_id) {
     return v;
 }
 
+fn puppy_couplings_exceeds_limits(data,mate_id,val_nm) {
+    let mate=pc_find(j_get(data,"mates"),mate_id);
+    if !mate {return 0;}
+    let lim=j_get(mate,"limits");
+    if lim && j_kind(lim)==3 {
+        let p0=pc_first(lim);
+        let p1=0;if p0 {p1=load64(p0+24);}
+        if p0 && p1 {
+            let lo=cg_number(p0);let hi=cg_number(p1);
+            if !cg_error {
+                if hi<lo {let tmp=lo;lo=hi;hi=tmp;}
+                if val_nm<lo-50000 || val_nm>hi+50000 {return 1;}
+            }else {cg_error=0;}
+        }
+    }
+    return 0;
+}
+
 fn puppy_couplings_set_deg_nm(data,mate_id,val_nm) {
     let mate=pc_find(j_get(data,"mates"),mate_id);
     if !mate {return 0;}
@@ -112,6 +130,69 @@ fn puppy_couplings_coupler_driver(data,mate_id) {
     return "";
 }
 
+fn puppy_couplings_in_group(group,mate_id) {
+    if !group || !mate_id || !m_len(mate_id) {return 0;}
+    let n=cg_count(group);let i=0;
+    while i<n {
+        if m_eq(cg_at(group,i),mate_id) {return 1;}
+        i=i+1;
+    }
+    return 0;
+}
+
+fn puppy_couplings_group_add(group,mate_id) {
+    if !group || !mate_id || !m_len(mate_id) {return 0;}
+    if puppy_couplings_in_group(group,mate_id) {return 0;}
+    cg_push(group,mate_id);
+    return 1;
+}
+
+fn puppy_couplings_group(data,seed_mate_id) {
+    let group=cg_array();
+    if !seed_mate_id || !m_len(seed_mate_id) {return group;}
+    cg_push(group,seed_mate_id);
+    let coups=0;if data {coups=j_get(data,"couplings");}
+    if !coups || !pc_first(coups) {return group;}
+    let changed=1;
+    while changed {
+        changed=0;
+        let cp=pc_first(coups);
+        while cp {
+            let ctype=j_string(cp,"type");
+            if m_eq(ctype,"gear") {
+                let mid=j_string(cp,"masterMateId");
+                let sid=j_string(cp,"slaveMateId");
+                if puppy_couplings_in_group(group,mid) || puppy_couplings_in_group(group,sid) {
+                    if puppy_couplings_group_add(group,mid) {changed=1;}
+                    if puppy_couplings_group_add(group,sid) {changed=1;}
+                }
+            }else if m_eq(ctype,"four_bar") {
+                let in_id=j_string(cp,"inputMateId");
+                let coup_id=j_string(cp,"couplerMateId");
+                let out_id=j_string(cp,"outputMateId");
+                if puppy_couplings_in_group(group,in_id) || puppy_couplings_in_group(group,coup_id) || puppy_couplings_in_group(group,out_id) {
+                    if puppy_couplings_group_add(group,in_id) {changed=1;}
+                    if puppy_couplings_group_add(group,coup_id) {changed=1;}
+                    if puppy_couplings_group_add(group,out_id) {changed=1;}
+                }
+            }
+            cp=load64(cp+24);
+        }
+    }
+    return group;
+}
+
+fn puppy_couplings_cp_in_group(cp,group) {
+    if !group {return 1;}
+    let ctype=j_string(cp,"type");
+    if m_eq(ctype,"gear") {
+        if puppy_couplings_in_group(group,j_string(cp,"masterMateId")) || puppy_couplings_in_group(group,j_string(cp,"slaveMateId")) {return 1;}
+    }else if m_eq(ctype,"four_bar") {
+        if puppy_couplings_in_group(group,j_string(cp,"inputMateId")) || puppy_couplings_in_group(group,j_string(cp,"couplerMateId")) || puppy_couplings_in_group(group,j_string(cp,"outputMateId")) {return 1;}
+    }
+    return 0;
+}
+
 fn puppy_couplings_solve_four_bar_one(data,cp,reverse) {
     let in_id=j_string(cp,"inputMateId");
     let coup_id=j_string(cp,"couplerMateId");
@@ -164,7 +245,9 @@ fn puppy_couplings_solve_four_bar_one(data,cp,reverse) {
         qx=f64_add(mx,f64_div(f64_mul(br,f64_mul(f64_sub(fzero,dy),h)),d));
         qy=f64_add(my,f64_div(f64_mul(br,f64_mul(dx,h)),d));
         let out_deg=puppy_couplings_wrap180_f64(f64_sub(f64_mul(f64_atan2(f64_sub(qy,by),f64_sub(qx,bx)),rad2deg),out0));
-        puppy_couplings_set_deg_nm(data,out_id,puppy_couplings_nm_from_f64(out_deg));
+        let out_nm=puppy_couplings_nm_from_f64(out_deg);
+        if puppy_couplings_exceeds_limits(data,out_id,out_nm) {return 0;}
+        puppy_couplings_set_deg_nm(data,out_id,out_nm);
     }else {
         let beta_deg=puppy_couplings_f64_from_nm(puppy_couplings_get_deg_nm(data,out_id));
         let to=f64_mul(f64_add(out0,beta_deg),deg2rad);
@@ -184,14 +267,18 @@ fn puppy_couplings_solve_four_bar_one(data,cp,reverse) {
         px=f64_add(mx,f64_div(f64_mul(rbr,f64_mul(f64_sub(fzero,dy),h)),d));
         py=f64_add(my,f64_div(f64_mul(rbr,f64_mul(dx,h)),d));
         alpha_deg=puppy_couplings_wrap180_f64(f64_sub(f64_mul(f64_atan2(f64_sub(py,ay),f64_sub(px,ax)),rad2deg),in0));
-        puppy_couplings_set_deg_nm(data,in_id,puppy_couplings_nm_from_f64(alpha_deg));
+        let in_nm=puppy_couplings_nm_from_f64(alpha_deg);
+        if puppy_couplings_exceeds_limits(data,in_id,in_nm) {return 0;}
+        puppy_couplings_set_deg_nm(data,in_id,in_nm);
     }
 
     if m_len(coup_id) {
         let coup_w=f64_sub(f64_mul(f64_atan2(f64_sub(qy,py),f64_sub(qx,px)),rad2deg),coup0);
         if rel {coup_w=f64_sub(coup_w,alpha_deg);}
         let coup_deg=puppy_couplings_wrap180_f64(coup_w);
-        puppy_couplings_set_deg_nm(data,coup_id,puppy_couplings_nm_from_f64(coup_deg));
+        let coup_nm=puppy_couplings_nm_from_f64(coup_deg);
+        if puppy_couplings_exceeds_limits(data,coup_id,coup_nm) {return 0;}
+        puppy_couplings_set_deg_nm(data,coup_id,coup_nm);
     }
     return 1;
 }
@@ -221,7 +308,9 @@ fn puppy_couplings_solve_data(data,driven_mate_id) {
                         let sv=puppy_couplings_f64_from_nm(puppy_couplings_get_deg_nm(data,target_id));
                         let mv=f64_div(f64_sub(sv,off),ratio);
                         let mid=j_string(cp,"masterMateId");
-                        puppy_couplings_set_deg_nm(data,mid,puppy_couplings_nm_from_f64(mv));
+                        let mv_nm=puppy_couplings_nm_from_f64(mv);
+                        if puppy_couplings_exceeds_limits(data,mid,mv_nm) {return 0;}
+                        puppy_couplings_set_deg_nm(data,mid,mv_nm);
                         next_target=mid;
                     }
                 }else if m_eq(ctype,"four_bar") && m_eq(j_string(cp,"outputMateId"),target_id) {
@@ -235,24 +324,33 @@ fn puppy_couplings_solve_data(data,driven_mate_id) {
         }
     }
 
+    let group=0;
+    if driven_mate_id && m_len(driven_mate_id) {
+        group=puppy_couplings_group(data,driven_mate_id);
+    }
+
     // Forward pass (2 iterations for chained couplings)
     let pass=0;
     while pass<2 {
         let cp=pc_first(coups);
         while cp {
-            let ctype=j_string(cp,"type");
-            if m_eq(ctype,"gear") {
-                let mid=j_string(cp,"masterMateId");
-                let sid=j_string(cp,"slaveMateId");
-                if m_len(mid) && m_len(sid) {
-                    let ratio=puppy_couplings_json_f64(j_get(cp,"ratio"),fone);
-                    let off=puppy_couplings_json_f64(j_get(cp,"offsetDeg"),fzero);
-                    let mv=puppy_couplings_f64_from_nm(puppy_couplings_get_deg_nm(data,mid));
-                    let sv=f64_add(f64_mul(ratio,mv),off);
-                    puppy_couplings_set_deg_nm(data,sid,puppy_couplings_nm_from_f64(sv));
+            if puppy_couplings_cp_in_group(cp,group) {
+                let ctype=j_string(cp,"type");
+                if m_eq(ctype,"gear") {
+                    let mid=j_string(cp,"masterMateId");
+                    let sid=j_string(cp,"slaveMateId");
+                    if m_len(mid) && m_len(sid) {
+                        let ratio=puppy_couplings_json_f64(j_get(cp,"ratio"),fone);
+                        let off=puppy_couplings_json_f64(j_get(cp,"offsetDeg"),fzero);
+                        let mv=puppy_couplings_f64_from_nm(puppy_couplings_get_deg_nm(data,mid));
+                        let sv=f64_add(f64_mul(ratio,mv),off);
+                        let sv_nm=puppy_couplings_nm_from_f64(sv);
+                        if puppy_couplings_exceeds_limits(data,sid,sv_nm) {return 0;}
+                        puppy_couplings_set_deg_nm(data,sid,sv_nm);
+                    }
+                }else if m_eq(ctype,"four_bar") {
+                    if !puppy_couplings_solve_four_bar_one(data,cp,0) {return 0;}
                 }
-            }else if m_eq(ctype,"four_bar") {
-                if !puppy_couplings_solve_four_bar_one(data,cp,0) {return 0;}
             }
             cp=load64(cp+24);
         }
@@ -311,6 +409,54 @@ fn puppy_couplings_eval_drag(project,mate_id,angle_nm) {
     }
     if !pc_record_poses(data) {cg_error=0;return 0;}
     return updated;
+}
+
+fn puppy_couplings_eval_data_clone(orig_data,mate_id,angle_nm) {
+    if !orig_data || !mate_id || !m_len(mate_id) {return 0;}
+    let data=j_parse(j_encode(orig_data));
+    if !data {return 0;}
+    let mate=pc_find(j_get(data,"mates"),mate_id);
+    if !mate || !m_eq(j_string(mate,"type"),"revolute") {return 0;}
+    if angle_nm<-500000000 {angle_nm=-500000000;}
+    if angle_nm>500000000 {angle_nm=500000000;}
+    let lim=j_get(mate,"limits");
+    if lim && j_kind(lim)==3 {
+        let p0=pc_first(lim);
+        let p1=0;if p0 {p1=load64(p0+24);}
+        if p0 && p1 {
+            let lo=cg_number(p0);let hi=cg_number(p1);
+            if !cg_error {
+                if hi<lo {let tmp=lo;lo=hi;hi=tmp;}
+                if angle_nm<lo {angle_nm=lo;}
+                if angle_nm>hi {angle_nm=hi;}
+            }else {cg_error=0;}
+        }
+    }
+    puppy_couplings_set_deg_nm(data,mate_id,angle_nm);
+    if puppy_couplings_mate_is_coupled(data,mate_id) {
+        if !puppy_couplings_solve_data(data,mate_id) {return 0;}
+        let got_nm=puppy_couplings_get_deg_nm(data,mate_id);
+        let diff_nm=got_nm-angle_nm;if diff_nm<0 {diff_nm=-diff_nm;}
+        if diff_nm>1500000 {return 0;}
+        let orig_act=pc_first(j_get(orig_data,"actuators"));
+        while orig_act {
+            let amid=j_string(orig_act,"mateId");
+            if m_len(amid) && !m_eq(amid,mate_id) {
+                let rng=j_get(orig_act,"commandRange");
+                if rng && (j_get(rng,"minDeg") || j_get(rng,"maxDeg")) {
+                    let rlo=-180000000;let rhi=180000000;
+                    if j_get(rng,"minDeg") {rlo=cg_number(j_get(rng,"minDeg"));if cg_error {cg_error=0;rlo=-180000000;}}
+                    if j_get(rng,"maxDeg") {rhi=cg_number(j_get(rng,"maxDeg"));if cg_error {cg_error=0;rhi=180000000;}}
+                    let orig_v=puppy_couplings_get_deg_nm(orig_data,amid);
+                    let new_v=puppy_couplings_get_deg_nm(data,amid);
+                    if (new_v<rlo-50000 && new_v<orig_v) || (new_v>rhi+50000 && new_v>orig_v) {return 0;}
+                }
+            }
+            orig_act=load64(orig_act+24);
+        }
+    }
+    if !pc_record_poses(data) {cg_error=0;return 0;}
+    return data;
 }
 
 fn puppy_couplings_finish(updated,mate_id) {

@@ -575,7 +575,11 @@ fn puppy_fab_emit_silk_gerber(elec,board,is_front,out_path) {
     let segs=m_buffer();
     let layer_name="F.SilkS";if !is_front {layer_name="B.SilkS";}
 
+    let wh=m_take(16);puppy_pcb_board_size_um(board,wh);
+    let silk_labels=puppy_pcb_solve_silk_labels(elec,board,load64(wh),load64(wh+8));
+
     let pl=pc_first(j_get(board,"placements"));
+    let pl_idx=0;
     while pl {
         let comp=puppy_netlist_find_component(elec,j_string(pl,"component_id"));
         if comp {
@@ -590,23 +594,24 @@ fn puppy_fab_emit_silk_gerber(elec,board,is_front,out_path) {
                 puppy_fab_gbr_line(b,aps,150,x1,y1,x0,y1);
                 puppy_fab_gbr_line(b,aps,150,x0,y1,x0,y0);
 
-                if !j_value(j_get(pl,"hide_ref")) {
-                    let ref=j_string(comp,"reference");if !m_len(ref) {ref=j_string(comp,"id");}
-                    if m_len(ref) {
-                        store64(segs+8,0);
-                        let rx=(x0+x1)/2;let ry=y1+800;
-                        let cnt=puppy_pcb_silk_segments(ref,rx,ry,950,0,is_b,0,segs);
-                        let sdata=m_data(segs);let k=0;
-                        while k<cnt {
-                            let s=sdata+k*32;
-                            puppy_fab_gbr_line(b,aps,150,load64(s),load64(s+8),load64(s+16),load64(s+24));
-                            k=k+1;
-                        }
+                let srec=cg_at(silk_labels,pl_idx);
+                if srec && load64(srec+8) {
+                    let ref=load64(srec+104);
+                    let rx=load64(srec+16);let ry=load64(srec+24);
+                    let sz=load64(srec+32);let th=load64(srec+40);let rot=load64(srec+48);
+                    store64(segs+8,0);
+                    let cnt=puppy_pcb_silk_segments(ref,rx,ry,sz,rot,is_b,0,segs);
+                    let sdata=m_data(segs);let k=0;
+                    while k<cnt {
+                        let s=sdata+k*32;
+                        puppy_fab_gbr_line(b,aps,th,load64(s),load64(s+8),load64(s+16),load64(s+24));
+                        k=k+1;
                     }
                 }
             }
         }
         pl=load64(pl+24);
+        pl_idx=pl_idx+1;
     }
 
     let tx=pc_first(j_get(board,"texts"));

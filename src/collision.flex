@@ -989,3 +989,170 @@ fn puppy_col_mesh_pair_min_dist_um(ta,ba,ra,ax0,ay0,az0,ax1,ay1,az1,tb,bb,rb,bx0
     m_reset(mark);
     return f64_to_i64_round(f64_mul(f64_sqrt(best_d2),f64_from_i64(1000)));
 }
+
+fn puppy_col_closest_pt_tri_f3(p,a,b,c,out_q) {
+    let fzero=f64_from_i64(0);let fone=f64_from_i64(1);
+    let ax=load64(a);let ay=load64(a+8);let az=load64(a+16);
+    let bx=load64(b);let by=load64(b+8);let bz=load64(b+16);
+    let cx=load64(c);let cy=load64(c+8);let cz=load64(c+16);
+    let px=load64(p);let py=load64(p+8);let pz=load64(p+16);
+
+    let abx=f64_sub(bx,ax);let aby=f64_sub(by,ay);let abz=f64_sub(bz,az);
+    let acx=f64_sub(cx,ax);let acy=f64_sub(cy,ay);let acz=f64_sub(cz,az);
+    let apx=f64_sub(px,ax);let apy=f64_sub(py,ay);let apz=f64_sub(pz,az);
+
+    let d1=f64_add(f64_mul(abx,apx),f64_add(f64_mul(aby,apy),f64_mul(abz,apz)));
+    let d2=f64_add(f64_mul(acx,apx),f64_add(f64_mul(acy,apy),f64_mul(acz,apz)));
+    if !f64_lt(fzero,d1) && !f64_lt(fzero,d2) {
+        store64(out_q,ax);store64(out_q+8,ay);store64(out_q+16,az);return 1;
+    }
+
+    let bpx=f64_sub(px,bx);let bpy=f64_sub(py,by);let bpz=f64_sub(pz,bz);
+    let d3=f64_add(f64_mul(abx,bpx),f64_add(f64_mul(aby,bpy),f64_mul(abz,bpz)));
+    let d4=f64_add(f64_mul(acx,bpx),f64_add(f64_mul(acy,bpy),f64_mul(acz,bpz)));
+    if !f64_lt(d3,fzero) && !f64_lt(d3,d4) {
+        store64(out_q,bx);store64(out_q+8,by);store64(out_q+16,bz);return 1;
+    }
+
+    let vc=f64_sub(f64_mul(d1,d4),f64_mul(d3,d2));
+    if !f64_lt(fzero,vc) && !f64_lt(d1,fzero) && !f64_lt(fzero,d3) {
+        let v=f64_div(d1,f64_sub(d1,d3));
+        store64(out_q,f64_add(ax,f64_mul(v,abx)));
+        store64(out_q+8,f64_add(ay,f64_mul(v,aby)));
+        store64(out_q+16,f64_add(az,f64_mul(v,abz)));
+        return 1;
+    }
+
+    let cpx=f64_sub(px,cx);let cpy=f64_sub(py,cy);let cpz=f64_sub(pz,cz);
+    let d5=f64_add(f64_mul(abx,cpx),f64_add(f64_mul(aby,cpy),f64_mul(abz,cpz)));
+    let d6=f64_add(f64_mul(acx,cpx),f64_add(f64_mul(acy,cpy),f64_mul(acz,cpz)));
+    if !f64_lt(d6,fzero) && !f64_lt(d6,d5) {
+        store64(out_q,cx);store64(out_q+8,cy);store64(out_q+16,cz);return 1;
+    }
+
+    let vb=f64_sub(f64_mul(d5,d2),f64_mul(d1,d6));
+    if !f64_lt(fzero,vb) && !f64_lt(d2,fzero) && !f64_lt(fzero,d6) {
+        let w=f64_div(d2,f64_sub(d2,d6));
+        store64(out_q,f64_add(ax,f64_mul(w,acx)));
+        store64(out_q+8,f64_add(ay,f64_mul(w,acy)));
+        store64(out_q+16,f64_add(az,f64_mul(w,acz)));
+        return 1;
+    }
+
+    let va=f64_sub(f64_mul(d3,d6),f64_mul(d5,d4));
+    let d43=f64_sub(d4,d3);let d56=f64_sub(d5,d6);
+    if !f64_lt(fzero,va) && !f64_lt(d43,fzero) && !f64_lt(d56,fzero) {
+        let w=f64_div(d43,f64_add(d43,d56));
+        store64(out_q,f64_add(bx,f64_mul(w,f64_sub(cx,bx))));
+        store64(out_q+8,f64_add(by,f64_mul(w,f64_sub(cy,by))));
+        store64(out_q+16,f64_add(bz,f64_mul(w,f64_sub(cz,bz))));
+        return 1;
+    }
+
+    let denom=f64_div(fone,f64_add(va,f64_add(vb,vc)));
+    let v=f64_mul(vb,denom);
+    let w=f64_mul(vc,denom);
+    store64(out_q,f64_add(ax,f64_add(f64_mul(abx,v),f64_mul(acx,w))));
+    store64(out_q+8,f64_add(ay,f64_add(f64_mul(aby,v),f64_mul(acy,w))));
+    store64(out_q+16,f64_add(az,f64_add(f64_mul(abz,v),f64_mul(acz,w))));
+    return 1;
+}
+
+fn puppy_col_node_d2_mm(nd,px_mm,py_mm,pz_mm,inv_mil) {
+    let fzero=f64_from_i64(0);
+    let bx0=f64_mul(f64_from_i64(load64(nd)),inv_mil);
+    let by0=f64_mul(f64_from_i64(load64(nd+8)),inv_mil);
+    let bz0=f64_mul(f64_from_i64(load64(nd+16)),inv_mil);
+    let bx1=f64_mul(f64_from_i64(load64(nd+24)),inv_mil);
+    let by1=f64_mul(f64_from_i64(load64(nd+32)),inv_mil);
+    let bz1=f64_mul(f64_from_i64(load64(nd+40)),inv_mil);
+    let dx=fzero;
+    if f64_lt(px_mm,bx0) {dx=f64_sub(bx0,px_mm);} else if f64_lt(bx1,px_mm) {dx=f64_sub(px_mm,bx1);}
+    let dy=fzero;
+    if f64_lt(py_mm,by0) {dy=f64_sub(by0,py_mm);} else if f64_lt(by1,py_mm) {dy=f64_sub(py_mm,by1);}
+    let dz=fzero;
+    if f64_lt(pz_mm,bz0) {dz=f64_sub(bz0,pz_mm);} else if f64_lt(bz1,pz_mm) {dz=f64_sub(pz_mm,bz1);}
+    return f64_add(f64_mul(dx,dx),f64_add(f64_mul(dy,dy),f64_mul(dz,dz)));
+}
+
+fn puppy_col_nearest_surface(px_mm,py_mm,pz_mm,tris,bvh,root,max_dist_mm,out_pt_f3,out_norm_f3) {
+    let mil=f64_from_i64(1000000);
+    let inv_mil=f64_div(f64_from_i64(1),mil);
+    let best_d2=f64_mul(max_dist_mm,max_dist_mm);
+    let found=0;
+    let px_nm=f64_to_i64_round(f64_mul(px_mm,mil));
+    let py_nm=f64_to_i64_round(f64_mul(py_mm,mil));
+    let pz_nm=f64_to_i64_round(f64_mul(pz_mm,mil));
+    let r_nm=f64_to_i64_round(f64_mul(max_dist_mm,mil))+1000;
+
+    let mark=m_mark();
+    let p=m_take(24);store64(p,px_mm);store64(p+8,py_mm);store64(p+16,pz_mm);
+    let a=m_take(24);let b=m_take(24);let c=m_take(24);let q=m_take(24);
+    let stack=m_take(64*8);
+    store64(stack,root);let sp=1;
+
+    while sp>0 {
+        sp=sp-1;
+        let ni=load64(stack+sp*8);
+        let nd=bvh+ni*64;
+        let box_d2=puppy_col_node_d2_mm(nd,px_mm,py_mm,pz_mm,inv_mil);
+        if f64_lt(box_d2,best_d2) {
+            let left=load64(nd+48);
+            if left<0 {
+                let count=-left;let first=load64(nd+56);let i=0;
+                while i<count {
+                    let tr=tris+(first+i)*144;
+                    if px_nm>=load64(tr+72)-r_nm && px_nm<=load64(tr+96)+r_nm
+                        && py_nm>=load64(tr+80)-r_nm && py_nm<=load64(tr+104)+r_nm
+                        && pz_nm>=load64(tr+88)-r_nm && pz_nm<=load64(tr+112)+r_nm {
+                        store64(a,f64_mul(f64_from_i64(load64(tr)),inv_mil));
+                        store64(a+8,f64_mul(f64_from_i64(load64(tr+8)),inv_mil));
+                        store64(a+16,f64_mul(f64_from_i64(load64(tr+16)),inv_mil));
+                        store64(b,f64_mul(f64_from_i64(load64(tr+24)),inv_mil));
+                        store64(b+8,f64_mul(f64_from_i64(load64(tr+32)),inv_mil));
+                        store64(b+16,f64_mul(f64_from_i64(load64(tr+40)),inv_mil));
+                        store64(c,f64_mul(f64_from_i64(load64(tr+48)),inv_mil));
+                        store64(c+8,f64_mul(f64_from_i64(load64(tr+56)),inv_mil));
+                        store64(c+16,f64_mul(f64_from_i64(load64(tr+64)),inv_mil));
+                        puppy_col_closest_pt_tri_f3(p,a,b,c,q);
+                        let qx=f64_sub(load64(q),px_mm);
+                        let qy=f64_sub(load64(q+8),py_mm);
+                        let qz=f64_sub(load64(q+16),pz_mm);
+                        let d2=f64_add(f64_mul(qx,qx),f64_add(f64_mul(qy,qy),f64_mul(qz,qz)));
+                        if f64_lt(d2,best_d2) {
+                            best_d2=d2;found=1;
+                            r_nm=f64_to_i64_round(f64_mul(f64_sqrt(best_d2),mil))+1000;
+                            if out_pt_f3 {m_copy(out_pt_f3,q,24);}
+                            if out_norm_f3 {
+                                store64(out_norm_f3,f64_mul(f64_from_i64(load64(tr+120)),inv_mil));
+                                store64(out_norm_f3+8,f64_mul(f64_from_i64(load64(tr+128)),inv_mil));
+                                store64(out_norm_f3+16,f64_mul(f64_from_i64(load64(tr+136)),inv_mil));
+                            }
+                        }
+                    }
+                    i=i+1;
+                }
+            }else if sp<62 {
+                let right=load64(nd+56);
+                let dl=puppy_col_node_d2_mm(bvh+left*64,px_mm,py_mm,pz_mm,inv_mil);
+                let dr=puppy_col_node_d2_mm(bvh+right*64,px_mm,py_mm,pz_mm,inv_mil);
+                let hl=f64_lt(dl,best_d2);let hr=f64_lt(dr,best_d2);
+                if hl && hr {
+                    if f64_lt(dl,dr) {
+                        store64(stack+sp*8,right);sp=sp+1;
+                        store64(stack+sp*8,left);sp=sp+1;
+                    }else {
+                        store64(stack+sp*8,left);sp=sp+1;
+                        store64(stack+sp*8,right);sp=sp+1;
+                    }
+                }else if hl {
+                    store64(stack+sp*8,left);sp=sp+1;
+                }else if hr {
+                    store64(stack+sp*8,right);sp=sp+1;
+                }
+            }
+        }
+    }
+    m_reset(mark);
+    return found;
+}

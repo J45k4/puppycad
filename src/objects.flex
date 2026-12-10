@@ -654,8 +654,8 @@ fn puppy_objects_event(event) {
             let cap=puppy_design_capacity_for(gui_height(load64(puppy_device))-76,puppy_design_last_has_footer);
             let max=puppy_design_last_count-cap;if max<0 {max=0;}
             let next_sc=puppy_limit(puppy_design_scroll-gui_event_dy(event)*3,0,max);
-            if next_sc!=puppy_design_scroll {puppy_design_scroll=next_sc;puppy_tree_dirty=1;return 1;}
-            return 0;
+            if next_sc!=puppy_design_scroll {puppy_design_scroll=next_sc;puppy_tree_dirty=1;}
+            return 1;
         }
         if kind==GUI_KEY_DOWN && puppy_design_focus && puppy_sheet_setting<0 && !puppy_search_active && !(gui_event_modifiers(event)&0x3c3) {
             let key=gui_event_code(event);

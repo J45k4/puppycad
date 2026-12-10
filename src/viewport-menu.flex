@@ -209,14 +209,34 @@ fn puppy_vmenu_find_instance_row(project,inst_id,expand_parent) {
         i=i+1;
     }
     if !expand_parent {return 0;}
+    let expanded=0;
     i=0;
     while i<count {
         let r=cg_at(rows,i);
         if m_eq(load64(r+16),"assembly") && load64(r+24)==active && load64(r+56) && !load64(r+72) {
             puppy_design_fold(r);
-            return puppy_vmenu_find_instance_row(project,inst_id,0);
+            expanded=1;
         }
         i=i+1;
+    }
+    if expanded {
+        rows=puppy_design_rows(project);count=cg_count(rows);
+    }
+    let inst=pc_find(j_get(j_get(active,"data"),"instances"),inst_id);
+    let gname=0;if inst {gname=j_string(inst,"group");}
+    if gname && m_len(gname) {
+        i=0;
+        while i<count {
+            let r=cg_at(rows,i);
+            if m_eq(load64(r+16),"group") && m_eq(load64(r),gname) && puppy_design_owner(r)==active && load64(r+56) && !load64(r+72) {
+                puppy_design_fold(r);
+                expanded=1;
+            }
+            i=i+1;
+        }
+    }
+    if expanded {
+        return puppy_vmenu_find_instance_row(project,inst_id,0);
     }
     return 0;
 }

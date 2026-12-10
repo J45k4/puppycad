@@ -11,6 +11,35 @@
 // All coordinates and dimensions use 64-bit signed integer micrometers (um).
 // Transient solver arrays use alloc() + munmap via puppy_ar_free() to avoid scratch-arena exhaustion.
 
+global puppy_ar_race_active=0;
+global puppy_ar_race_paused=0;
+global puppy_ar_race_arena=0;
+global puppy_ar_race_board_id=0;
+global puppy_ar_race_bw=0;
+global puppy_ar_race_bh=0;
+global puppy_ar_race_base_seed=0;
+global puppy_ar_race_preserve=0;
+global puppy_ar_race_winner=-1;
+global puppy_ar_race_hover_tile=-1;
+global puppy_ar_race_tick_rr=0;
+global puppy_ar_race_slots=0;
+global puppy_ar_race_count=6;
+global puppy_ar_race_cols=3;
+global puppy_ar_race_rows=2;
+global puppy_ar_race_pref_cols=4;
+global puppy_ar_race_pref_rows=4;
+global puppy_ar_race_parallel=0;
+global puppy_ar_race_shm=0;
+global puppy_ar_race_shm_bytes=0;
+global puppy_ar_race_pids=0;
+global puppy_ar_race_seqs=0;
+global puppy_ar_race_tmpl_ctx=0;
+global puppy_ar_race_net_names=0;
+global puppy_ar_race_net_cnt=0;
+global puppy_ar_race_max_w=8;
+global puppy_ar_race_running=0;
+global puppy_ar_race_next_launch=0;
+
 fn puppy_ar_alloc(bytes) {
     if bytes<=0 {bytes=8;}
     let p=alloc(bytes);
@@ -24,11 +53,70 @@ fn puppy_ar_free(ptr,bytes) {
     return 0;
 }
 
+fn puppy_ar_cpu_count() {
+    if puppy_web_mode {return 1;}
+    let fd=syscall(2,"/sys/devices/system/cpu/online",0,0,0,0,0);
+    if fd<0 {return 8;}
+    let buf=m_take(64);gui__zero(buf,64);
+    let rd=syscall(0,fd,buf,63,0,0,0);
+    syscall(3,fd,0,0,0,0,0);
+    if rd<=0 {return 8;}
+    let cnt=0;let i=0;
+    while i<rd {
+        while i<rd && (load8(buf+i)<48 || load8(buf+i)>57) {i=i+1;}
+        if i<rd {
+            let a=0;
+            while i<rd && load8(buf+i)>=48 && load8(buf+i)<=57 {a=a*10+(load8(buf+i)-48);i=i+1;}
+            let b=a;
+            if i<rd && load8(buf+i)==45 {
+                i=i+1;b=0;
+                while i<rd && load8(buf+i)>=48 && load8(buf+i)<=57 {b=b*10+(load8(buf+i)-48);i=i+1;}
+            }
+            if b>=a {cnt=cnt+(b-a+1);}
+        }
+    }
+    if cnt<1 {cnt=8;}
+    if cnt>32 {cnt=32;}
+    return cnt;
+}
+
+fn puppy_ar_shm_alloc(bytes) {
+    if puppy_web_mode || bytes<=0 {return 0;}
+    let p=syscall(9,0,bytes,3,33,-1,0);
+    if p<=0 || p>0x7fffffffffff {return 0;}
+    gui__zero(p,bytes);
+    return p;
+}
+
+fn puppy_ar_shm_free(ptr,bytes) {
+    if ptr && bytes>0 {syscall(11,ptr,bytes,0,0,0,0);}
+    return 0;
+}
+
+fn puppy_ar_sleep_ms(ms) {
+    if ms<=0 {return 0;}
+    let ts=m_take(16);
+    store64(ts,ms/1000);
+    store64(ts+8,(ms%1000)*1000000);
+    syscall(35,ts,0,0,0,0,0);
+    return 0;
+}
+
+fn puppy_ar_child_close_fds() {
+    let fd=3;
+    while fd<128 {syscall(3,fd,0,0,0,0,0);fd=fd+1;}
+    return 0;
+}
+
 fn puppy_ar_min(a,b) {if a<b {return a;}return b;}
 fn puppy_ar_max(a,b) {if a>b {return a;}return b;}
 fn puppy_ar_clamp(v,lo,hi) {if v<lo {return lo;}if v>hi {return hi;}return v;}
 
-// Router context layout (400 bytes):
+// Router context layout (512 bytes):
+//   +368 seed, +376 rng_state, +384 last_ci
+//   +392 n_layers (2 or 4), +400 all_lmask (3 or 15), +408 min_drill_um
+//   +416 pad_meta (alloc: max(pad_cnt,1)*32 [esc_w, min_fd, esc_dx, esc_dy])
+//   +424 has_fine_pitch (0 or 1)
 //   +0   elec
 //   +8   board
 //   +16  bw (um)
@@ -86,8 +174,59 @@ fn puppy_ar_net_idx(ctx,nid) {
     return idx;
 }
 
+fn puppy_ar_set_seed(ctx,seed) {
+    store64(ctx+368,seed);
+    if seed {
+        let st=(seed*0x9e3779b97f4a7c15)^0x517cc1b727220a95;
+        if !st {st=0x9e3779b97f4a7c15;}
+        store64(ctx+376,st);
+    }else {
+        store64(ctx+376,0);
+    }
+    return 1;
+}
+
+fn puppy_ar_rng_next(ctx) {
+    if !load64(ctx+368) {return 0;}
+    let x=load64(ctx+376);
+    if !x {x=0x9e3779b97f4a7c15;}
+    x=x^(x<<13);
+    x=x^(x>>7);
+    x=x^(x<<17);
+    if !x {x=0x517cc1b727220a95;}
+    store64(ctx+376,x);
+    return x&0x7fffffffffffffff;
+}
+
+fn puppy_ar_via_dims(ctx,trk_w,out_vd,out_vdr) {
+    let nlay=load64(ctx+392);
+    let fp=load64(ctx+424);
+    let mdr=load64(ctx+408);
+    let vd=800;let vdr=400;
+    if trk_w>=500 {vd=900;vdr=450;}
+    if nlay>=4 {
+        vdr=200;if mdr>vdr {vdr=mdr;}
+        vd=vdr+200;if vd<400 {vd=400;}
+        if trk_w>=500 {
+            if vdr<250 {vdr=250;}
+            if vd<450 {vd=450;}
+        }
+    }
+    if out_vd {store64(out_vd,vd);}
+    if out_vdr {store64(out_vdr,vdr);}
+    return 1;
+}
+
 fn puppy_ar_ctx_new(elec,board,bw,bh,board_clr,pads,holes) {
-    let ctx=puppy_ar_alloc(400);
+    let ctx=puppy_ar_alloc(512);
+    store64(ctx+384,-1);
+    let n_layers=2;
+    if board && j_integer(board,"copperLayerCount")==4 {n_layers=4;}
+    let all_lmask=3;if n_layers==4 {all_lmask=15;}
+    let min_dr=150;
+    if board {min_dr=puppy_pcb_mm_to_um(j_get(board,"minDrillMm"),150);}
+    if min_dr<100 {min_dr=100;}
+    store64(ctx+392,n_layers);store64(ctx+400,all_lmask);store64(ctx+408,min_dr);
     store64(ctx,elec);store64(ctx+8,board);
     store64(ctx+16,bw);store64(ctx+24,bh);store64(ctx+32,board_clr);
     let pc=cg_count(pads);let hc=cg_count(holes);
@@ -125,12 +264,73 @@ fn puppy_ar_ctx_new(elec,board,bw,bh,board_clr,pads,holes) {
         hi=hi+1;
     }
     store64(ctx+360,hflat);
+
+    // Compute per-pad fine-pitch escape width, nearest foreign pad distance, and outward escape vector
+    let pmeta=puppy_ar_alloc(puppy_ar_max(pc,1)*32);
+    let has_fp=0;
+    pi=0;
+    while pi<pc {
+        let fpi=pflat+pi*64;
+        let px=load64(fpi);let py=load64(fpi+8);
+        let hw=load64(fpi+16);let hh=load64(fpi+24);
+        let plm=load64(fpi+32);let pn=load64(fpi+40);let pclr=load64(fpi+48);
+        let min_fd=100000;let max_drc_w=100000;
+        let rx=0;let ry=0;
+        let pj=0;
+        while pj<pc {
+            let fpj=pflat+pj*64;
+            if load64(fpj+40)!=pn && (load64(fpj+32)&plm) {
+                let dx=px-load64(fpj);let dy=py-load64(fpj+8);
+                let d2=dx*dx+dy*dy;
+                if d2<1440000 {
+                    let d=puppy_pcb_isqrt(d2);
+                    if d<min_fd {min_fd=d;}
+                    let wgt=1200-d;if wgt<1 {wgt=1;}
+                    if d>0 {rx=rx+(dx*wgt)/d;ry=ry+(dy*wgt)/d;}
+                    if d<900 {
+                        let req=pclr;let oc=load64(fpj+48);if oc>req {req=oc;}
+                        let dw=2*(d+100-load64(fpj+56)-req);
+                        if dw<max_drc_w {max_drc_w=dw;}
+                    }
+                }
+            }
+            pj=pj+1;
+        }
+        let esc_w=0;
+        if min_fd<=550 {
+            esc_w=150;
+        }else if min_fd<850 {
+            let min_dim=puppy_ar_min(hw,hh)*2;
+            let cap_w=puppy_ar_max(200,min_dim);
+            if max_drc_w<cap_w {cap_w=max_drc_w;}
+            if min_fd>=750 && cap_w>300 {cap_w=300;}
+            if cap_w<150 {cap_w=150;}
+            esc_w=cap_w;
+        }
+        if min_fd<750 {has_fp=1;}
+        let rlen=puppy_pcb_isqrt(rx*rx+ry*ry);
+        let edx=0;let edy=-1000;
+        if rlen>10 {
+            edx=(rx*1000)/rlen;edy=(ry*1000)/rlen;
+        }else if hw>hh {
+            edx=1000;edy=0;
+        }
+        let mp=pmeta+pi*32;
+        store64(mp,esc_w);store64(mp+8,min_fd);
+        store64(mp+16,edx);store64(mp+24,edy);
+        pi=pi+1;
+    }
+    store64(ctx+416,pmeta);
+    store64(ctx+424,has_fp);
+    store64(ctx+432,puppy_ar_alloc(puppy_ar_max(pc,1)));
     return ctx;
 }
 
 fn puppy_ar_ctx_free(ctx) {
     if !ctx {return 0;}
     puppy_ar_free(load64(ctx+352),puppy_ar_max(load64(ctx+48),1)*64);
+    puppy_ar_free(load64(ctx+416),puppy_ar_max(load64(ctx+48),1)*32);
+    puppy_ar_free(load64(ctx+432),puppy_ar_max(load64(ctx+48),1));
     puppy_ar_free(load64(ctx+360),puppy_ar_max(load64(ctx+64),1)*24);
     puppy_ar_free(load64(ctx+72),load64(ctx+88)*80);
     puppy_ar_free(load64(ctx+96),load64(ctx+112)*72);
@@ -179,7 +379,7 @@ fn puppy_ar_ctx_free(ctx) {
         puppy_ar_free(load64(ctx+232),ecap*16);
         puppy_ar_free(load64(ctx+240),ecap*16);
     }
-    puppy_ar_free(ctx,400);
+    puppy_ar_free(ctx,512);
     return 0;
 }
 
@@ -290,9 +490,18 @@ fn puppy_ar_seg_clear(ctx,nid_i,my_clr,lmask,x0,y0,x1,y1,trk_w) {
             let req=my_clr;let oc=load64(fp+48);if oc>req {req=oc;}
             let md_rect=htw+req+25;
             if max_x+md_rect>=wpx-hw && min_x-md_rect<=wpx+hw && max_y+md_rect>=wpy-hh && min_y-md_rect<=wpy+hh {
-                if puppy_ar_seg_rect_dist2(wpx,wpy,hw,hh,x0,y0,x1,y1)<md_rect*md_rect {return 0;}
                 let md_ctr=htw+load64(fp+56)+req-50;if md_ctr<100 {md_ctr=100;}
-                if puppy_pcb_seg_pt_dist2(wpx,wpy,x0,y0,x1,y1)<md_ctr*md_ctr {return 0;}
+                let d0x=x0-wpx;let d0y=y0-wpy;let d1x=x1-wpx;let d1y=y1-wpy;
+                let near_ep=(d0x*d0x+d0y*d0y<=810000) || (d1x*d1x+d1y*d1y<=810000);
+                if near_ep {
+                    let md_phys=htw+50;
+                    if puppy_ar_seg_rect_dist2(wpx,wpy,hw,hh,x0,y0,x1,y1)<md_phys*md_phys {return 0;}
+                    let md_drc=htw+load64(fp+56)+req-100;if md_drc<100 {md_drc=100;}
+                    if puppy_pcb_seg_pt_dist2(wpx,wpy,x0,y0,x1,y1)<md_drc*md_drc {return 0;}
+                }else {
+                    if puppy_ar_seg_rect_dist2(wpx,wpy,hw,hh,x0,y0,x1,y1)<md_rect*md_rect {return 0;}
+                    if puppy_pcb_seg_pt_dist2(wpx,wpy,x0,y0,x1,y1)<md_ctr*md_ctr {return 0;}
+                }
             }
         }
         pi=pi+1;
@@ -304,8 +513,10 @@ fn puppy_ar_seg_clear(ctx,nid_i,my_clr,lmask,x0,y0,x1,y1,trk_w) {
         if (load64(sg+40)&lmask) && load64(sg+64)!=nid_i {
             let sax=load64(sg);let say=load64(sg+8);
             let sbx=load64(sg+16);let sby=load64(sg+24);
+            let sw=load64(sg+32);
             let req=my_clr;let oc=load64(sg+72);if oc>req {req=oc;}
-            let md=(trk_w+load64(sg+32))/2+req+25;
+            let md=(trk_w+sw)/2+req+25;
+            if trk_w<=200 && sw<=200 {md=(trk_w+sw)/2+req;}
             let smnx=sax;if sbx<smnx {smnx=sbx;}let smxx=sax;if sbx>smxx {smxx=sbx;}
             let smny=say;if sby<smny {smny=sby;}let smxy=say;if sby>smxy {smxy=sby;}
             if max_x+md>=smnx && min_x-md<=smxx && max_y+md>=smny && min_y-md<=smxy {
@@ -360,9 +571,18 @@ fn puppy_ar_seg_clear_local(ctx,nid_i,my_clr,lmask,x0,y0,x1,y1,trk_w,loc_pads,lo
             let req=my_clr;let oc=load64(fp+48);if oc>req {req=oc;}
             let md_rect=htw+req+25;
             if max_x+md_rect>=wpx-hw && min_x-md_rect<=wpx+hw && max_y+md_rect>=wpy-hh && min_y-md_rect<=wpy+hh {
-                if puppy_ar_seg_rect_dist2(wpx,wpy,hw,hh,x0,y0,x1,y1)<md_rect*md_rect {return 0;}
                 let md_ctr=htw+load64(fp+56)+req-50;if md_ctr<100 {md_ctr=100;}
-                if puppy_pcb_seg_pt_dist2(wpx,wpy,x0,y0,x1,y1)<md_ctr*md_ctr {return 0;}
+                let d0x=x0-wpx;let d0y=y0-wpy;let d1x=x1-wpx;let d1y=y1-wpy;
+                let near_ep=(d0x*d0x+d0y*d0y<=810000) || (d1x*d1x+d1y*d1y<=810000);
+                if near_ep {
+                    let md_phys=htw+50;
+                    if puppy_ar_seg_rect_dist2(wpx,wpy,hw,hh,x0,y0,x1,y1)<md_phys*md_phys {return 0;}
+                    let md_drc=htw+load64(fp+56)+req-100;if md_drc<100 {md_drc=100;}
+                    if puppy_pcb_seg_pt_dist2(wpx,wpy,x0,y0,x1,y1)<md_drc*md_drc {return 0;}
+                }else {
+                    if puppy_ar_seg_rect_dist2(wpx,wpy,hw,hh,x0,y0,x1,y1)<md_rect*md_rect {return 0;}
+                    if puppy_pcb_seg_pt_dist2(wpx,wpy,x0,y0,x1,y1)<md_ctr*md_ctr {return 0;}
+                }
             }
         }
         k=k+1;
@@ -374,8 +594,10 @@ fn puppy_ar_seg_clear_local(ctx,nid_i,my_clr,lmask,x0,y0,x1,y1,trk_w,loc_pads,lo
         if load64(sg+40)&lmask {
             let sax=load64(sg);let say=load64(sg+8);
             let sbx=load64(sg+16);let sby=load64(sg+24);
+            let sw=load64(sg+32);
             let req=my_clr;let oc=load64(sg+72);if oc>req {req=oc;}
-            let md=(trk_w+load64(sg+32))/2+req+25;
+            let md=(trk_w+sw)/2+req+25;
+            if trk_w<=200 && sw<=200 {md=(trk_w+sw)/2+req;}
             let smnx=sax;if sbx<smnx {smnx=sbx;}let smxx=sax;if sbx>smxx {smxx=sbx;}
             let smny=say;if sby<smny {smny=sby;}let smxy=say;if sby>smxy {smxy=sby;}
             if max_x+md>=smnx && min_x-md<=smxx && max_y+md>=smny && min_y-md<=smxy {
@@ -422,11 +644,11 @@ fn puppy_ar_via_clear(ctx,nid_i,my_clr,vx,vy,via_d,avoid_own_smd) {
         let hw=load64(fp+16);let hh=load64(fp+24);
         if pn!=nid_i {
             let req=my_clr;let oc=load64(fp+48);if oc>req {req=oc;}
-            let md=vr+req+40;
+            let md=vr+req+15;
             if vx+md>=wpx-hw && vx-md<=wpx+hw && vy+md>=wpy-hh && vy-md<=wpy+hh {
                 if puppy_ar_pt_rect_dist2(wpx,wpy,hw,hh,vx,vy)<md*md {return 0;}
             }
-        }else if avoid_own_smd && load64(fp+32)!=3 {
+        }else if avoid_own_smd && (load64(fp+32)&3)!=3 {
             let md=vr+120;
             if vx+md>=wpx-hw && vx-md<=wpx+hw && vy+md>=wpy-hh && vy-md<=wpy+hh {
                 if puppy_ar_pt_rect_dist2(wpx,wpy,hw,hh,vx,vy)<md*md {return 0;}
@@ -440,7 +662,7 @@ fn puppy_ar_via_clear(ctx,nid_i,my_clr,vx,vy,via_d,avoid_own_smd) {
         let sg=sbuf+si*80;
         if load64(sg+64)!=nid_i {
             let req=my_clr;let oc=load64(sg+72);if oc>req {req=oc;}
-            let md=vr+load64(sg+32)/2+req+25;
+            let md=vr+load64(sg+32)/2+req+10;
             let sax=load64(sg);let say=load64(sg+8);
             let sbx=load64(sg+16);let sby=load64(sg+24);
             let smnx=sax;if sbx<smnx {smnx=sbx;}let smxx=sax;if sbx>smxx {smxx=sbx;}
@@ -457,7 +679,7 @@ fn puppy_ar_via_clear(ctx,nid_i,my_clr,vx,vy,via_d,avoid_own_smd) {
         let vo=vbuf+vi*72;
         if load64(vo+56)!=nid_i {
             let req=my_clr;let oc=load64(vo+64);if oc>req {req=oc;}
-            let md=vr+load64(vo+16)+req+25;
+            let md=vr+load64(vo+16)+req+10;
             let dx=vx-load64(vo);let dy=vy-load64(vo+8);
             if cg_abs(dx)<md && cg_abs(dy)<md && dx*dx+dy*dy<md*md {return 0;}
         }
@@ -518,76 +740,723 @@ fn puppy_ar_try_route_2pt(ctx,nid_i,my_clr,lmask,trk_w,x0,y0,x1,y1,allow_any_ang
     return 0;
 }
 
-// --- Stage 0: B.Cu Zone Stitching + Existing Route Seeding + MST Decomposition ---
-fn puppy_ar_stitch_zones(ctx) {
+// --- Stage 0 / 4b: All-Layer Zone Stitching + Existing Route Seeding + MST Decomposition ---
+fn puppy_ar_route_pad_to_zone(ctx,pi,zn,nid,nid_i,zclr,trk_w,via_d,via_dr) {
+    let bw=load64(ctx+16);let bh=load64(ctx+24);let bclr=load64(ctx+32);
+    let nlay=load64(ctx+392);let all_lm=load64(ctx+400);
+    let pflat=load64(ctx+352);let pmeta=load64(ctx+416);
+    let fp=pflat+pi*64;
+    let ax=load64(fp);let ay=load64(fp+8);let slm=load64(fp+32);
+    let orig_l=0;if !(slm&1) {orig_l=1;}
+    let ol_m=1<<orig_l;
+    let min_fd_a=load64(pmeta+pi*32+8);
+    let min_dim_a=puppy_ar_min(load64(fp+16),load64(fp+24))*2;
+    let start_w=trk_w;let ew_a=load64(pmeta+pi*32);
+    if (slm&3)!=3 && (min_dim_a<trk_w || min_fd_a<=trk_w+zclr+180) {
+        if ew_a>0 && ew_a<start_w {start_w=ew_a;}
+        else if min_fd_a<600 && start_w>200 {start_w=200;}
+    }
+
+    let step_um=200;
+    let margin=bclr+trk_w/2+100;
+    let gx0=puppy_ar_max(margin,ax-5000);let gx1=puppy_ar_min(bw-margin,ax+5000);
+    let gy0=puppy_ar_max(margin,ay-5000);let gy1=puppy_ar_min(bh-margin,ay+5000);
+    if gx1<=gx0+step_um || gy1<=gy0+step_um {return 0;}
+    let nx=(gx1-gx0)/step_um+1;let ny=(gy1-gy0)/step_um+1;
+    let G=nx*ny;
+    let flags=puppy_ar_alloc(G);
+    let htw=trk_w/2;let vr=via_d/2;
+    let s_htw=start_w/2;
+    let cy=0;
+    while cy<ny {
+        let cx=0;while cx<nx {store8(flags+cy*nx+cx,all_lm|16);cx=cx+1;}
+        cy=cy+1;
+    }
+    let pc=load64(ctx+48);let pj=0;
+    while pj<pc {
+        let fpj=pflat+pj*64;
+        if load64(fpj+40)!=nid_i {
+            let wpx=load64(fpj);let wpy=load64(fpj+8);
+            let hw=load64(fpj+16);let hh=load64(fpj+24);let plm=load64(fpj+32);
+            let req=zclr;let oc=load64(fpj+48);if oc>req {req=oc;}
+            let md_m=puppy_ar_max(htw+req+25,vr+req+15);
+            if wpx+hw+md_m>=gx0 && wpx-hw-md_m<=gx1 && wpy+hh+md_m>=gy0 && wpy-hh-md_m<=gy1 {
+                let ix0=puppy_ar_clamp((wpx-hw-md_m-gx0)/step_um,0,nx-1);
+                let ix1=puppy_ar_clamp((wpx+hw+md_m-gx0)/step_um+1,0,nx-1);
+                let iy0=puppy_ar_clamp((wpy-hh-md_m-gy0)/step_um,0,ny-1);
+                let iy1=puppy_ar_clamp((wpy+hh-md_m-gy0)/step_um+1,0,ny-1);
+                let mr2=(htw+req+25)*(htw+req+25);
+                let sa_p2=(s_htw+50)*(s_htw+50);
+                let sa_d=s_htw+load64(fpj+56)+req-100;if sa_d<100 {sa_d=100;}
+                let sa_c2=sa_d*sa_d;
+                let mv2=(vr+req+15)*(vr+req+15);
+                let iy=iy0;
+                while iy<=iy1 {
+                    let y=gy0+iy*step_um;let ix=ix0;
+                    while ix<=ix1 {
+                        let x=gx0+ix*step_um;let cell=iy*nx+ix;let fl=load8(flags+cell);
+                        let d2r=puppy_ar_pt_rect_dist2(wpx,wpy,hw,hh,x,y);
+                        let d2c=(x-wpx)*(x-wpx)+(y-wpy)*(y-wpy);
+                        let near_a=(x-ax)*(x-ax)+(y-ay)*(y-ay)<=5760000;
+                        if d2r<mr2 {fl=fl&(255-(plm&all_lm));}
+                        if start_w<trk_w && near_a && (plm&ol_m) && d2r>=sa_p2 && d2c>=sa_c2 {
+                            fl=fl|(ol_m);
+                        }
+                        if d2r<mv2 {fl=fl&(255-16);}
+                        store8(flags+cell,fl);ix=ix+1;
+                    }
+                    iy=iy+1;
+                }
+            }
+        }
+        pj=pj+1;
+    }
+    let sbuf=load64(ctx+72);let sc=load64(ctx+80);let si=0;
+    while si<sc {
+        let sg=sbuf+si*80;
+        if load64(sg+64)!=nid_i {
+            let sax=load64(sg);let say=load64(sg+8);let sbx=load64(sg+16);let sby=load64(sg+24);
+            let sw=load64(sg+32);let sl=load64(sg+40);
+            let req=zclr;let oc=load64(sg+72);if oc>req {req=oc;}
+            let md_trk=(trk_w+sw)/2+req+25;let md_strk=(start_w+sw)/2+req+10;
+            if start_w<=200 && sw<=200 {md_strk=(start_w+sw)/2+req;}
+            let md_via=vr+sw/2+req+10;let md_m=puppy_ar_max(md_trk,md_via);
+            let smnx=puppy_ar_min(sax,sbx);let smxx=puppy_ar_max(sax,sbx);
+            let smny=puppy_ar_min(say,sby);let smxy=puppy_ar_max(say,sby);
+            if smxx+md_m>=gx0 && smnx-md_m<=gx1 && smxy+md_m>=gy0 && smny-md_m<=gy1 {
+                let ix0=puppy_ar_clamp((smnx-md_m-gx0)/step_um,0,nx-1);
+                let ix1=puppy_ar_clamp((smxx+md_m-gx0)/step_um+1,0,nx-1);
+                let iy0=puppy_ar_clamp((smny-md_m-gy0)/step_um,0,ny-1);
+                let iy1=puppy_ar_clamp((smxy+md_m-gy0)/step_um+1,0,ny-1);
+                let mt2=md_trk*md_trk;let ms2=md_strk*md_strk;let mv2=md_via*md_via;
+                let iy=iy0;
+                while iy<=iy1 {
+                    let y=gy0+iy*step_um;let ix=ix0;
+                    while ix<=ix1 {
+                        let x=gx0+ix*step_um;let cell=iy*nx+ix;let fl=load8(flags+cell);
+                        let d2=puppy_pcb_seg_pt_dist2(x,y,sax,say,sbx,sby);
+                        let near_a=(x-ax)*(x-ax)+(y-ay)*(y-ay)<=5760000;
+                        let u_t2=mt2;if start_w<trk_w && near_a && (sl&ol_m) {u_t2=ms2;}
+                        if d2<u_t2 {fl=fl&(255-(sl&all_lm));}
+                        if d2<mv2 {fl=fl&(255-16);}
+                        store8(flags+cell,fl);ix=ix+1;
+                    }
+                    iy=iy+1;
+                }
+            }
+        }
+        si=si+1;
+    }
+    let vbuf=load64(ctx+96);let vc=load64(ctx+104);let vi=0;
+    while vi<vc {
+        let vp=vbuf+vi*72;
+        if load64(vp+56)!=nid_i {
+            let vx=load64(vp);let vy=load64(vp+8);let vr_o=load64(vp+16);
+            let req=zclr;let oc=load64(vp+64);if oc>req {req=oc;}
+            let md_m=puppy_ar_max(htw+vr_o+req+25,vr+vr_o+req+10);
+            if vx+md_m>=gx0 && vx-md_m<=gx1 && vy+md_m>=gy0 && vy-md_m<=gy1 {
+                let ix0=puppy_ar_clamp((vx-md_m-gx0)/step_um,0,nx-1);
+                let ix1=puppy_ar_clamp((vx+md_m-gx0)/step_um+1,0,nx-1);
+                let iy0=puppy_ar_clamp((vy-md_m-gy0)/step_um,0,ny-1);
+                let iy1=puppy_ar_clamp((vy+md_m-gy0)/step_um+1,0,ny-1);
+                let mt2=(htw+vr_o+req+25)*(htw+vr_o+req+25);let ms2=(s_htw+vr_o+req+15)*(s_htw+vr_o+req+15);
+                let mv2=(vr+vr_o+req+10)*(vr+vr_o+req+10);
+                let iy=iy0;
+                while iy<=iy1 {
+                    let y=gy0+iy*step_um;let ix=ix0;
+                    while ix<=ix1 {
+                        let x=gx0+ix*step_um;let cell=iy*nx+ix;let fl=load8(flags+cell);
+                        let d2=(x-vx)*(x-vx)+(y-vy)*(y-vy);
+                        let near_a=(x-ax)*(x-ax)+(y-ay)*(y-ay)<=5760000;
+                        if d2<mt2 {
+                            let clr_m=all_lm;if start_w<trk_w && near_a && d2>=ms2 {clr_m=all_lm-ol_m;}
+                            fl=fl&(255-clr_m);
+                        }
+                        if d2<mv2 {fl=fl&(255-16);}
+                        store8(flags+cell,fl);ix=ix+1;
+                    }
+                    iy=iy+1;
+                }
+            }
+        }
+        vi=vi+1;
+    }
+
+    let tmp=m_take(64);
+    let q=puppy_ar_alloc(G*8);let p_st=puppy_ar_alloc(G*8);let vis=puppy_ar_alloc(G);
+    let p_anc_x=puppy_ar_alloc(G*8);let p_anc_y=puppy_ar_alloc(G*8);
+    let p_esc_x=puppy_ar_alloc(G*8);let p_esc_y=puppy_ar_alloc(G*8);
+    let i=0;while i<G {store64(p_st+i*8,-1);i=i+1;}
+    let qh=0;let qt=0;
+    let hw_a=load64(fp+16);let hh_a=load64(fp+24);
+    let plong=puppy_ar_max(hw_a,hh_a);
+    let tip=puppy_ar_min(plong-80,400);if tip<100 {tip=0;}
+    let n_anc=1;if tip>0 {n_anc=3;}
+    let rads=m_take(32);store64(rads,250);store64(rads+8,500);store64(rads+16,850);store64(rads+24,1300);
+    let anc_i=0;
+    while anc_i<n_anc {
+        let sax=ax;let say=ay;
+        if anc_i==1 {if hh_a>=hw_a {say=ay+tip;}else {sax=ax+tip;}}
+        else if anc_i==2 {if hh_a>=hw_a {say=ay-tip;}else {sax=ax-tip;}}
+        let ri=0;
+        while ri<4 {
+            let er=load64(rads+ri*8);
+            let dir=0;
+            while dir<8 {
+                let eax=sax;let eay=say;let d45=(er*707)/1000;
+                if dir==0 {eax=sax+er;}else if dir==1 {eax=sax-er;}
+                else if dir==2 {eay=say+er;}else if dir==3 {eay=say-er;}
+                else if dir==4 {eax=sax+d45;eay=say+d45;}else if dir==5 {eax=sax-d45;eay=say+d45;}
+                else if dir==6 {eax=sax+d45;eay=say-d45;}else {eax=sax-d45;eay=say-d45;}
+                if puppy_ar_seg_clear(ctx,nid_i,zclr,ol_m,sax,say,eax,eay,start_w) {
+                    let icx0=puppy_ar_clamp((eax-gx0+step_um/2)/step_um,0,nx-1);
+                    let icy0=puppy_ar_clamp((eay-gy0+step_um/2)/step_um,0,ny-1);
+                    let oy=-1;
+                    while oy<=1 {
+                        let nyc=icy0+oy;
+                        if nyc>=0 && nyc<ny {
+                            let ox=-1;
+                            while ox<=1 {
+                                let nxc=icx0+ox;
+                                if nxc>=0 && nxc<nx {
+                                    let cell=nyc*nx+nxc;let gx_c=gx0+nxc*step_um;let gy_c=gy0+nyc*step_um;
+                                    let seg_w_c=trk_w;
+                                    if start_w<trk_w && (eax-ax)*(eax-ax)+(eay-ay)*(eay-ay)<=5760000
+                                        && (gx_c-ax)*(gx_c-ax)+(gy_c-ay)*(gy_c-ay)<=5760000 {seg_w_c=start_w;}
+                                    if !load8(vis+cell) && (load8(flags+cell)&ol_m)
+                                        && puppy_ar_seg_clear(ctx,nid_i,zclr,ol_m,eax,eay,gx_c,gy_c,seg_w_c) {
+                                        store8(vis+cell,1);store64(p_st+cell*8,-2);
+                                        store64(p_anc_x+cell*8,sax);store64(p_anc_y+cell*8,say);
+                                        store64(p_esc_x+cell*8,eax);store64(p_esc_y+cell*8,eay);
+                                        store64(q+qt*8,cell);qt=qt+1;
+                                    }
+                                }
+                                ox=ox+1;
+                            }
+                        }
+                        oy=oy+1;
+                    }
+                }
+                dir=dir+1;
+            }
+            ri=ri+1;
+        }
+        anc_i=anc_i+1;
+    }
+
+    let found_cell=-1;let found_vx=0;let found_vy=0;let found_via_exists=0;
+    let dxs=m_take(64);let dys=m_take(64);
+    store64(dxs,1);store64(dys,0);store64(dxs+8,-1);store64(dys+8,0);
+    store64(dxs+16,0);store64(dys+16,1);store64(dxs+24,0);store64(dys+24,-1);
+    store64(dxs+32,1);store64(dys+32,1);store64(dxs+40,-1);store64(dys+40,1);
+    store64(dxs+48,1);store64(dys+48,-1);store64(dxs+56,-1);store64(dys+56,-1);
+    while qh<qt && found_cell<0 {
+        let cell=load64(q+qh*8);qh=qh+1;
+        let cx=cell%nx;let cy2=cell/nx;
+        let x=gx0+cx*step_um;let y=gy0+cy2*step_um;
+        if (load8(flags+cell)&16) && puppy_pcb_pt_in_zone(zn,x,y) && puppy_ar_via_clear(ctx,nid_i,zclr,x,y,via_d,1) {
+            found_cell=cell;found_vx=x;found_vy=y;found_via_exists=0;
+        }else {
+            // Check connecting to an existing same-net via within 1.6 mm
+            let near_ax=(x-ax)*(x-ax)+(y-ay)*(y-ay)<=5760000;
+            let vi2=0;
+            while vi2<vc && found_cell<0 {
+                let vp=vbuf+vi2*72;
+                if load64(vp+56)==nid_i {
+                    let vx=load64(vp);let vy=load64(vp+8);
+                    let dx=vx-x;let dy=vy-y;
+                    let d2=dx*dx+dy*dy;
+                    if d2<=2560000 {
+                        let ok_v=puppy_ar_try_route_2pt(ctx,nid_i,zclr,ol_m,trk_w,x,y,vx,vy,1,tmp)>0;
+                        if !ok_v && start_w<trk_w && near_ax && (vx-ax)*(vx-ax)+(vy-ay)*(vy-ay)<=5760000
+                            && puppy_ar_seg_clear(ctx,nid_i,zclr,ol_m,x,y,vx,vy,start_w) {ok_v=1;}
+                        if ok_v {found_cell=cell;found_vx=vx;found_vy=vy;found_via_exists=1;}
+                    }
+                }
+                vi2=vi2+1;
+            }
+            // Also check connecting on ol_m to an existing same-net THT pad or routed pad within 1.6 mm
+            let pj2=0;
+            while pj2<pc && found_cell<0 {
+                if pj2!=pi {
+                    let fpj=pflat+pj2*64;
+                    if load64(fpj+40)==nid_i && ((load64(fpj+32)&3)==3 || (load64(fpj+32)&ol_m)) {
+                        let wpx=load64(fpj);let wpy=load64(fpj+8);
+                        let dx=wpx-x;let dy=wpy-y;
+                        let d2=dx*dx+dy*dy;
+                        if d2<=2560000 {
+                            let is_ok_p=((load64(fpj+32)&3)==3);
+                            if !is_ok_p {
+                                let si3=0;
+                                while si3<sc && !is_ok_p {
+                                    let sg=sbuf+si3*80;
+                                    if load64(sg+64)==nid_i && ((load64(sg)==wpx && load64(sg+8)==wpy) || (load64(sg+16)==wpx && load64(sg+24)==wpy)) {is_ok_p=1;}
+                                    si3=si3+1;
+                                }
+                            }
+                            if is_ok_p {
+                                let ok_p=puppy_ar_try_route_2pt(ctx,nid_i,zclr,ol_m,trk_w,x,y,wpx,wpy,1,tmp)>0;
+                                if !ok_p && start_w<trk_w && near_ax && (wpx-ax)*(wpx-ax)+(wpy-ay)*(wpy-ay)<=5760000
+                                    && puppy_ar_seg_clear(ctx,nid_i,zclr,ol_m,x,y,wpx,wpy,start_w) {ok_p=1;}
+                                if ok_p {found_cell=cell;found_vx=wpx;found_vy=wpy;found_via_exists=1;}
+                            }
+                        }
+                    }
+                }
+                pj2=pj2+1;
+            }
+            if found_cell<0 {
+                let d=0;
+                while d<8 {
+                    let ncx=cx+load64(dxs+d*8);let ncy=cy2+load64(dys+d*8);
+                    if ncx>=0 && ncx<nx && ncy>=0 && ncy<ny {
+                        let nc=ncy*nx+ncx;
+                        if !load8(vis+nc) && (load8(flags+nc)&ol_m) {
+                            let nxw=gx0+ncx*step_um;let nyw=gy0+ncy*step_um;
+                            let seg_w=trk_w;
+                            if start_w<trk_w && near_ax && (nxw-ax)*(nxw-ax)+(nyw-ay)*(nyw-ay)<=5760000 {seg_w=start_w;}
+                            if puppy_ar_seg_clear(ctx,nid_i,zclr,ol_m,x,y,nxw,nyw,seg_w) {
+                                store8(vis+nc,1);store64(p_st+nc*8,cell);store64(q+qt*8,nc);qt=qt+1;
+                            }
+                        }
+                    }
+                    d=d+1;
+                }
+            }
+        }
+    }
+
+    let ok=0;
+    if found_cell>=0 {
+        let chain=puppy_ar_alloc(G*8);let clen=0;let cur=found_cell;
+        while cur>=0 && clen<G {store64(chain+clen*8,cur);clen=clen+1;cur=load64(p_st+cur*8);}
+        let fst=load64(chain+(clen-1)*8);
+        let fx=gx0+(fst%nx)*step_um;let fy=gy0+(fst/nx)*step_um;
+        let sax=load64(p_anc_x+fst*8);let say=load64(p_anc_y+fst*8);
+        let eax=load64(p_esc_x+fst*8);let eay=load64(p_esc_y+fst*8);
+        let use_sw=trk_w;
+        if !puppy_ar_seg_clear(ctx,nid_i,zclr,ol_m,sax,say,eax,eay,trk_w) {use_sw=start_w;}
+        if puppy_ar_seg_clear(ctx,nid_i,zclr,ol_m,sax,say,eax,eay,use_sw) {
+            puppy_ar_push_seg(ctx,sax,say,eax,eay,use_sw,ol_m,nid,nid_i,zclr,-1);
+            if eax!=fx || eay!=fy {
+                let fw=trk_w;
+                if !puppy_ar_seg_clear(ctx,nid_i,zclr,ol_m,eax,eay,fx,fy,fw) {fw=start_w;}
+                puppy_ar_push_seg(ctx,eax,eay,fx,fy,fw,ol_m,nid,nid_i,zclr,-1);
+            }
+            let px=fx;let py=fy;let k=clen-1;
+            while k>0 {
+                k=k-1;let nc=load64(chain+k*8);
+                let nxw=gx0+(nc%nx)*step_um;let nyw=gy0+(nc/nx)*step_um;
+                let sw2=trk_w;
+                if start_w<trk_w && (px-ax)*(px-ax)+(py-ay)*(py-ay)<=5760000
+                    && (nxw-ax)*(nxw-ax)+(nyw-ay)*(nyw-ay)<=5760000
+                    && !puppy_ar_seg_clear(ctx,nid_i,zclr,ol_m,px,py,nxw,nyw,sw2) {sw2=start_w;}
+                puppy_ar_push_seg(ctx,px,py,nxw,nyw,sw2,ol_m,nid,nid_i,zclr,-1);
+                px=nxw;py=nyw;
+            }
+            if found_via_exists {
+                let nseg=puppy_ar_try_route_2pt(ctx,nid_i,zclr,ol_m,trk_w,px,py,found_vx,found_vy,1,tmp);
+                let fw=trk_w;
+                if !nseg && start_w<trk_w && (px-ax)*(px-ax)+(py-ay)*(py-ay)<=5760000
+                    && (found_vx-ax)*(found_vx-ax)+(found_vy-ay)*(found_vy-ay)<=5760000
+                    && puppy_ar_seg_clear(ctx,nid_i,zclr,ol_m,px,py,found_vx,found_vy,start_w) {
+                    store64(tmp,px);store64(tmp+8,py);store64(tmp+16,found_vx);store64(tmp+24,found_vy);nseg=1;fw=start_w;
+                }
+                let s=0;while s<nseg {puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),fw,ol_m,nid,nid_i,zclr,-1);s=s+1;}
+            }else {
+                puppy_ar_push_via(ctx,found_vx,found_vy,via_d,via_dr,nid,nid_i,zclr,-1);
+            }
+            ok=1;
+        }
+        puppy_ar_free(chain,G*8);
+    }
+    puppy_ar_free(flags,G);puppy_ar_free(q,G*8);puppy_ar_free(p_st,G*8);puppy_ar_free(vis,G);
+    puppy_ar_free(p_anc_x,G*8);puppy_ar_free(p_anc_y,G*8);
+    puppy_ar_free(p_esc_x,G*8);puppy_ar_free(p_esc_y,G*8);
+    return ok;
+}
+
+fn puppy_ar_stitch_zones(ctx,mode) {
     let board=load64(ctx+8);let elec=load64(ctx);
     let pads=load64(ctx+40);let pc=load64(ctx+48);
     let bclr=load64(ctx+32);
+    let pflat=load64(ctx+352);let pmeta=load64(ctx+416);
+    let phz=load64(ctx+432);
+    if pc<=0 {return 1;}
+    let pad_stitched=puppy_ar_alloc(pc);
+    let tmp=m_take(64);
+    let vd_p=m_take(16);let vdr_p=vd_p+8;
     let zns=j_get(board,"zones");
+
+    // Pass 1: mark pads already inside a same-net zone on an overlapping layer
     let zn=pc_first(zns);
     while zn {
-        if m_eq(j_string(zn,"layer"),"B.Cu") {
+        let nid=j_string(zn,"net_id");
+        let zl=puppy_pcb_layer_bit(j_string(zn,"layer"));
+        if m_len(nid) {
+            let pi=0;
+            while pi<pc {
+                if !load8(pad_stitched+pi) {
+                    let wp=cg_at(pads,pi);
+                    if (load64(wp+40)&zl) && m_eq(load64(wp+56),nid)
+                        && puppy_pcb_pt_in_zone(zn,load64(wp),load64(wp+8)) {
+                        store8(pad_stitched+pi,1);
+                    }
+                }
+                pi=pi+1;
+            }
+        }
+        zn=load64(zn+24);
+    }
+
+    if mode==1 {
+        // Also mark pads that already have a segment or via touching them on their net
+        let sbuf=load64(ctx+72);let sc=load64(ctx+80);
+        let vbuf=load64(ctx+96);let vc=load64(ctx+104);
+        let pi=0;
+        while pi<pc {
+            if !load8(pad_stitched+pi) && load8(phz+pi) {
+                let fp=pflat+pi*64;let px=load64(fp);let py=load64(fp+8);let nid_i=load64(fp+40);
+                let has_c=0;let si=0;
+                while si<sc && !has_c {
+                    let sg=sbuf+si*80;
+                    if load64(sg+64)==nid_i {
+                        if (load64(sg)==px && load64(sg+8)==py) || (load64(sg+16)==px && load64(sg+24)==py) {has_c=1;}
+                    }
+                    si=si+1;
+                }
+                let vi=0;
+                while vi<vc && !has_c {
+                    let vp=vbuf+vi*72;
+                    if load64(vp+56)==nid_i && load64(vp)==px && load64(vp+8)==py {has_c=1;}
+                    vi=vi+1;
+                }
+                if has_c {store8(pad_stitched+pi,1);}
+            }
+            pi=pi+1;
+        }
+    }
+
+    // Pass 2: stitch remaining SMD pads that lie inside a same-net zone on another layer
+    let n_zpass=1;if mode==1 {n_zpass=2;}
+    let zpass=0;
+    while zpass<n_zpass {
+        zn=pc_first(zns);
+        while zn {
             let nid=j_string(zn,"net_id");
+            let zl=puppy_pcb_layer_bit(j_string(zn,"layer"));
             if m_len(nid) {
                 let nid_i=puppy_ar_net_idx(ctx,nid);
                 let zclr=puppy_pcb_net_clearance_um(elec,bclr,nid);
                 let trk_w=puppy_pcb_net_min_width_um(elec,nid);if trk_w<300 {trk_w=300;}
-                let via_d=900;let via_dr=400;if trk_w>=500 {via_d=1000;via_dr=500;}
+                puppy_ar_via_dims(ctx,trk_w,vd_p,vdr_p);
+                let via_d=load64(vd_p);let via_dr=load64(vdr_p);
                 let pi=0;
                 while pi<pc {
-                    let wp=cg_at(pads,pi);
-                    if m_eq(load64(wp+56),nid) {
-                        let px=load64(wp);let py=load64(wp+8);
+                    if !load8(pad_stitched+pi) {
+                        let wp=cg_at(pads,pi);
                         let lmask=load64(wp+40);
-                        let inside=puppy_pcb_pt_in_zone(zn,px,py);
-                        if !(inside && (lmask&2)) {
-                            // Try short fanouts (orthogonal + 45-deg) + stitching via into B.Cu zone
-                            let stitched=0;
-                            let rad=1500;
-                            while rad<=8500 && !stitched {
-                                let dir=0;
-                                while dir<8 && !stitched {
-                                    let dx=0;let dy=0;
-                                    if dir==0 {dx=rad;}
-                                    else if dir==1 {dx=-rad;}
-                                    else if dir==2 {dy=rad;}
-                                    else if dir==3 {dy=-rad;}
-                                    else {
-                                        let d=(rad*707)/1000;
-                                        if dir==4 {dx=d;dy=d;}
-                                        else if dir==5 {dx=-d;dy=d;}
-                                        else if dir==6 {dx=d;dy=-d;}
-                                        else {dx=-d;dy=-d;}
+                        if !(lmask&zl) && m_eq(load64(wp+56),nid) {
+                            let px=load64(wp);let py=load64(wp+8);
+                            if puppy_pcb_pt_in_zone(zn,px,py) {
+                                store8(phz+pi,1);
+                                let fp=pflat+pi*64;
+                                let min_fd=load64(pmeta+pi*32+8);
+                                let min_dim=puppy_ar_min(load64(fp+16),load64(fp+24))*2;
+                                if mode==0 && load64(ctx+392)>=4 && (min_fd<850 || min_dim<500) {
+                                    // Defer fine-pitch zone stitching until after signal routing
+                                }else {
+                                    let slm=1;if !(lmask&1) {slm=2;}
+                                    let stub_w=trk_w;
+                                    let esc_w=load64(pmeta+pi*32);
+                                    if esc_w>0 && esc_w<stub_w && (min_dim<trk_w || min_fd<=trk_w+zclr+180) {stub_w=esc_w;}
+                                    let evd=via_d;let evdr=via_dr;
+                                    if min_fd<750 || load64(ctx+424) {
+                                        let mdr=load64(ctx+408);if mdr<150 {mdr=150;}
+                                        let cvd=mdr+200;if cvd<350 {cvd=350;}
+                                        if cvd<evd {evd=cvd;evdr=mdr;}
                                     }
-                                    let vx=px+dx;let vy=py+dy;
-                                    let slm=2;if lmask&1 {slm=1;}
-                                    if puppy_pcb_pt_in_zone(zn,vx,vy)
-                                        && puppy_ar_via_clear(ctx,nid_i,zclr,vx,vy,via_d,1)
-                                        && puppy_ar_seg_clear(ctx,nid_i,zclr,slm,px,py,vx,vy,trk_w) {
-                                        puppy_ar_push_seg(ctx,px,py,vx,vy,trk_w,slm,nid,nid_i,zclr,-1);
-                                        puppy_ar_push_via(ctx,vx,vy,via_d,via_dr,nid,nid_i,zclr,-1);
+                                    let stitched=0;
+
+                                    // 2a: Short bridge on slm to an already-stitched same-net pad or via within 2.4 mm
+                                    let pj=0;
+                                    while pj<pc && !stitched {
+                                        if pj!=pi && load8(pad_stitched+pj) {
+                                            let wp2=cg_at(pads,pj);
+                                            if m_eq(load64(wp2+56),nid) && (load64(wp2+40)&slm) {
+                                                let px2=load64(wp2);let py2=load64(wp2+8);
+                                                let dx=px2-px;let dy=py2-py;
+                                                let d2=dx*dx+dy*dy;
+                                                if d2<=5760000 {
+                                                    let nseg=puppy_ar_try_route_2pt(ctx,nid_i,zclr,slm,trk_w,px,py,px2,py2,1,tmp);
+                                                    let bw2=trk_w;
+                                                    if !nseg && stub_w<trk_w && puppy_ar_seg_clear(ctx,nid_i,zclr,slm,px,py,px2,py2,stub_w) {
+                                                        store64(tmp,px);store64(tmp+8,py);store64(tmp+16,px2);store64(tmp+24,py2);
+                                                        nseg=1;bw2=stub_w;
+                                                    }
+                                                    if nseg>0 {
+                                                        let s=0;
+                                                        while s<nseg {
+                                                            puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),bw2,slm,nid,nid_i,zclr,-1);
+                                                            s=s+1;
+                                                        }
+                                                        stitched=1;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        pj=pj+1;
+                                    }
+                                    if !stitched {
+                                        let vbuf=load64(ctx+96);let vc=load64(ctx+104);let vi=0;
+                                        while vi<vc && !stitched {
+                                            let vp=vbuf+vi*72;
+                                            if load64(vp+56)==nid_i {
+                                                let vx2=load64(vp);let vy2=load64(vp+8);
+                                                let dx=vx2-px;let dy=vy2-py;let d2=dx*dx+dy*dy;
+                                                if d2<=5760000 {
+                                                    let nseg=puppy_ar_try_route_2pt(ctx,nid_i,zclr,slm,trk_w,px,py,vx2,vy2,1,tmp);
+                                                    let bw2=trk_w;
+                                                    if !nseg && stub_w<trk_w && puppy_ar_seg_clear(ctx,nid_i,zclr,slm,px,py,vx2,vy2,stub_w) {
+                                                        store64(tmp,px);store64(tmp+8,py);store64(tmp+16,vx2);store64(tmp+24,vy2);
+                                                        nseg=1;bw2=stub_w;
+                                                    }
+                                                    if nseg>0 {
+                                                        let s=0;
+                                                        while s<nseg {
+                                                            puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),bw2,slm,nid,nid_i,zclr,-1);
+                                                            s=s+1;
+                                                        }
+                                                        stitched=1;
+                                                    }
+                                                }
+                                            }
+                                            vi=vi+1;
+                                        }
+                                    }
+
+                                    // 2b: Pad-length-aware directional fanout + via (testing center and +-tip)
+                                    let edx=load64(pmeta+pi*32+16);let edy=load64(pmeta+pi*32+24);
+                                    let hw_p=load64(fp+16);let hh_p=load64(fp+24);
+                                    let plong=puppy_ar_max(hw_p,hh_p);
+                                    let tip=puppy_ar_min(plong-80,400);if tip<100 {tip=0;}
+                                    let n_anc=1;if tip>0 {n_anc=3;}
+                                    let rads=m_take(72);
+                                    store64(rads,300);store64(rads+8,500);store64(rads+16,800);
+                                    store64(rads+24,1150);store64(rads+32,1600);store64(rads+40,2200);
+                                    store64(rads+48,3000);store64(rads+56,4000);store64(rads+64,5500);
+                                    let anc_i=0;
+                                    while anc_i<n_anc && !stitched {
+                                        let ptx=px;let pty=py;
+                                        if anc_i==1 {if hh_p>=hw_p {pty=py+tip;}else {ptx=px+tip;}}
+                                        else if anc_i==2 {if hh_p>=hw_p {pty=py-tip;}else {ptx=px-tip;}}
+                                        let ri=0;
+                                        while ri<9 && !stitched {
+                                            let rad=load64(rads+ri*8);
+                                            let dir=0;
+                                            while dir<9 && !stitched {
+                                                let vx=ptx;let vy=pty;
+                                                if dir==0 {
+                                                    vx=ptx+(edx*rad)/1000;vy=pty+(edy*rad)/1000;
+                                                }else {
+                                                    let d=(rad*707)/1000;
+                                                    if dir==1 {vx=ptx+rad;}else if dir==2 {vx=ptx-rad;}
+                                                    else if dir==3 {vy=pty+rad;}else if dir==4 {vy=pty-rad;}
+                                                    else if dir==5 {vx=ptx+d;vy=pty+d;}else if dir==6 {vx=ptx-d;vy=pty+d;}
+                                                    else if dir==7 {vx=ptx+d;vy=pty-d;}else {vx=ptx-d;vy=pty-d;}
+                                                }
+                                                if puppy_pcb_pt_in_zone(zn,vx,vy)
+                                                    && puppy_ar_via_clear(ctx,nid_i,zclr,vx,vy,evd,1) {
+                                                    let nseg=puppy_ar_try_route_2pt(ctx,nid_i,zclr,slm,trk_w,ptx,pty,vx,vy,1,tmp);
+                                                    let sw2=trk_w;
+                                                    if !nseg && stub_w<trk_w && (vx-ptx)*(vx-ptx)+(vy-pty)*(vy-pty)<=5760000 {
+                                                        nseg=puppy_ar_try_route_2pt(ctx,nid_i,zclr,slm,stub_w,ptx,pty,vx,vy,1,tmp);
+                                                        if nseg>0 {sw2=stub_w;}
+                                                    }
+                                                    if nseg>0 {
+                                                        let s=0;
+                                                        while s<nseg {
+                                                            puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),sw2,slm,nid,nid_i,zclr,-1);
+                                                            s=s+1;
+                                                        }
+                                                        puppy_ar_push_via(ctx,vx,vy,evd,evdr,nid,nid_i,zclr,-1);
+                                                        stitched=1;
+                                                    }
+                                                }
+                                                dir=dir+1;
+                                            }
+                                            ri=ri+1;
+                                        }
+                                        anc_i=anc_i+1;
+                                    }
+
+                                    // 2c: Via-in-pad fallback
+                                    if !stitched && puppy_ar_via_clear(ctx,nid_i,zclr,px,py,evd,0) {
+                                        puppy_ar_push_via(ctx,px,py,evd,evdr,nid,nid_i,zclr,-1);
                                         stitched=1;
                                     }
-                                    dir=dir+1;
+                                    // 2d: Local BFS escape-to-zone fallback on second pass in Stage 4b
+                                    if !stitched && mode==1 && zpass==1 {
+                                        stitched=puppy_ar_route_pad_to_zone(ctx,pi,zn,nid,nid_i,zclr,trk_w,evd,evdr);
+                                    }
+                                    if stitched {store8(pad_stitched+pi,1);}
                                 }
-                                rad=rad+1200;
-                            }
-                            if !stitched && lmask==3 && inside {stitched=1;}
-                            if !stitched && lmask==1 && inside && puppy_ar_via_clear(ctx,nid_i,zclr,px,py,via_d,0) {
-                                puppy_ar_push_via(ctx,px,py,via_d,via_dr,nid,nid_i,zclr,-1);
                             }
                         }
                     }
                     pi=pi+1;
                 }
             }
+            zn=load64(zn+24);
         }
-        zn=load64(zn+24);
+        zpass=zpass+1;
     }
+
+    // Stage 4c: Rip-up-and-reroute fallback for any remaining unstitched zone pads
+    if mode==1 {
+        let conn_ok=load64(ctx+320);
+        zn=pc_first(zns);
+        while zn {
+            let nid=j_string(zn,"net_id");
+            let zl=puppy_pcb_layer_bit(j_string(zn,"layer"));
+            if m_len(nid) {
+                let nid_i=puppy_ar_net_idx(ctx,nid);
+                let zclr=puppy_pcb_net_clearance_um(elec,bclr,nid);
+                let trk_w=puppy_pcb_net_min_width_um(elec,nid);if trk_w<300 {trk_w=300;}
+                puppy_ar_via_dims(ctx,trk_w,vd_p,vdr_p);
+                let via_d=load64(vd_p);let via_dr=load64(vdr_p);
+                let mdr=load64(ctx+408);if mdr<150 {mdr=150;}
+                let evd=via_d;let evdr=via_dr;
+                let cvd=mdr+200;if cvd<350 {cvd=350;}
+                if cvd<evd {evd=cvd;evdr=mdr;}
+                let pi=0;
+                while pi<pc {
+                    if !load8(pad_stitched+pi) && load8(phz+pi) {
+                        let wp=cg_at(pads,pi);
+                        let lmask=load64(wp+40);
+                        if !(lmask&zl) && m_eq(load64(wp+56),nid) {
+                            let px=load64(wp);let py=load64(wp+8);
+                            if puppy_pcb_pt_in_zone(zn,px,py) {
+                                // Find top-6 closest routed connections within 2.6 mm of (px, py)
+                                let cands=m_take(48);let cand_d=m_take(48);let ncand=0;
+                                let sbuf=load64(ctx+72);let sc=load64(ctx+80);let si=0;
+                                while si<sc {
+                                    let sg=sbuf+si*80;let cid=load64(sg+56);
+                                    if cid>=0 && (!conn_ok || load64(conn_ok+cid*8)) {
+                                        let sx0=load64(sg);let sy0=load64(sg+8);
+                                        let sx1=load64(sg+16);let sy1=load64(sg+24);
+                                        if puppy_ar_max(sx0,sx1)>=px-2600 && puppy_ar_min(sx0,sx1)<=px+2600
+                                            && puppy_ar_max(sy0,sy1)>=py-2600 && puppy_ar_min(sy0,sy1)<=py+2600 {
+                                            let d2=puppy_pcb_seg_pt_dist2(px,py,sx0,sy0,sx1,sy1);
+                                            if d2<=6760000 {
+                                                let fk=-1;let k=0;
+                                                while k<ncand {if load64(cands+k*8)==cid {fk=k;}k=k+1;}
+                                                if fk>=0 {if d2<load64(cand_d+fk*8) {store64(cand_d+fk*8,d2);}}
+                                                else if ncand<6 {store64(cands+ncand*8,cid);store64(cand_d+ncand*8,d2);ncand=ncand+1;}
+                                                else {
+                                                    let wk=0;k=1;while k<6 {if load64(cand_d+k*8)>load64(cand_d+wk*8) {wk=k;}k=k+1;}
+                                                    if d2<load64(cand_d+wk*8) {store64(cands+wk*8,cid);store64(cand_d+wk*8,d2);}
+                                                }
+                                            }
+                                        }
+                                    }
+                                    si=si+1;
+                                }
+                                let i=1;
+                                while i<ncand {
+                                    let tc=load64(cands+i*8);let td=load64(cand_d+i*8);let j=i-1;
+                                    while j>=0 && load64(cand_d+j*8)>td {
+                                        store64(cands+(j+1)*8,load64(cands+j*8));
+                                        store64(cand_d+(j+1)*8,load64(cand_d+j*8));
+                                        j=j-1;
+                                    }
+                                    store64(cands+(j+1)*8,tc);store64(cand_d+(j+1)*8,td);
+                                    i=i+1;
+                                }
+                                let resolved=0;let bk=0;
+                                while bk<ncand && !resolved {
+                                    let bi=load64(cands+bk*8);
+                                    let snap_sc=load64(ctx+80);let snap_vc=load64(ctx+104);
+                                    let snap_s=puppy_ar_alloc(puppy_ar_max(snap_sc,1)*80);
+                                    let snap_v=puppy_ar_alloc(puppy_ar_max(snap_vc,1)*72);
+                                    if snap_sc>0 {m_copy(snap_s,load64(ctx+72),snap_sc*80);}
+                                    if snap_vc>0 {m_copy(snap_v,load64(ctx+96),snap_vc*72);}
+                                    puppy_ar_remove_conn_copper(ctx,bi);
+                                    let st_ok=0;
+                                    if puppy_ar_via_clear(ctx,nid_i,zclr,px,py,evd,0) {
+                                        puppy_ar_push_via(ctx,px,py,evd,evdr,nid,nid_i,zclr,-1);st_ok=1;
+                                    }else {
+                                        st_ok=puppy_ar_route_pad_to_zone(ctx,pi,zn,nid,nid_i,zclr,trk_w,evd,evdr);
+                                    }
+                                    if st_ok && puppy_ar_route_connection_ex(ctx,bi,1) {
+                                        store8(pad_stitched+pi,1);resolved=1;
+                                    }else {
+                                        store64(ctx+80,snap_sc);store64(ctx+104,snap_vc);
+                                        if snap_sc>0 {m_copy(load64(ctx+72),snap_s,snap_sc*80);}
+                                        if snap_vc>0 {m_copy(load64(ctx+96),snap_v,snap_vc*72);}
+                                    }
+                                    puppy_ar_free(snap_s,puppy_ar_max(snap_sc,1)*80);
+                                    puppy_ar_free(snap_v,puppy_ar_max(snap_vc,1)*72);
+                                    bk=bk+1;
+                                }
+                                if !resolved && ncand>=2 {
+                                    let pa_z=m_take(24);let pb_z=m_take(24);
+                                    store64(pa_z,0);store64(pb_z,1);
+                                    store64(pa_z+8,0);store64(pb_z+8,2);
+                                    store64(pa_z+16,1);store64(pb_z+16,2);
+                                    let npz=1;if ncand>=3 {npz=3;}
+                                    let pkz=0;
+                                    while pkz<npz && !resolved {
+                                        let b1=load64(cands+load64(pa_z+pkz*8)*8);
+                                        let b2=load64(cands+load64(pb_z+pkz*8)*8);
+                                        let snap_sc=load64(ctx+80);let snap_vc=load64(ctx+104);
+                                        let snap_s=puppy_ar_alloc(puppy_ar_max(snap_sc,1)*80);
+                                        let snap_v=puppy_ar_alloc(puppy_ar_max(snap_vc,1)*72);
+                                        if snap_sc>0 {m_copy(snap_s,load64(ctx+72),snap_sc*80);}
+                                        if snap_vc>0 {m_copy(snap_v,load64(ctx+96),snap_vc*72);}
+                                        puppy_ar_remove_conn_copper(ctx,b1);
+                                        puppy_ar_remove_conn_copper(ctx,b2);
+                                        let st_ok=0;
+                                        if puppy_ar_via_clear(ctx,nid_i,zclr,px,py,evd,0) {
+                                            puppy_ar_push_via(ctx,px,py,evd,evdr,nid,nid_i,zclr,-1);st_ok=1;
+                                        }else {
+                                            st_ok=puppy_ar_route_pad_to_zone(ctx,pi,zn,nid,nid_i,zclr,trk_w,evd,evdr);
+                                        }
+                                        if st_ok && puppy_ar_route_connection_ex(ctx,b1,1) && puppy_ar_route_connection_ex(ctx,b2,1) {
+                                            store8(pad_stitched+pi,1);resolved=1;
+                                        }else {
+                                            store64(ctx+80,snap_sc);store64(ctx+104,snap_vc);
+                                            if snap_sc>0 {m_copy(load64(ctx+72),snap_s,snap_sc*80);}
+                                            if snap_vc>0 {m_copy(load64(ctx+96),snap_v,snap_vc*72);}
+                                        }
+                                        puppy_ar_free(snap_s,puppy_ar_max(snap_sc,1)*80);
+                                        puppy_ar_free(snap_v,puppy_ar_max(snap_vc,1)*72);
+                                        pkz=pkz+1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    pi=pi+1;
+                }
+            }
+            zn=load64(zn+24);
+        }
+    }
+    if mode==1 {
+        let unstitched=0;let pi=0;
+        while pi<pc {
+            if load8(phz+pi) && !load8(pad_stitched+pi) {unstitched=unstitched+1;}
+            pi=pi+1;
+        }
+        store64(ctx+440,unstitched);
+    }
+    puppy_ar_free(pad_stitched,pc);
     return 1;
 }
 
 fn puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing) {
+    cg_error=0;cg_work=0;cg_deadline=m_now()+120000;
     let board=load64(ctx+8);let elec=load64(ctx);let bclr=load64(ctx+32);
     let xy=m_take(16);let xy2=m_take(16);
 
@@ -595,7 +1464,7 @@ fn puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing) {
         let tr=pc_first(j_get(board,"tracks"));
         while tr {
             if puppy_pcb_xy_um(j_get(tr,"start"),xy) && puppy_pcb_xy_um(j_get(tr,"end"),xy2) {
-                let lm=1;if m_eq(j_string(tr,"layer"),"B.Cu") {lm=2;}
+                let lm=puppy_pcb_layer_bit(j_string(tr,"layer"));
                 let tw=puppy_pcb_mm_to_um(j_get(tr,"width"),300);
                 let tnid=j_string(tr,"net_id");
                 let tnid_i=puppy_ar_net_idx(ctx,tnid);
@@ -618,7 +1487,7 @@ fn puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing) {
         }
     }
 
-    puppy_ar_stitch_zones(ctx);
+    puppy_ar_stitch_zones(ctx,0);
 
     // Union-find across existing pads + fixed segs + vias + zones to find remaining unrouted pairs
     let pc=load64(ctx+48);let pads=load64(ctx+40);
@@ -652,7 +1521,7 @@ fn puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing) {
     while vi<vc {
         let vp=vbuf+vi*72;let iv=pc+2*sc+vi;
         store64(nx+iv*8,load64(vp));store64(ny+iv*8,load64(vp+8));
-        store64(nl+iv*8,3);store64(nn+iv*8,load64(vp+40));store64(nni+iv*8,load64(vp+56));
+        store64(nl+iv*8,15);store64(nn+iv*8,load64(vp+40));store64(nni+iv*8,load64(vp+56));
         vi=vi+1;
     }
     let ia=0;
@@ -675,7 +1544,7 @@ fn puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing) {
     while zn {
         let znid=j_string(zn,"net_id");
         let znid_i=puppy_ar_net_idx(ctx,znid);
-        let zl=1;if m_eq(j_string(zn,"layer"),"B.Cu") {zl=2;}
+        let zl=puppy_pcb_layer_bit(j_string(zn,"layer"));
         let anchor=-1;
         ia=0;
         while ia<tot {
@@ -700,20 +1569,38 @@ fn puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing) {
         if nid_i>0 && !j_get(seen,nid) {
             cg_j_int(seen,nid,1);
             let npads=cg_array();
+            let phz=load64(ctx+432);
+            let has_zone_anchor=0;
             let pj=pi;
             while pj<pc {
-                if load64(nni+pj*8)==nid_i {cg_push(npads,pj+1);} // store +1 so 0 never skipped
+                if load64(nni+pj*8)==nid_i {
+                    if load8(phz+pj) {has_zone_anchor=1;}
+                    cg_push(npads,pj+1);
+                }
                 pj=pj+1;
+            }
+            if has_zone_anchor {
+                let filt=cg_array();
+                let np0=cg_count(npads);let fi=0;
+                while fi<np0 {
+                    let p_idx=cg_at(npads,fi)-1;
+                    if !load8(phz+p_idx) || (load64(pflat+p_idx*64+32)&3)==3 {cg_push(filt,p_idx+1);}
+                    fi=fi+1;
+                }
+                if cg_count(filt)>=2 {npads=filt;}
             }
             let np=cg_count(npads);
             if np>=2 {
                 let trk_w=puppy_pcb_net_min_width_um(elec,nid);if trk_w<300 {trk_w=300;}
                 let clr_um=load64(pflat+pi*64+48);
-                let via_d=900;let via_dr=400;if trk_w>=500 {via_d=1000;via_dr=500;}
+                let vd_p=m_take(16);puppy_ar_via_dims(ctx,trk_w,vd_p,vd_p+8);
+                let via_d=load64(vd_p);let via_dr=load64(vd_p+8);
 
-                // Seed MST from first pad's connected component
+                // Seed MST from first pad's connected component (or seeded start pad)
                 let connected=puppy_ar_alloc(np*8);
-                let r0=puppy_pcb_find_root(parent,cg_at(npads,0)-1);
+                let start_m=0;
+                if load64(ctx+368) {start_m=puppy_ar_rng_next(ctx)%np;}
+                let r0=puppy_pcb_find_root(parent,cg_at(npads,start_m)-1);
                 let m=0;
                 while m<np {
                     if puppy_pcb_find_root(parent,cg_at(npads,m)-1)==r0 {store64(connected+m*8,1);}
@@ -733,7 +1620,7 @@ fn puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing) {
                                     let dx=load64(nx+ui*8)-load64(nx+vi2*8);
                                     let dy=load64(ny+ui*8)-load64(ny+vi2*8);
                                     let d2=dx*dx+dy*dy;
-                                    if best_u<0 || d2<best_d2 {best_u=u;best_v=v;best_d2=d2;}
+                                    if best_u<0 || d2<best_d2 || (d2==best_d2 && load64(ctx+368) && (puppy_ar_rng_next(ctx)&1)) {best_u=u;best_v=v;best_d2=d2;}
                                 }
                                 v=v+1;
                             }
@@ -771,18 +1658,55 @@ fn puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing) {
     puppy_ar_free(parent,(tot+1)*8);puppy_ar_free(nx,(tot+1)*8);puppy_ar_free(ny,(tot+1)*8);
     puppy_ar_free(nl,(tot+1)*8);puppy_ar_free(nn,(tot+1)*8);puppy_ar_free(nni,(tot+1)*8);
 
-    // Insertion sort connections shortest-first, re-indexing conn_id
-    i=1;
-    while i<cc {
-        let tmp=m_take(80);m_copy(tmp,conns+i*80,80);
-        let dist=load64(tmp+64);
-        let j=i-1;
-        while j>=0 && load64(conns+j*80+64)>dist {
-            m_copy(conns+(j+1)*80,conns+j*80,80);
-            j=j-1;
+    // Insertion sort connections (fine-pitch first, then shortest-first when seed==0 or seeded jitter when seed!=0), re-indexing conn_id
+    let rseed=load64(ctx+368);
+    let pmeta_s=load64(ctx+416);
+    if cc>1 {
+        let keys=puppy_ar_alloc(cc*8);
+        i=0;
+        while i<cc {
+            let cp_i=conns+i*80;
+            let pa_i=load64(cp_i+8);let pb_i=load64(cp_i+16);
+            let is_fine=(load64(ctx+392)>=4 && (load64(pmeta_s+pa_i*32+8)<650 || load64(pmeta_s+pb_i*32+8)<650));
+            let is_diff=0;
+            if load64(ctx+392)<4 {
+                let dn=puppy_netlist_find_net(elec,load64(cp_i));
+                if dn {
+                    let nnm=j_string(dn,"name");let nnl=m_len(nnm);
+                    if (nnl>3 && (m_eq(m_slice(nnm+nnl-3,3),"_DP") || m_eq(m_slice(nnm+nnl-3,3),"_DM")))
+                        || (nnl>2 && (m_eq(m_slice(nnm+nnl-2,2),"_P") || m_eq(m_slice(nnm+nnl-2,2),"_N"))) {
+                        is_diff=1;
+                    }
+                }
+            }
+            let tier=10000000;if is_fine || is_diff {tier=0;}
+            let d=load64(cp_i+64);
+            let kv=tier+d;
+            if rseed {
+                if (rseed%3)==2 {
+                    kv=tier-d+(puppy_ar_rng_next(ctx)%(d/2+12000));
+                }else {
+                    kv=tier+d+(puppy_ar_rng_next(ctx)%((d*3)/4+18000));
+                }
+            }
+            store64(keys+i*8,kv);
+            i=i+1;
         }
-        m_copy(conns+(j+1)*80,tmp,80);
-        i=i+1;
+        i=1;
+        while i<cc {
+            let tmp=m_take(80);m_copy(tmp,conns+i*80,80);
+            let kv=load64(keys+i*8);
+            let j=i-1;
+            while j>=0 && load64(keys+j*8)>kv {
+                m_copy(conns+(j+1)*80,conns+j*80,80);
+                store64(keys+(j+1)*8,load64(keys+j*8));
+                j=j-1;
+            }
+            m_copy(conns+(j+1)*80,tmp,80);
+            store64(keys+(j+1)*8,kv);
+            i=i+1;
+        }
+        puppy_ar_free(keys,cc*8);
     }
     i=0;
     while i<cc {store64(conns+i*80+56,i);i=i+1;}
@@ -916,12 +1840,14 @@ fn puppy_ar_build_capacity_mesh(ctx) {
 
     let ncap=lcnt+term_cnt+4;
     let nbuf=puppy_ar_alloc(ncap*80);
+    let all_lm=load64(ctx+400);
+    let nl_cnt=load64(ctx+392);
     let li=0;
     while li<lcnt {
         let lp=leaves+li*32;
         let x0=load64(lp);let y0=load64(lp+8);let x1=load64(lp+16);let y1=load64(lp+24);
         let cx=(x0+x1)/2;let cy=(y0+y1)/2;
-        let az=3;let blocked=0;let hi=0;
+        let az=all_lm;let blocked=0;let hi=0;
         while hi<hc && !blocked {
             let dr=cg_at(holes,hi);
             let r=load64(dr+16)+bclr+150;
@@ -931,7 +1857,7 @@ fn puppy_ar_build_capacity_mesh(ctx) {
         }
         if blocked {az=0;}
         let md=puppy_ar_min(x1-x0,y1-y0);
-        let cap_x100=(md*100)/750;if cap_x100<100 {cap_x100=100;}
+        let cap_x100=((md*100)/750)*nl_cnt/2;if cap_x100<100 {cap_x100=100;}
         let np=nbuf+li*80;
         store64(np,x0);store64(np+8,y0);store64(np+16,x1);store64(np+24,y1);
         store64(np+32,cx);store64(np+40,cy);store64(np+48,az);
@@ -1090,9 +2016,10 @@ fn puppy_ar_hyper_route_one(ctx,ci,g_buf,ps_buf,pe_buf,cl_buf,heap_buf,heap_cap)
     let edges=load64(ctx+184);let eused=load64(ctx+208);
     let ah=load64(ctx+216);let ae=load64(ctx+224);let an=load64(ctx+232);let ax=load64(ctx+240);
 
+    let nlay=load64(ctx+392);
     let gnode=nodes+gn*80;
     let gx=load64(gnode+32);let gy=load64(gnode+40);
-    let S=ncnt*2;
+    let S=ncnt*nlay;
     let INF=0x3fffffffffffffff;
     let i=0;
     while i<S {
@@ -1103,14 +2030,17 @@ fn puppy_ar_hyper_route_one(ctx,ci,g_buf,ps_buf,pe_buf,cl_buf,heap_buf,heap_cap)
     let snode=nodes+sn*80;
     let sx=load64(snode+32);let sy=load64(snode+40);
     let h0=puppy_pcb_isqrt((gx-sx)*(gx-sx)+(gy-sy)*(gy-sy));
-    let lay=0;
-    while lay<2 {
+    let rseed=load64(ctx+368);
+    let lay_i=0;
+    while lay_i<nlay {
+        let lay=lay_i;
+        if rseed {lay=(lay_i+rseed+ci)%nlay;}
         if slm&(1<<lay) {
-            let st=sn*2+lay;
+            let st=sn*nlay+lay;
             store64(g_buf+st*8,0);
             puppy_ar_heap_push(heap_buf,hcnt,h0,st);
         }
-        lay=lay+1;
+        lay_i=lay_i+1;
     }
 
     let cur_ptr=m_take(8);let found=-1;
@@ -1119,21 +2049,32 @@ fn puppy_ar_hyper_route_one(ctx,ci,g_buf,ps_buf,pe_buf,cl_buf,heap_buf,heap_cap)
         let cur=load64(cur_ptr);
         if !load8(cl_buf+cur) {
             store8(cl_buf+cur,1);
-            let cu=cur/2;let cl=cur%2;
+            let cu=cur/nlay;let cl=cur%nlay;
             if cu==gn && (glm&(1<<cl)) {found=cur;store64(hcnt,0);}
             else {
                 let cg=load64(g_buf+cur*8);
                 let cnode=nodes+cu*80;
-                // Via transition within node if node allows both layers
-                if load64(cnode+48)==3 {
-                    let vcost=6000+load64(nhist+cu*8)/2;
-                    if cu==sn || cu==gn {vcost=0;}
-                    let ns=cu*2+(1-cl);
-                    if !load8(cl_buf+ns) && cg+vcost<load64(g_buf+ns*8) {
-                        store64(g_buf+ns*8,cg+vcost);store64(ps_buf+ns*8,cur);store64(pe_buf+ns*8,-1);
-                        let dx=gx-load64(cnode+32);let dy=gy-load64(cnode+40);
-                        if load64(hcnt)<heap_cap {puppy_ar_heap_push(heap_buf,hcnt,cg+vcost+puppy_pcb_isqrt(dx*dx+dy*dy),ns);}
+                let caz=load64(cnode+48);
+                // Via transition within node to any other allowed layer
+                let nl2=0;
+                while nl2<nlay {
+                    if nl2!=cl && (caz&(1<<nl2)) {
+                        let vcost=6000+load64(nhist+cu*8)/2;
+                        if rseed {vcost=5200+((rseed*409)%1800)+load64(nhist+cu*8)/2;}
+                        if nlay==4 {
+                            if nl2==1 {vcost=vcost+120;}
+                            else if nl2==3 {vcost=vcost+220;}
+                            else if nl2==2 {vcost=vcost+520;}
+                        }
+                        if cu==sn || cu==gn {vcost=0;}
+                        let ns=cu*nlay+nl2;
+                        if !load8(cl_buf+ns) && cg+vcost<load64(g_buf+ns*8) {
+                            store64(g_buf+ns*8,cg+vcost);store64(ps_buf+ns*8,cur);store64(pe_buf+ns*8,-1);
+                            let dx=gx-load64(cnode+32);let dy=gy-load64(cnode+40);
+                            if load64(hcnt)<heap_cap {puppy_ar_heap_push(heap_buf,hcnt,cg+vcost+puppy_pcb_isqrt(dx*dx+dy*dy),ns);}
+                        }
                     }
+                    nl2=nl2+1;
                 }
                 // Edge transitions
                 let ai=load64(ah+cu*8);
@@ -1152,8 +2093,14 @@ fn puppy_ar_hyper_route_one(ctx,ci,g_buf,ps_buf,pe_buf,cl_buf,heap_buf,heap_cap)
                             let pen=load64(nhist+nv*8)+load64(ep+72);
                             if ndem>ncap_x100 {pen=pen+(ndem-ncap_x100)*30;}
                             if edem>ecap_x100 {pen=pen+(edem-ecap_x100)*40;}
-                            let ns=nv*2+cl;
-                            let ng=cg+step+pen;
+                            if nlay==4 && cl==2 {pen=pen+180;}
+                            let j_cost=0;
+                            if rseed {
+                                j_cost=(((ei*2654435761)^(rseed*0x4f1bbcdcbfa54005)^(ci*40503))&255)*8;
+                                if cl==(rseed%nlay) {j_cost=j_cost+250;}
+                            }
+                            let ns=nv*nlay+cl;
+                            let ng=cg+step+pen+j_cost;
                             if !load8(cl_buf+ns) && ng<load64(g_buf+ns*8) {
                                 store64(g_buf+ns*8,ng);store64(ps_buf+ns*8,cur);store64(pe_buf+ns*8,ei);
                                 let dx=gx-load64(nnode+32);let dy=gy-load64(nnode+40);
@@ -1174,7 +2121,7 @@ fn puppy_ar_hyper_route_one(ctx,ci,g_buf,ps_buf,pe_buf,cl_buf,heap_buf,heap_cap)
     let pn=puppy_ar_alloc(len*8);let pl=puppy_ar_alloc(len*8);let pe=puppy_ar_alloc(len*8);
     let idx=len-1;st=found;
     while st>=0 {
-        let cu=st/2;let cl=st%2;
+        let cu=st/nlay;let cl=st%nlay;
         store64(pn+idx*8,cu);store64(pl+idx*8,cl);store64(pe+idx*8,load64(pe_buf+st*8));
         if idx>0 && cu>=0 {store64(nused+cu*8,load64(nused+cu*8)+1);}
         let ei=load64(pe_buf+st*8);
@@ -1213,7 +2160,8 @@ fn puppy_ar_global_pathing(ctx) {
     store64(ctx+304,puppy_ar_alloc(cc*8));store64(ctx+312,puppy_ar_alloc(cc*8));
     store64(ctx+320,puppy_ar_alloc(cc*8));
 
-    let ncnt=load64(ctx+152);let S=ncnt*2;let heap_cap=S*4+64;
+    let nlay=load64(ctx+392);
+    let ncnt=load64(ctx+152);let S=ncnt*nlay;let heap_cap=S*4+64;
     let g_buf=puppy_ar_alloc(S*8);let ps_buf=puppy_ar_alloc(S*8);
     let pe_buf=puppy_ar_alloc(S*8);let cl_buf=puppy_ar_alloc(S+8);
     let heap_buf=puppy_ar_alloc(heap_cap*16);
@@ -1312,7 +2260,8 @@ fn puppy_ar_unravel_and_build_waypoints(ctx) {
     }
 
     // Group crossings by (edge_idx, layer)
-    let cross_slots=ecnt*2;
+    let nlay=load64(ctx+392);
+    let cross_slots=ecnt*nlay;
     let c_cnt=puppy_ar_alloc(cross_slots*8+8);
     let total_cross=0;
     ci=0;
@@ -1323,7 +2272,7 @@ fn puppy_ar_unravel_and_build_waypoints(ctx) {
         while k<gl {
             let ei=load64(pe+k*8);
             if ei>=0 {
-                let slot=ei*2+load64(pl+k*8);
+                let slot=ei*nlay+load64(pl+k*8);
                 store64(c_cnt+slot*8,load64(c_cnt+slot*8)+1);
                 total_cross=total_cross+1;
             }
@@ -1350,7 +2299,7 @@ fn puppy_ar_unravel_and_build_waypoints(ctx) {
                     let nu=nodes+load64(pn+(k-1)*8)*80;let nv=nodes+load64(pn+k*8)*80;
                     let mx=(load64(nu+32)+load64(nv+32))/2;let my=(load64(nu+40)+load64(nv+40))/2;
                     let key=mx;if cg_abs(ey1-ey0)>cg_abs(ex1-ex0) {key=my;}
-                    let slot=ei*2+load64(pl+k*8);
+                    let slot=ei*nlay+load64(pl+k*8);
                     let pos=load64(off+slot*8)+load64(c_cnt+slot*8);
                     store64(c_cnt+slot*8,load64(c_cnt+slot*8)+1);
                     let it=cross_items+pos*24;
@@ -1365,7 +2314,7 @@ fn puppy_ar_unravel_and_build_waypoints(ctx) {
         sl=0;
         while sl<cross_slots {
             let n=load64(c_cnt+sl*8);
-            let ei=sl/2;let ep=edges+ei*80;
+            let ei=sl/nlay;let ep=edges+ei*80;
             let ex0=load64(ep+16);let ey0=load64(ep+24);let ex1=load64(ep+32);let ey1=load64(ep+40);
             if n>0 && !(ex0==ex1 && ey0==ey1) {
                 let base=load64(off+sl*8);
@@ -1477,7 +2426,7 @@ fn puppy_ar_unravel_and_build_waypoints(ctx) {
             }
             let ox=puppy_ar_alloc(16);let oy=puppy_ar_alloc(16);let ol=puppy_ar_alloc(16);
             let la=0;if !(load64(wp_a+40)&1) {la=1;}
-            let lb=la;if !(load64(wp_b+40)&(1<<lb)) {lb=1-la;}
+            let lb=la;if !(load64(wp_b+40)&(1<<lb)) {lb=1-la;if !(load64(wp_b+40)&(1<<lb)) {lb=0;}}
             store64(ox,ax);store64(oy,ay);store64(ol,la);
             store64(ox+8,bx);store64(oy+8,by);store64(ol+8,lb);
             store64(wx+ci*8,ox);store64(wy+ci*8,oy);store64(wl+ci*8,ol);store64(wc+ci*8,2);
@@ -1497,14 +2446,24 @@ fn puppy_ar_guided_route(ctx,ci) {
     let cp=load64(ctx+120)+ci*80;
     let nid=load64(cp);let nid_i=load64(cp+72);
     let trk_w=load64(cp+24);let via_d=load64(cp+32);let via_dr=load64(cp+40);let my_clr=load64(cp+48);
-    let pflat=load64(ctx+352);
-    let slm=load64(pflat+load64(cp+8)*64+32);
-    let glm=load64(pflat+load64(cp+16)*64+32);
+    let pflat=load64(ctx+352);let pmeta=load64(ctx+416);
+    let pa=load64(cp+8);let pb=load64(cp+16);
+    if load64(ctx+392)>=4 && (load64(pmeta+pa*32+8)<=550 || load64(pmeta+pb*32+8)<=550) {return 0;}
+    let slm=load64(pflat+pa*64+32);
+    let glm=load64(pflat+pb*64+32);
+    let start_w=trk_w;let ew_a=load64(pmeta+pa*32);
+    if ew_a>0 && ew_a<start_w {start_w=ew_a;}
+    else if load64(pmeta+pa*32+8)<600 && start_w>200 {start_w=200;}
+    let end_w=trk_w;let ew_b=load64(pmeta+pb*32);
+    if ew_b>0 && ew_b<end_w {end_w=ew_b;}
+    else if load64(pmeta+pb*32+8)<600 && end_w>200 {end_w=200;}
 
     let saved_sc=load64(ctx+80);let saved_vc=load64(ctx+104);
     let tmp=m_take(64);
     let cur_x=load64(wx);let cur_y=load64(wy);let cur_l=load64(wl);
-    if !(slm&(1<<cur_l)) {cur_l=1-cur_l;}
+    if !(slm&(1<<cur_l)) {
+        cur_l=0;if !(slm&1) {cur_l=1;}
+    }
 
     let i=1;
     while i<wn {
@@ -1514,41 +2473,60 @@ fn puppy_ar_guided_route(ctx,ci) {
             // Greedy skip forward on same layer
             let best_j=i;
             let j=puppy_ar_min(wn-1,i+3);
+            let seg_w=trk_w;
+            if i==1 && start_w<seg_w {
+                let d2s=(load64(wx+8)-cur_x)*(load64(wx+8)-cur_x)+(load64(wy+8)-cur_y)*(load64(wy+8)-cur_y);
+                if d2s<=3240000 {seg_w=start_w;}
+            }
             while j>i {
                 if load64(wl+j*8)==cur_l {
-                    let nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,lm,trk_w,cur_x,cur_y,load64(wx+j*8),load64(wy+j*8),0,tmp);
-                    if nseg>0 {best_j=j;j=i;}
+                    let jdx=load64(wx+j*8)-cur_x;let jdy=load64(wy+j*8)-cur_y;
+                    let jw=trk_w;
+                    if (i==1 || j==wn-1) && jdx*jdx+jdy*jdy<=3240000 {
+                        if i==1 && start_w<jw {jw=start_w;}
+                        if j==wn-1 && end_w<jw {jw=end_w;}
+                    }
+                    let nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,lm,jw,cur_x,cur_y,load64(wx+j*8),load64(wy+j*8),0,tmp);
+                    if nseg>0 && (jw==trk_w || nseg==1) {best_j=j;seg_w=jw;j=i;}
                 }
                 j=j-1;
             }
             tx=load64(wx+best_j*8);ty=load64(wy+best_j*8);
-            let nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,lm,trk_w,cur_x,cur_y,tx,ty,0,tmp);
-            if !nseg {
+            if best_j==wn-1 && end_w<seg_w && (tx-cur_x)*(tx-cur_x)+(ty-cur_y)*(ty-cur_y)<=3240000 {
+                if puppy_ar_seg_clear(ctx,nid_i,my_clr,lm,cur_x,cur_y,tx,ty,end_w) {seg_w=end_w;}
+            }
+            let nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,lm,seg_w,cur_x,cur_y,tx,ty,0,tmp);
+            if !nseg || (seg_w<trk_w && nseg!=1) {
                 store64(ctx+80,saved_sc);store64(ctx+104,saved_vc);
                 return 0;
             }
             let s=0;
             while s<nseg {
-                puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),trk_w,lm,nid,nid_i,my_clr,ci);
+                puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),seg_w,lm,nid,nid_i,my_clr,ci);
                 s=s+1;
             }
             cur_x=tx;cur_y=ty;i=best_j+1;
         }else {
             // Layer transition via needed around (tx, ty)
-            let is_end_tht=(i==wn-1 && glm==3);
+            let is_end_tht=(i==wn-1 && (glm&3)==3);
             if is_end_tht {
-                let nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,lm,trk_w,cur_x,cur_y,tx,ty,0,tmp);
+                let seg_w=trk_w;
+                if i==1 && start_w<seg_w && (tx-cur_x)*(tx-cur_x)+(ty-cur_y)*(ty-cur_y)<=3240000 {
+                    if puppy_ar_seg_clear(ctx,nid_i,my_clr,lm,cur_x,cur_y,tx,ty,start_w) {seg_w=start_w;}
+                }
+                let nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,lm,seg_w,cur_x,cur_y,tx,ty,0,tmp);
                 if !nseg {
                     store64(ctx+80,saved_sc);store64(ctx+104,saved_vc);
                     return 0;
                 }
                 let s=0;
                 while s<nseg {
-                    puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),trk_w,lm,nid,nid_i,my_clr,ci);
+                    puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),seg_w,lm,nid,nid_i,my_clr,ci);
                     s=s+1;
                 }
                 cur_x=tx;cur_y=ty;cur_l=tl;i=i+1;
             }else {
+                let seg_w=trk_w;
                 let placed=0;let step=0;
                 while step<=900 && !placed {
                     let dir=0;let ndirs=1;if step {ndirs=8;}
@@ -1562,15 +2540,20 @@ fn puppy_ar_guided_route(ctx,ci) {
                         }
                         let vx=tx+ox;let vy=ty+oy;
                         if puppy_ar_via_clear(ctx,nid_i,my_clr,vx,vy,via_d,1) {
-                            let nseg=1;
+                            let nseg=1;let use_w=trk_w;
                             if vx!=cur_x || vy!=cur_y {
                                 nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,lm,trk_w,cur_x,cur_y,vx,vy,0,tmp);
+                                if !nseg && i==1 && start_w<trk_w && (vx-cur_x)*(vx-cur_x)+(vy-cur_y)*(vy-cur_y)<=3240000
+                                    && puppy_ar_seg_clear(ctx,nid_i,my_clr,lm,cur_x,cur_y,vx,vy,start_w) {
+                                    store64(tmp,cur_x);store64(tmp+8,cur_y);store64(tmp+16,vx);store64(tmp+24,vy);
+                                    nseg=1;use_w=start_w;
+                                }
                             }else {nseg=-1;}
                             if nseg!=0 {
                                 if nseg>0 {
                                     let s=0;
                                     while s<nseg {
-                                        puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),trk_w,lm,nid,nid_i,my_clr,ci);
+                                        puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),use_w,lm,nid,nid_i,my_clr,ci);
                                         s=s+1;
                                     }
                                 }
@@ -1602,9 +2585,37 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
     let pa=load64(cp+8);let pb=load64(cp+16);
     let trk_w=load64(cp+24);let via_d=load64(cp+32);let via_dr=load64(cp+40);let my_clr=load64(cp+48);
     let pflat=load64(ctx+352);let pc=load64(ctx+48);
+    let pmeta=load64(ctx+416);
     let fpa=pflat+pa*64;let fpb=pflat+pb*64;
     let ax=load64(fpa);let ay=load64(fpa+8);let slm=load64(fpa+32);
+    let hw_a=load64(fpa+16);let hh_a=load64(fpa+24);
     let bx=load64(fpb);let by=load64(fpb+8);let glm=load64(fpb+32);
+    let hw_b=load64(fpb+16);let hh_b=load64(fpb+24);
+    let min_fd_a=load64(pmeta+pa*32+8);
+    let min_fd_b=load64(pmeta+pb*32+8);
+    let neck_ok_a=((slm&3)!=3 && (puppy_ar_min(hw_a,hh_a)*2<trk_w || min_fd_a<=trk_w+my_clr+180));
+    let neck_ok_b=((glm&3)!=3 && (puppy_ar_min(hw_b,hh_b)*2<trk_w || min_fd_b<=trk_w+my_clr+180));
+    let start_w=trk_w;let ew_a=load64(pmeta+pa*32);
+    if neck_ok_a {
+        if ew_a>0 && ew_a<start_w {start_w=ew_a;}
+        else if min_fd_a<600 && start_w>200 {start_w=200;}
+    }
+    let end_w=trk_w;let ew_b=load64(pmeta+pb*32);
+    if neck_ok_b {
+        if ew_b>0 && ew_b<end_w {end_w=ew_b;}
+        else if min_fd_b<600 && end_w>200 {end_w=200;}
+    }
+    let stub_w=puppy_ar_min(start_w,end_w);
+    let near_fp_a=(start_w<trk_w || min_fd_a<750);
+    let near_fp_b=(end_w<trk_w || min_fd_b<750);
+    let evd=via_d;let evdr=via_dr;
+    if near_fp_a || near_fp_b || load64(ctx+424) {
+        let md_r=load64(ctx+408);if md_r<150 {md_r=150;}
+        let c_vd=md_r+200;if c_vd<350 {c_vd=350;}
+        if c_vd<evd {evd=c_vd;evdr=md_r;}
+    }
+    let esc_dx_a=load64(pmeta+pa*32+16);let esc_dy_a=load64(pmeta+pa*32+24);
+    let esc_dx_b=load64(pmeta+pb*32+16);let esc_dy_b=load64(pmeta+pb*32+24);
 
     // Build same-net connected components so Steiner same_pts ONLY targets the goal component (never start component)
     let sbuf=load64(ctx+72);let sc=load64(ctx+80);
@@ -1663,7 +2674,7 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
     while vi<vc {
         let vp=vbuf+vi*72;
         if load64(vp+56)==nid_i && load64(vp+48)!=ci {
-            store64(vx_a+nv*8,load64(vp));store64(vy_a+nv*8,load64(vp+8));store64(vl_a+nv*8,3);
+            store64(vx_a+nv*8,load64(vp));store64(vy_a+nv*8,load64(vp+8));store64(vl_a+nv*8,15);
             nv=nv+1;
         }
         vi=vi+1;
@@ -1696,7 +2707,7 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
     let zn=pc_first(j_get(board,"zones"));
     while zn {
         if m_eq(j_string(zn,"net_id"),nid) {
-            let zl=1;if m_eq(j_string(zn,"layer"),"B.Cu") {zl=2;}
+            let zl=puppy_pcb_layer_bit(j_string(zn,"layer"));
             let anchor=-1;ia=0;
             while ia<nv {
                 if (load64(vl_a+ia*8)&zl) && puppy_pcb_pt_in_zone(zn,load64(vx_a+ia*8),load64(vy_a+ia*8)) {
@@ -1729,6 +2740,13 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
         let t=ax;ax=bx;bx=t;
         t=ay;ay=by;by=t;
         t=slm;slm=glm;glm=t;
+        t=hw_a;hw_a=hw_b;hw_b=t;
+        t=hh_a;hh_a=hh_b;hh_b=t;
+        t=start_w;start_w=end_w;end_w=t;
+        t=min_fd_a;min_fd_a=min_fd_b;min_fd_b=t;
+        t=near_fp_a;near_fp_a=near_fp_b;near_fp_b=t;
+        t=esc_dx_a;esc_dx_a=esc_dx_b;esc_dx_b=t;
+        t=esc_dy_a;esc_dy_a=esc_dy_b;esc_dy_b=t;
         t=root_a;root_a=root_b;root_b=t;
     }
 
@@ -1750,15 +2768,30 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
     puppy_ar_free(seg_si,puppy_ar_max(ns_net,1)*8);puppy_ar_free(seg_v0,puppy_ar_max(ns_net,1)*8);
 
     // Quick direct / single-elbow check to (bx, by) or nearest Steiner target in goal component
+    let nlay=load64(ctx+392);
+    let all_lm=load64(ctx+400);
     let common_lm=slm&glm;let tmp=m_take(64);
+    let h_num=1;let h_den=1;if nlay>=4 {h_num=5;h_den=4;if full_board {h_num=3;h_den=2;}}
+    let force_a=(nlay>=4 && min_fd_a<=550 && start_w<trk_w);
+    let force_b=(nlay>=4 && min_fd_b<=550 && end_w<trk_w);
+    let ab_d2=(bx-ax)*(bx-ax)+(by-ay)*(by-ay);
     let lay=0;
-    while lay<2 {
+    while lay<nlay {
         if common_lm&(1<<lay) {
-            let nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1<<lay,trk_w,ax,ay,bx,by,0,tmp);
+            let nseg=0;let qw=trk_w;
+            if !force_a && !force_b {
+                nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1<<lay,trk_w,ax,ay,bx,by,0,tmp);
+            }
+            let qw_try=trk_w;
+            if start_w<qw_try && (slm&(1<<lay)) {qw_try=start_w;}
+            if end_w<qw_try && (glm&(1<<lay)) {qw_try=end_w;}
+            if !nseg && qw_try<trk_w && ab_d2<=3240000 && puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<lay,ax,ay,bx,by,qw_try) {
+                store64(tmp,ax);store64(tmp+8,ay);store64(tmp+16,bx);store64(tmp+24,by);nseg=1;qw=qw_try;
+            }
             if nseg>0 {
                 let s=0;
                 while s<nseg {
-                    puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),trk_w,1<<lay,nid,nid_i,my_clr,ci);
+                    puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),qw,1<<lay,nid,nid_i,my_clr,ci);
                     s=s+1;
                 }
                 puppy_ar_free(same_pts,128*24);
@@ -1778,18 +2811,25 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
                 let d2=dx*dx+dy*dy;
                 if best_i<0 || d2<best_d2 {
                     best_i=si2;best_d2=d2;
-                    best_lay=1;if !(clm&1) {best_lay=2;}
+                    best_lay=1;
+                    let l2=0;while l2<nlay {if clm&(1<<l2) {best_lay=1<<l2;l2=nlay;}l2=l2+1;}
                 }
             }
             si2=si2+1;
         }
         if best_i>=0 {
             let sp=same_pts+best_i*24;
-            let nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,best_lay,trk_w,ax,ay,load64(sp),load64(sp+8),0,tmp);
+            let nseg=0;let qw=trk_w;
+            if !force_a && !force_b {
+                nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,best_lay,trk_w,ax,ay,load64(sp),load64(sp+8),0,tmp);
+            }
+            if !nseg && start_w<trk_w && (slm&best_lay) && best_d2<=3240000 && puppy_ar_seg_clear(ctx,nid_i,my_clr,best_lay,ax,ay,load64(sp),load64(sp+8),start_w) {
+                store64(tmp,ax);store64(tmp+8,ay);store64(tmp+16,load64(sp));store64(tmp+24,load64(sp+8));nseg=1;qw=start_w;
+            }
             if nseg>0 {
                 let s=0;
                 while s<nseg {
-                    puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),trk_w,best_lay,nid,nid_i,my_clr,ci);
+                    puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),qw,best_lay,nid,nid_i,my_clr,ci);
                     s=s+1;
                 }
                 puppy_ar_free(same_pts,128*24);
@@ -1817,8 +2857,9 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
     if gx1>bw-margin {gx1=bw-margin;}if gy1>bh-margin {gy1=bh-margin;}
     if gx1<=gx0+step_um || gy1<=gy0+step_um {puppy_ar_free(same_pts,128*24);return 0;}
 
+    let g_budget=3400;if full_board {g_budget=8500;}
     let nx=(gx1-gx0)/step_um+1;let ny=(gy1-gy0)/step_um+1;
-    while nx*ny>3800 && step_um<1400 {
+    while nx*ny>g_budget && step_um<1400 {
         step_um=step_um+150;
         nx=(gx1-gx0)/step_um+1;ny=(gy1-gy0)/step_um+1;
     }
@@ -1838,10 +2879,9 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
     }
     same_cnt=keep_sc;
 
-    // Rasterize obstacle clearances onto flags (bit 0=F.Cu clear, 1=B.Cu clear, 2=via clear, 3=near corridor)
-    // and collect local obstacle index lists overlapping the grid box
+    // Rasterize obstacle clearances onto flags (bits 0..3=F/B/In1/In2 clear, bit 4 (16)=via clear, bit 5 (32)=near corridor)
     let flags=puppy_ar_alloc(G);
-    let htw=trk_w/2;let vr=via_d/2;
+    let htw=trk_w/2;let vr=via_d/2;let evr=evd/2;
     let trk_margin=bclr+htw+25;let via_margin=bclr+vr+25;
     let cy=0;
     while cy<ny {
@@ -1849,9 +2889,9 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
         let cx=0;
         while cx<nx {
             let x=gx0+cx*step_um;
-            let fl=7;
+            let fl=all_lm|16;
             if x<trk_margin || x>bw-trk_margin || y<trk_margin || y>bh-trk_margin {fl=0;}
-            else if x<via_margin || x>bw-via_margin || y<via_margin || y>bh-via_margin {fl=3;}
+            else if x<via_margin || x>bw-via_margin || y<via_margin || y>bh-via_margin {fl=all_lm;}
             store8(flags+cy*nx+cx,fl);
             cx=cx+1;
         }
@@ -1877,8 +2917,8 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
             while ix<=ix1 {
                 let dx=(gx0+ix*step_um)-hx;let d2=dx*dx+dy2;
                 let cell=iy*nx+ix;let fl=load8(flags+cell);
-                if d2<md_t2 {fl=fl&(15-3);}
-                if d2<md_v2 {fl=fl&(15-4);}
+                if d2<md_t2 {fl=fl&(255-all_lm);}
+                if d2<md_v2 {fl=fl&(255-16);}
                 store8(flags+cell,fl);
                 ix=ix+1;
             }
@@ -1903,7 +2943,7 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
             let req=my_clr;let oc=load64(fp+48);if oc>req {req=oc;}
             let md_rect=htw+req+25;
             let md_ctr=htw+load64(fp+56)+req-50;if md_ctr<100 {md_ctr=100;}
-            let md_via=vr+req+40;
+            let md_via=vr+req+15;let md_evia=evr+req+15;
             let md_m=puppy_ar_max(md_rect,md_via);
             if wpx+hw+md_m>=ex0 && wpx-hw-md_m<=ex1 && wpy+hh+md_m>=ey0 && wpy-hh-md_m<=ey1 {
                 store64(loc_pads+loc_pc*8,pi);loc_pc=loc_pc+1;
@@ -1911,7 +2951,13 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
                 let ix1=puppy_ar_clamp((wpx+hw+md_m-gx0)/step_um+1,0,nx-1);
                 let iy0=puppy_ar_clamp((wpy-hh-md_m-gy0)/step_um,0,ny-1);
                 let iy1=puppy_ar_clamp((wpy+hh+md_m-gy0)/step_um+1,0,ny-1);
-                let mr2=md_rect*md_rect;let mc2=md_ctr*md_ctr;let mv2=md_via*md_via;
+                let mr2=md_rect*md_rect;let mc2=md_ctr*md_ctr;let mv2=md_via*md_via;let mev2=md_evia*md_evia;
+                let sa_p2=(start_w/2+50)*(start_w/2+50);
+                let sa_d=start_w/2+load64(fp+56)+req-100;if sa_d<100 {sa_d=100;}
+                let sa_c2=sa_d*sa_d;
+                let sb_p2=(end_w/2+50)*(end_w/2+50);
+                let sb_d=end_w/2+load64(fp+56)+req-100;if sb_d<100 {sb_d=100;}
+                let sb_c2=sb_d*sb_d;
                 let iy=iy0;
                 while iy<=iy1 {
                     let y=gy0+iy*step_um;
@@ -1921,11 +2967,16 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
                         let cell=iy*nx+ix;let fl=load8(flags+cell);
                         if fl {
                             let d2r=puppy_ar_pt_rect_dist2(wpx,wpy,hw,hh,x,y);
-                            if d2r<mr2 || (x-wpx)*(x-wpx)+(y-wpy)*(y-wpy)<mc2 {
-                                if plm&1 {fl=fl&(15-1);}
-                                if plm&2 {fl=fl&(15-2);}
+                            let d2c=(x-wpx)*(x-wpx)+(y-wpy)*(y-wpy);
+                            let blk_m=plm&all_lm;
+                            if d2r<mr2 || d2c<mc2 {
+                                if start_w<trk_w && (x-ax)*(x-ax)+(y-ay)*(y-ay)<=4840000 && d2r>=sa_p2 && d2c>=sa_c2 {blk_m=blk_m&(255-(slm&all_lm));}
+                                if end_w<trk_w && (x-bx)*(x-bx)+(y-by)*(y-by)<=4840000 && d2r>=sb_p2 && d2c>=sb_c2 {blk_m=blk_m&(255-(glm&all_lm));}
+                                fl=fl&(255-blk_m);
                             }
-                            if d2r<mv2 {fl=fl&(15-4);}
+                            let u_mv2=mv2;
+                            if (near_fp_a && (x-ax)*(x-ax)+(y-ay)*(y-ay)<=6250000) || (near_fp_b && (x-bx)*(x-bx)+(y-by)*(y-by)<=6250000) {u_mv2=mev2;}
+                            if d2r<u_mv2 {fl=fl&(255-16);}
                             store8(flags+cell,fl);
                         }
                         ix=ix+1;
@@ -1933,7 +2984,7 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
                     iy=iy+1;
                 }
             }
-        }else if plm!=3 {
+        }else if (plm&3)!=3 {
             let md_own=vr+120;
             if wpx+hw+md_own>=gx0 && wpx-hw-md_own<=gx1 && wpy+hh+md_own>=gy0 && wpy-hh-md_own<=gy1 {
                 let ix0=puppy_ar_clamp((wpx-hw-md_own-gx0)/step_um,0,nx-1);
@@ -1948,8 +2999,8 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
                     while ix<=ix1 {
                         let x=gx0+ix*step_um;
                         let cell=iy*nx+ix;let fl=load8(flags+cell);
-                        if (fl&4) && puppy_ar_pt_rect_dist2(wpx,wpy,hw,hh,x,y)<mo2 {
-                            store8(flags+cell,fl&(15-4));
+                        if (fl&16) && puppy_ar_pt_rect_dist2(wpx,wpy,hw,hh,x,y)<mo2 {
+                            store8(flags+cell,fl&(255-16));
                         }
                         ix=ix+1;
                     }
@@ -1970,7 +3021,9 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
             let sbx=load64(sg+16);let sby=load64(sg+24);
             let sw=load64(sg+32);let sl=load64(sg+40);
             let req=my_clr;let oc=load64(sg+72);if oc>req {req=oc;}
-            let md_trk=(trk_w+sw)/2+req+25;let md_via=vr+sw/2+req+25;
+            let md_trk=(trk_w+sw)/2+req+25;let md_via=vr+sw/2+req+10;let md_evia=evr+sw/2+req+10;
+            let md_sa=(start_w+sw)/2+req+10;if start_w<=200 && sw<=200 {md_sa=(start_w+sw)/2+req;}
+            let md_sb=(end_w+sw)/2+req+10;if end_w<=200 && sw<=200 {md_sb=(end_w+sw)/2+req;}
             let md_m=puppy_ar_max(md_trk,md_via);
             let smnx=sax;if sbx<smnx {smnx=sbx;}let smxx=sax;if sbx>smxx {smxx=sbx;}
             let smny=say;if sby<smny {smny=sby;}let smxy=say;if sby>smxy {smxy=sby;}
@@ -1980,7 +3033,8 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
                 let ix1=puppy_ar_clamp((smxx+md_m-gx0)/step_um+1,0,nx-1);
                 let iy0=puppy_ar_clamp((smny-md_m-gy0)/step_um,0,ny-1);
                 let iy1=puppy_ar_clamp((smxy+md_m-gy0)/step_um+1,0,ny-1);
-                let mt2=md_trk*md_trk;let mv2=md_via*md_via;
+                let mt2=md_trk*md_trk;let mv2=md_via*md_via;let mev2=md_evia*md_evia;
+                let msa2=md_sa*md_sa;let msb2=md_sb*md_sb;
                 let iy=iy0;
                 while iy<=iy1 {
                     let y=gy0+iy*step_um;
@@ -1990,11 +3044,15 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
                         let cell=iy*nx+ix;let fl=load8(flags+cell);
                         if fl {
                             let d2=puppy_pcb_seg_pt_dist2(x,y,sax,say,sbx,sby);
+                            let blk_m=sl&all_lm;
                             if d2<mt2 {
-                                if sl&1 {fl=fl&(15-1);}
-                                if sl&2 {fl=fl&(15-2);}
+                                if start_w<trk_w && (x-ax)*(x-ax)+(y-ay)*(y-ay)<=4840000 && d2>=msa2 {blk_m=blk_m&(255-(slm&all_lm));}
+                                if end_w<trk_w && (x-bx)*(x-bx)+(y-by)*(y-by)<=4840000 && d2>=msb2 {blk_m=blk_m&(255-(glm&all_lm));}
+                                fl=fl&(255-blk_m);
                             }
-                            if d2<mv2 {fl=fl&(15-4);}
+                            let u_mv2=mv2;
+                            if (near_fp_a && (x-ax)*(x-ax)+(y-ay)*(y-ay)<=6250000) || (near_fp_b && (x-bx)*(x-bx)+(y-by)*(y-by)<=6250000) {u_mv2=mev2;}
+                            if d2<u_mv2 {fl=fl&(255-16);}
                             store8(flags+cell,fl);
                         }
                         ix=ix+1;
@@ -2014,7 +3072,8 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
         if load64(vp+56)!=nid_i {
             let vx=load64(vp);let vy=load64(vp+8);let vr_o=load64(vp+16);
             let req=my_clr;let oc=load64(vp+64);if oc>req {req=oc;}
-            let md_trk=htw+vr_o+req+25;let md_via=vr+vr_o+req+25;
+            let md_trk=htw+vr_o+req+25;let md_via=vr+vr_o+req+10;let md_evia=evr+vr_o+req+10;
+            let md_sa=start_w/2+vr_o+req+15;let md_sb=end_w/2+vr_o+req+15;
             let md_m=puppy_ar_max(md_trk,md_via);
             if vx+md_m>=ex0 && vx-md_m<=ex1 && vy+md_m>=ey0 && vy-md_m<=ey1 {
                 store64(loc_vias+loc_vc*8,vi);loc_vc=loc_vc+1;
@@ -2022,16 +3081,24 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
                 let ix1=puppy_ar_clamp((vx+md_m-gx0)/step_um+1,0,nx-1);
                 let iy0=puppy_ar_clamp((vy-md_m-gy0)/step_um,0,ny-1);
                 let iy1=puppy_ar_clamp((vy+md_m-gy0)/step_um+1,0,ny-1);
-                let mt2=md_trk*md_trk;let mv2=md_via*md_via;
+                let mt2=md_trk*md_trk;let mv2=md_via*md_via;let mev2=md_evia*md_evia;
+                let msa2=md_sa*md_sa;let msb2=md_sb*md_sb;
                 let iy=iy0;
                 while iy<=iy1 {
-                    let dy=(gy0+iy*step_um)-vy;let dy2=dy*dy;
+                    let y=gy0+iy*step_um;let dy=y-vy;let dy2=dy*dy;
                     let ix=ix0;
                     while ix<=ix1 {
-                        let dx=(gx0+ix*step_um)-vx;let d2=dx*dx+dy2;
+                        let x=gx0+ix*step_um;let dx=x-vx;let d2=dx*dx+dy2;
                         let cell=iy*nx+ix;let fl=load8(flags+cell);
-                        if d2<mt2 {fl=fl&(15-3);}
-                        if d2<mv2 {fl=fl&(15-4);}
+                        if d2<mt2 {
+                            let blk_m=all_lm;
+                            if start_w<trk_w && (x-ax)*(x-ax)+(y-ay)*(y-ay)<=4840000 && d2>=msa2 {blk_m=blk_m&(255-(slm&all_lm));}
+                            if end_w<trk_w && (x-bx)*(x-bx)+(y-by)*(y-by)<=4840000 && d2>=msb2 {blk_m=blk_m&(255-(glm&all_lm));}
+                            fl=fl&(255-blk_m);
+                        }
+                        let u_mv2=mv2;
+                        if (near_fp_a && (x-ax)*(x-ax)+(y-ay)*(y-ay)<=6250000) || (near_fp_b && (x-bx)*(x-bx)+(y-by)*(y-by)<=6250000) {u_mv2=mev2;}
+                        if d2<u_mv2 {fl=fl&(255-16);}
                         store8(flags+cell,fl);
                         ix=ix+1;
                     }
@@ -2063,7 +3130,7 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
                         let x=gx0+ix*step_um;
                         let cell=iy*nx+ix;
                         if puppy_pcb_seg_pt_dist2(x,y,cx0,cy0,cx1,cy1)<=12250000 {
-                            store8(flags+cell,load8(flags+cell)|8);
+                            store8(flags+cell,load8(flags+cell)|32);
                         }
                         ix=ix+1;
                     }
@@ -2074,24 +3141,31 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
         }
     }
 
-    let S=G*2+2;
-    let START_ST=G*2;let GOAL_ST=G*2+1;
+    let S=G*nlay+2;
+    let START_ST=G*nlay;let GOAL_ST=G*nlay+1;
     let INF=0x3fffffffffffffff;
     let g_cost=puppy_ar_alloc(S*8);
     let p_state=puppy_ar_alloc(S*8);
-    let p_via=puppy_ar_alloc(S); // 1 if reached start via escape (pad_a -> via -> B.Cu grid)
+    let p_via=puppy_ar_alloc(S); // 0=direct, 1+orig_lay=via from SMD pad on orig_lay
+    let p_sx=puppy_ar_alloc(S*8); // start pad anchor X (0 => ax)
+    let p_sy=puppy_ar_alloc(S*8); // start pad anchor Y (0 => ay)
+    let p_ex=puppy_ar_alloc(S*8); // intermediate escape point X if 2-step fanout
+    let p_ey=puppy_ar_alloc(S*8); // intermediate escape point Y if 2-step fanout
+    let p_mx=puppy_ar_alloc(S*8); // optional 2-hop elbow X
+    let p_my=puppy_ar_alloc(S*8); // optional 2-hop elbow Y
     let closed=puppy_ar_alloc(S);
     let heap_cap=S*4+64;
     let heap=puppy_ar_alloc(heap_cap*16);
     let hcnt=m_take(8);store64(hcnt,0);
     let i=0;while i<S {store64(g_cost+i*8,INF);store64(p_state+i*8,-1);i=i+1;}
 
-    // Seed states reachable from exact pad_a center (direct + SMD fanout via if F.Cu blocked)
-    let reach=puppy_ar_max(step_um*3,2000);
+    // Seed states reachable from exact pad_a center (direct + SMD fanout via onto any layer)
+    let reach=puppy_ar_max(step_um*3,2400);
     let sx0=puppy_ar_clamp((ax-reach-gx0)/step_um,0,nx-1);
     let sx1=puppy_ar_clamp((ax+reach-gx0)/step_um,0,nx-1);
     let sy0=puppy_ar_clamp((ay-reach-gy0)/step_um,0,ny-1);
     let sy1=puppy_ar_clamp((ay+reach-gy0)/step_um,0,ny-1);
+    let seeded_cnt=0;let via_seeded=0;
     let iy=sy0;
     while iy<=sy1 {
         let y=gy0+iy*step_um;
@@ -2102,27 +3176,50 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
             if d2<=reach*reach {
                 let d=puppy_pcb_isqrt(d2);
                 let l=0;
-                while l<2 {
+                while l<nlay {
                     if (slm&(1<<l)) && (fl&(1<<l)) {
-                        if (x==ax && y==ay) || puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1<<l,trk_w,ax,ay,x,y,1,tmp)>0 {
-                            let st=cell*2+l;
+                        let ok_s=(x==ax && y==ay);
+                        if !ok_s && force_a && d2<=3240000 {ok_s=puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<l,ax,ay,x,y,start_w);}
+                        if !ok_s && !force_a {
+                            ok_s=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1<<l,trk_w,ax,ay,x,y,1,tmp)>0;
+                            if !ok_s && start_w<trk_w && d2<=3240000 && puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<l,ax,ay,x,y,start_w) {ok_s=1;}
+                        }
+                        if ok_s {
+                            let st=cell*nlay+l;
                             if d<load64(g_cost+st*8) {
                                 store64(g_cost+st*8,d);store64(p_state+st*8,START_ST);
                                 let h=puppy_pcb_isqrt((bx-x)*(bx-x)+(by-y)*(by-y));
-                                puppy_ar_heap_push(heap,hcnt,d+h,st);
+                                puppy_ar_heap_push(heap,hcnt,d+(h*h_num)/h_den,st);
+                                seeded_cnt=seeded_cnt+1;
                             }
                         }
                     }
                     l=l+1;
                 }
-                // SMD F.Cu pad fanout + via into B.Cu seed when F.Cu congested
-                if slm==1 && (fl&2) && (fl&4) && d2<=4840000 {
-                    if (x==ax && y==ay) || puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1,trk_w,ax,ay,x,y,1,tmp)>0 {
-                        let st=cell*2+1;let cg=d+4200;
-                        if cg<load64(g_cost+st*8) {
-                            store64(g_cost+st*8,cg);store64(p_state+st*8,START_ST);store8(p_via+st,1);
-                            let h=puppy_pcb_isqrt((bx-x)*(bx-x)+(by-y)*(by-y));
-                            puppy_ar_heap_push(heap,hcnt,cg+h,st);
+                // SMD pad fanout + via onto any other clear layer
+                if (slm&3)!=3 && (fl&16) && d2<=4840000 {
+                    let orig_l=0;if !(slm&1) {orig_l=1;}
+                    let ok_v=(x==ax && y==ay);
+                    if !ok_v && force_a && d2<=3240000 {ok_v=puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<orig_l,ax,ay,x,y,start_w);}
+                    if !ok_v && !force_a {
+                        ok_v=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1<<orig_l,trk_w,ax,ay,x,y,1,tmp)>0;
+                        if !ok_v && start_w<trk_w && d2<=3240000 && puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<orig_l,ax,ay,x,y,start_w) {ok_v=1;}
+                    }
+                    if ok_v {
+                        let tl=0;
+                        while tl<nlay {
+                            if tl!=orig_l && (fl&(1<<tl)) {
+                                let st=cell*nlay+tl;let cg=d+4200;
+                                if tl==2 {cg=cg+100;}
+                                if cg<load64(g_cost+st*8) {
+                                    store64(g_cost+st*8,cg);store64(p_state+st*8,START_ST);
+                                    store8(p_via+st,1+orig_l);
+                                    let h=puppy_pcb_isqrt((bx-x)*(bx-x)+(by-y)*(by-y));
+                                    puppy_ar_heap_push(heap,hcnt,cg+(h*h_num)/h_den,st);
+                                    seeded_cnt=seeded_cnt+1;via_seeded=via_seeded+1;
+                                }
+                            }
+                            tl=tl+1;
                         }
                     }
                 }
@@ -2132,6 +3229,316 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
         iy=iy+1;
     }
 
+    // Pad-length-aware 8-direction 2-step escape fanout for pad_a (testing center and +-tip along long axis)
+    if (near_fp_a || !seeded_cnt || (nlay==4 && !via_seeded)) && (slm&3)!=3 {
+        let orig_l=0;if !(slm&1) {orig_l=1;}
+        let ol_m=1<<orig_l;
+        let plong_a=puppy_ar_max(hw_a,hh_a);
+        let tip_a=puppy_ar_min(plong_a-80,400);if tip_a<100 {tip_a=0;}
+        let n_anc=1;if tip_a>0 {n_anc=3;}
+        let erads=m_take(48);
+        store64(erads,750);store64(erads+8,1100);store64(erads+16,1600);
+        store64(erads+24,450);store64(erads+32,2200);store64(erads+40,250);
+        let anc_i=0;
+        while anc_i<n_anc && (seeded_cnt<24 || (nlay==4 && via_seeded<8)) {
+            let sax=ax;let say=ay;
+            if anc_i==1 {if hh_a>=hw_a {say=ay+tip_a;}else {sax=ax+tip_a;}}
+            else if anc_i==2 {if hh_a>=hw_a {say=ay-tip_a;}else {sax=ax-tip_a;}}
+            let eri=0;
+            while eri<6 && (seeded_cnt<24 || (nlay==4 && via_seeded<8)) {
+                let er=load64(erads+eri*8);
+                if !(start_w<trk_w && er>2400) {
+                    let edir=0;
+                    while edir<9 && (seeded_cnt<24 || (nlay==4 && via_seeded<8)) {
+                        let eax=sax;let eay=say;let d45=(er*707)/1000;
+                        if edir==8 {eax=sax+(esc_dx_a*er)/1000;eay=say+(esc_dy_a*er)/1000;}
+                        else if hh_a>=hw_a {
+                            if edir==0 {eay=say+er;}else if edir==1 {eay=say-er;}
+                            else if edir==2 {eax=sax+er;}else if edir==3 {eax=sax-er;}
+                            else if edir==4 {eax=sax+d45;eay=say+d45;}else if edir==5 {eax=sax-d45;eay=say+d45;}
+                            else if edir==6 {eax=sax+d45;eay=say-d45;}else {eax=sax-d45;eay=say-d45;}
+                        }else {
+                            if edir==0 {eax=sax+er;}else if edir==1 {eax=sax-er;}
+                            else if edir==2 {eay=say+er;}else if edir==3 {eay=say-er;}
+                            else if edir==4 {eax=sax+d45;eay=say+d45;}else if edir==5 {eax=sax-d45;eay=say+d45;}
+                            else if edir==6 {eax=sax+d45;eay=say-d45;}else {eax=sax-d45;eay=say-d45;}
+                        }
+                        if puppy_ar_seg_clear(ctx,nid_i,my_clr,ol_m,sax,say,eax,eay,start_w) {
+                            let icx0=puppy_ar_clamp((eax-gx0+step_um/2)/step_um,0,nx-1);
+                            let icy0=puppy_ar_clamp((eay-gy0+step_um/2)/step_um,0,ny-1);
+                            let via_ok=puppy_ar_via_clear(ctx,nid_i,my_clr,eax,eay,evd,1);
+                            let oy=-1;
+                            while oy<=1 {
+                                let nyc=icy0+oy;
+                                if nyc>=0 && nyc<ny {
+                                    let ox=-1;
+                                    while ox<=1 {
+                                        let nxc=icx0+ox;
+                                        if nxc>=0 && nxc<nx {
+                                            let cell=nyc*nx+nxc;let fl=load8(flags+cell);
+                                            let gx_c=gx0+nxc*step_um;let gy_c=gy0+nyc*step_um;
+                                            let sd=puppy_pcb_isqrt((gx_c-eax)*(gx_c-eax)+(gy_c-eay)*(gy_c-eay));
+                                            let seg_w_c=trk_w;
+                                            if start_w<trk_w && (eax-ax)*(eax-ax)+(eay-ay)*(eay-ay)<=4840000
+                                                && (gx_c-ax)*(gx_c-ax)+(gy_c-ay)*(gy_c-ay)<=4840000 {seg_w_c=start_w;}
+                                            if (fl&ol_m) && puppy_ar_seg_clear(ctx,nid_i,my_clr,ol_m,eax,eay,gx_c,gy_c,seg_w_c) {
+                                                let st=cell*nlay+orig_l;let cg=er+sd;
+                                                if cg<load64(g_cost+st*8) {
+                                                    store64(g_cost+st*8,cg);store64(p_state+st*8,START_ST);
+                                                    store64(p_sx+st*8,sax);store64(p_sy+st*8,say);
+                                                    store64(p_ex+st*8,eax);store64(p_ey+st*8,eay);
+                                                    store64(p_mx+st*8,0);store64(p_my+st*8,0);
+                                                    let h=puppy_pcb_isqrt((bx-gx_c)*(bx-gx_c)+(by-gy_c)*(by-gy_c));
+                                                    puppy_ar_heap_push(heap,hcnt,cg+(h*h_num)/h_den,st);
+                                                    seeded_cnt=seeded_cnt+1;
+                                                }
+                                            }
+                                            if via_ok {
+                                                let tl=0;
+                                                while tl<nlay {
+                                                    if tl!=orig_l && (fl&(1<<tl)) && puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<tl,eax,eay,gx_c,gy_c,trk_w) {
+                                                        let st=cell*nlay+tl;let cg=er+sd+4200;
+                                                        if tl==2 {cg=cg+100;}
+                                                        if cg<load64(g_cost+st*8) {
+                                                            store64(g_cost+st*8,cg);store64(p_state+st*8,START_ST);
+                                                            store8(p_via+st,1+orig_l);
+                                                            store64(p_sx+st*8,sax);store64(p_sy+st*8,say);
+                                                            store64(p_ex+st*8,eax);store64(p_ey+st*8,eay);
+                                                            store64(p_mx+st*8,0);store64(p_my+st*8,0);
+                                                            let h=puppy_pcb_isqrt((bx-gx_c)*(bx-gx_c)+(by-gy_c)*(by-gy_c));
+                                                            puppy_ar_heap_push(heap,hcnt,cg+(h*h_num)/h_den,st);
+                                                            seeded_cnt=seeded_cnt+1;via_seeded=via_seeded+1;
+                                                        }
+                                                    }
+                                                    tl=tl+1;
+                                                }
+                                            }
+                                        }
+                                        ox=ox+1;
+                                    }
+                                }
+                                oy=oy+1;
+                            }
+                        }
+                        edir=edir+1;
+                    }
+                }
+                eri=eri+1;
+            }
+            anc_i=anc_i+1;
+        }
+        // 2-hop angled fanout when fine-pitch pad needs to step out past neighbors to drop a via
+        if near_fp_a && via_seeded<4 && nlay==4 {
+            let s1_dists=m_take(16);store64(s1_dists,350);store64(s1_dists+8,650);
+            let s2_dists=m_take(24);store64(s2_dists,500);store64(s2_dists+8,900);store64(s2_dists+16,1400);
+            let anc2=0;
+            while anc2<n_anc && via_seeded<4 {
+                let sax=ax;let say=ay;
+                if anc2==1 {if hh_a>=hw_a {say=ay+tip_a;}else {sax=ax+tip_a;}}
+                else if anc2==2 {if hh_a>=hw_a {say=ay-tip_a;}else {sax=ax-tip_a;}}
+                let s1i=0;
+                while s1i<2 && via_seeded<4 {
+                    let d1=load64(s1_dists+s1i*8);
+                    let dir1=0;
+                    while dir1<4 && via_seeded<4 {
+                        let mx=sax;let my=say;
+                        if hh_a>=hw_a {
+                            if dir1==0 {my=say+d1;}else if dir1==1 {my=say-d1;}
+                            else if dir1==2 {mx=sax+d1;}else {mx=sax-d1;}
+                        }else {
+                            if dir1==0 {mx=sax+d1;}else if dir1==1 {mx=sax-d1;}
+                            else if dir1==2 {my=say+d1;}else {my=say-d1;}
+                        }
+                        if puppy_ar_seg_clear(ctx,nid_i,my_clr,ol_m,sax,say,mx,my,start_w) {
+                            let s2i=0;
+                            while s2i<3 && via_seeded<4 {
+                                let d2=load64(s2_dists+s2i*8);let d45=(d2*707)/1000;
+                                let dir2=0;
+                                while dir2<8 && via_seeded<4 {
+                                    let eax=mx;let eay=my;
+                                    if dir2==0 {eax=mx+d2;}else if dir2==1 {eax=mx-d2;}
+                                    else if dir2==2 {eay=my+d2;}else if dir2==3 {eay=my-d2;}
+                                    else if dir2==4 {eax=mx+d45;eay=my+d45;}else if dir2==5 {eax=mx-d45;eay=my+d45;}
+                                    else if dir2==6 {eax=mx+d45;eay=my-d45;}else {eax=mx-d45;eay=my-d45;}
+                                    if (eax-ax)*(eax-ax)+(eay-ay)*(eay-ay)<=5760000
+                                        && puppy_ar_seg_clear(ctx,nid_i,my_clr,ol_m,mx,my,eax,eay,start_w)
+                                        && puppy_ar_via_clear(ctx,nid_i,my_clr,eax,eay,evd,1) {
+                                        let icx0=puppy_ar_clamp((eax-gx0+step_um/2)/step_um,0,nx-1);
+                                        let icy0=puppy_ar_clamp((eay-gy0+step_um/2)/step_um,0,ny-1);
+                                        let oy=-1;
+                                        while oy<=1 {
+                                            let nyc=icy0+oy;
+                                            if nyc>=0 && nyc<ny {
+                                                let ox=-1;
+                                                while ox<=1 {
+                                                    let nxc=icx0+ox;
+                                                    if nxc>=0 && nxc<nx {
+                                                        let cell=nyc*nx+nxc;let fl=load8(flags+cell);
+                                                        let gx_c=gx0+nxc*step_um;let gy_c=gy0+nyc*step_um;
+                                                        let sd=puppy_pcb_isqrt((gx_c-eax)*(gx_c-eax)+(gy_c-eay)*(gy_c-eay));
+                                                        let tl=0;
+                                                        while tl<nlay {
+                                                            if tl!=orig_l && (fl&(1<<tl)) && puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<tl,eax,eay,gx_c,gy_c,trk_w) {
+                                                                let st=cell*nlay+tl;let cg=d1+d2+sd+4400;
+                                                                if tl==2 {cg=cg+100;}
+                                                                if cg<load64(g_cost+st*8) {
+                                                                    store64(g_cost+st*8,cg);store64(p_state+st*8,START_ST);
+                                                                    store8(p_via+st,1+orig_l);
+                                                                    store64(p_sx+st*8,sax);store64(p_sy+st*8,say);
+                                                                    store64(p_mx+st*8,mx);store64(p_my+st*8,my);
+                                                                    store64(p_ex+st*8,eax);store64(p_ey+st*8,eay);
+                                                                    let h=puppy_pcb_isqrt((bx-gx_c)*(bx-gx_c)+(by-gy_c)*(by-gy_c));
+                                                                    puppy_ar_heap_push(heap,hcnt,cg+(h*h_num)/h_den,st);
+                                                                    seeded_cnt=seeded_cnt+1;via_seeded=via_seeded+1;
+                                                                }
+                                                            }
+                                                            tl=tl+1;
+                                                        }
+                                                    }
+                                                    ox=ox+1;
+                                                }
+                                            }
+                                            oy=oy+1;
+                                        }
+                                    }
+                                    dir2=dir2+1;
+                                }
+                                s2i=s2i+1;
+                            }
+                        }
+                        dir1=dir1+1;
+                    }
+                    s1i=s1i+1;
+                }
+                anc2=anc2+1;
+            }
+        }
+    }
+
+    if !seeded_cnt {
+        puppy_ar_free(loc_pads,puppy_ar_max(pc,1)*8);
+        puppy_ar_free(loc_segs,puppy_ar_max(sc,1)*8);
+        puppy_ar_free(loc_vias,puppy_ar_max(vc,1)*8);
+        puppy_ar_free(same_pts,128*24);
+        puppy_ar_free(flags,G);puppy_ar_free(g_cost,S*8);
+        puppy_ar_free(p_state,S*8);puppy_ar_free(p_via,S);
+        puppy_ar_free(p_sx,S*8);puppy_ar_free(p_sy,S*8);
+        puppy_ar_free(p_ex,S*8);puppy_ar_free(p_ey,S*8);
+        puppy_ar_free(p_mx,S*8);puppy_ar_free(p_my,S*8);
+        puppy_ar_free(closed,S);puppy_ar_free(heap,heap_cap*16);
+        return 0;
+    }
+
+    // Precompute pad-length-aware 8-direction goal escape anchors for SMD pad_b (testing center and +-tip)
+    let g_esc=m_take(1536); // up to 24 * 64 bytes: [ebx, eby, lay_mask, via_orig_l, gtx, gty, gmx, gmy]
+    let g_esc_cnt=0;
+    let g_fcu_cnt=0;let g_via_cnt=0;
+    if (glm&3)!=3 {
+        let g_orig_l=0;if !(glm&1) {g_orig_l=1;}
+        let gol_m=1<<g_orig_l;
+        let plong_b=puppy_ar_max(hw_b,hh_b);
+        let tip_b=puppy_ar_min(plong_b-80,400);if tip_b<100 {tip_b=0;}
+        let gn_anc=1;if tip_b>0 {gn_anc=3;}
+        let grads=m_take(48);
+        store64(grads,750);store64(grads+8,1100);store64(grads+16,1600);
+        store64(grads+24,450);store64(grads+32,2200);store64(grads+40,250);
+        let ganc=0;
+        while ganc<gn_anc && g_esc_cnt<20 && (g_fcu_cnt<6 || (nlay==4 && g_via_cnt<8)) {
+            let gtx=bx;let gty=by;
+            if ganc==1 {if hh_b>=hw_b {gty=by+tip_b;}else {gtx=bx+tip_b;}}
+            else if ganc==2 {if hh_b>=hw_b {gty=by-tip_b;}else {gtx=bx-tip_b;}}
+            let gri=0;
+            while gri<6 && g_esc_cnt<20 && (g_fcu_cnt<6 || (nlay==4 && g_via_cnt<8)) {
+                let gr=load64(grads+gri*8);
+                if !(end_w<trk_w && gr>2400) {
+                    let gdir=0;
+                    while gdir<9 && g_esc_cnt<20 && (g_fcu_cnt<6 || (nlay==4 && g_via_cnt<8)) {
+                        let ebx=gtx;let eby=gty;let d45=(gr*707)/1000;
+                        if gdir==8 {ebx=gtx+(esc_dx_b*gr)/1000;eby=gty+(esc_dy_b*gr)/1000;}
+                        else if hh_b>=hw_b {
+                            if gdir==0 {eby=gty+gr;}else if gdir==1 {eby=gty-gr;}
+                            else if gdir==2 {ebx=gtx+gr;}else if gdir==3 {ebx=gtx-gr;}
+                            else if gdir==4 {ebx=gtx+d45;eby=gty+d45;}else if gdir==5 {ebx=gtx-d45;eby=gty+d45;}
+                            else if gdir==6 {ebx=gtx+d45;eby=gty-d45;}else {ebx=gtx-d45;eby=gty-d45;}
+                        }else {
+                            if gdir==0 {ebx=gtx+gr;}else if gdir==1 {ebx=gtx-gr;}
+                            else if gdir==2 {eby=gty+gr;}else if gdir==3 {eby=gty-gr;}
+                            else if gdir==4 {ebx=gtx+d45;eby=gty+d45;}else if gdir==5 {ebx=gtx-d45;eby=gty+d45;}
+                            else if gdir==6 {ebx=gtx+d45;eby=gty-d45;}else {ebx=gtx-d45;eby=gty-d45;}
+                        }
+                        if puppy_ar_seg_clear(ctx,nid_i,my_clr,gol_m,ebx,eby,gtx,gty,end_w) {
+                            if g_fcu_cnt<6 && g_esc_cnt<20 {
+                                let gp=g_esc+g_esc_cnt*64;g_esc_cnt=g_esc_cnt+1;g_fcu_cnt=g_fcu_cnt+1;
+                                store64(gp,ebx);store64(gp+8,eby);store64(gp+16,gol_m);store64(gp+24,-1);
+                                store64(gp+32,gtx);store64(gp+40,gty);store64(gp+48,0);store64(gp+56,0);
+                            }
+                            if g_esc_cnt<22 && g_via_cnt<12 && puppy_ar_via_clear(ctx,nid_i,my_clr,ebx,eby,evd,1) {
+                                let gp2=g_esc+g_esc_cnt*64;g_esc_cnt=g_esc_cnt+1;g_via_cnt=g_via_cnt+1;
+                                store64(gp2,ebx);store64(gp2+8,eby);store64(gp2+16,all_lm-gol_m);store64(gp2+24,g_orig_l);
+                                store64(gp2+32,gtx);store64(gp2+40,gty);store64(gp2+48,0);store64(gp2+56,0);
+                            }
+                        }
+                        gdir=gdir+1;
+                    }
+                }
+                gri=gri+1;
+            }
+            ganc=ganc+1;
+        }
+        // 2-hop angled goal fanout for fine-pitch pad_b
+        if near_fp_b && g_via_cnt<6 && g_esc_cnt<24 && nlay==4 {
+            let s1_dists=m_take(16);store64(s1_dists,350);store64(s1_dists+8,650);
+            let s2_dists=m_take(24);store64(s2_dists,500);store64(s2_dists+8,900);store64(s2_dists+16,1400);
+            let ganc2=0;
+            while ganc2<gn_anc && g_via_cnt<6 && g_esc_cnt<24 {
+                let gtx=bx;let gty=by;
+                if ganc2==1 {if hh_b>=hw_b {gty=by+tip_b;}else {gtx=bx+tip_b;}}
+                else if ganc2==2 {if hh_b>=hw_b {gty=by-tip_b;}else {gtx=bx-tip_b;}}
+                let s1i=0;
+                while s1i<2 && g_via_cnt<6 && g_esc_cnt<24 {
+                    let d1=load64(s1_dists+s1i*8);
+                    let dir1=0;
+                    while dir1<4 && g_via_cnt<6 && g_esc_cnt<24 {
+                        let gmx=gtx;let gmy=gty;
+                        if hh_b>=hw_b {
+                            if dir1==0 {gmy=gty+d1;}else if dir1==1 {gmy=gty-d1;}
+                            else if dir1==2 {gmx=gtx+d1;}else {gmx=gtx-d1;}
+                        }else {
+                            if dir1==0 {gmx=gtx+d1;}else if dir1==1 {gmx=gtx-d1;}
+                            else if dir1==2 {gmy=gty+d1;}else {gmy=gty-d1;}
+                        }
+                        if puppy_ar_seg_clear(ctx,nid_i,my_clr,gol_m,gtx,gty,gmx,gmy,end_w) {
+                            let s2i=0;
+                            while s2i<3 && g_via_cnt<6 && g_esc_cnt<24 {
+                                let d2=load64(s2_dists+s2i*8);let d45=(d2*707)/1000;
+                                let dir2=0;
+                                while dir2<8 && g_via_cnt<6 && g_esc_cnt<24 {
+                                    let ebx=gmx;let eby=gmy;
+                                    if dir2==0 {ebx=gmx+d2;}else if dir2==1 {ebx=gmx-d2;}
+                                    else if dir2==2 {eby=gmy+d2;}else if dir2==3 {eby=gmy-d2;}
+                                    else if dir2==4 {ebx=gmx+d45;eby=gmy+d45;}else if dir2==5 {ebx=gmx-d45;eby=gmy+d45;}
+                                    else if dir2==6 {ebx=gmx+d45;eby=gmy-d45;}else {ebx=gmx-d45;eby=gmy-d45;}
+                                    if (ebx-bx)*(ebx-bx)+(eby-by)*(eby-by)<=5760000
+                                        && puppy_ar_seg_clear(ctx,nid_i,my_clr,gol_m,gmx,gmy,ebx,eby,end_w)
+                                        && puppy_ar_via_clear(ctx,nid_i,my_clr,ebx,eby,evd,1) {
+                                        let gp2=g_esc+g_esc_cnt*64;g_esc_cnt=g_esc_cnt+1;g_via_cnt=g_via_cnt+1;
+                                        store64(gp2,ebx);store64(gp2+8,eby);store64(gp2+16,all_lm-gol_m);store64(gp2+24,g_orig_l);
+                                        store64(gp2+32,gtx);store64(gp2+40,gty);store64(gp2+48,gmx);store64(gp2+56,gmy);
+                                    }
+                                    dir2=dir2+1;
+                                }
+                                s2i=s2i+1;
+                            }
+                        }
+                        dir1=dir1+1;
+                    }
+                    s1i=s1i+1;
+                }
+                ganc2=ganc2+1;
+            }
+        }
+    }
+
     let diag_step=(step_um*1414)/1000;
     let dxs=m_take(64);let dys=m_take(64);
     store64(dxs,1);store64(dys,0); store64(dxs+8,-1);store64(dys+8,0);
@@ -2139,17 +3546,18 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
     store64(dxs+32,1);store64(dys+32,1); store64(dxs+40,-1);store64(dys+40,1);
     store64(dxs+48,1);store64(dys+48,-1); store64(dxs+56,-1);store64(dys+56,-1);
 
-    let goal_x=bx;let goal_y=by;let goal_via_drop=0;
+    let goal_x=bx;let goal_y=by;let goal_ex=0;let goal_ey=0;let goal_mx=0;let goal_my=0;let goal_via_lay=-1;
     let cur_ptr=m_take(8);let pops=0;let solved=0;
-    let greach=puppy_ar_max(step_um*3,2000);
+    let greach=puppy_ar_max(step_um*4,3000);
+    let max_pops=8000;if full_board {max_pops=20000;}
 
-    while load64(hcnt)>0 && pops<10000 {
+    while load64(hcnt)>0 && pops<max_pops {
         puppy_ar_heap_pop(heap,hcnt,cur_ptr);
         let cur=load64(cur_ptr);
         if cur==GOAL_ST {solved=1;store64(hcnt,0);}
         else if !load8(closed+cur) {
             store8(closed+cur,1);pops=pops+1;
-            let cell=cur/2;let lay=cur%2;
+            let cell=cur/nlay;let lay=cur%nlay;
             let cx=cell%nx;let cy2=cell/nx;
             let x=gx0+cx*step_um;let y=gy0+cy2*step_um;
             let cg=load64(g_cost+cur*8);let lm=1<<lay;
@@ -2158,21 +3566,63 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
             let db2=(bx-x)*(bx-x)+(by-y)*(by-y);
             if db2<=greach*greach {
                 let db=puppy_pcb_isqrt(db2);
-                if (glm&lm) && ((x==bx && y==by) || puppy_ar_try_route_2pt(ctx,nid_i,my_clr,lm,trk_w,x,y,bx,by,1,tmp)>0) {
-                    if cg+db<load64(g_cost+GOAL_ST*8) {
+                if glm&lm {
+                    let ok_g=(x==bx && y==by);
+                    if !ok_g && force_b && db2<=3240000 {ok_g=puppy_ar_seg_clear(ctx,nid_i,my_clr,lm,x,y,bx,by,end_w);}
+                    if !ok_g && !force_b {
+                        ok_g=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,lm,trk_w,x,y,bx,by,1,tmp)>0;
+                        if !ok_g && end_w<trk_w && db2<=3240000 && puppy_ar_seg_clear(ctx,nid_i,my_clr,lm,x,y,bx,by,end_w) {ok_g=1;}
+                    }
+                    if ok_g && cg+db<load64(g_cost+GOAL_ST*8) {
                         store64(g_cost+GOAL_ST*8,cg+db);store64(p_state+GOAL_ST*8,cur);
-                        goal_x=bx;goal_y=by;goal_via_drop=0;
+                        goal_x=bx;goal_y=by;goal_ex=0;goal_ey=0;goal_via_lay=-1;
                         puppy_ar_heap_push(heap,hcnt,cg+db,GOAL_ST);
                     }
-                }else if !(glm&lm) && (load8(flags+cell)&4) && (glm&(1<<(1-lay))) {
-                    if (x==bx && y==by) || puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1<<(1-lay),trk_w,x,y,bx,by,1,tmp)>0 {
+                }else if load8(flags+cell)&16 {
+                    let g_end_l=0;if !(glm&1) {g_end_l=1;}
+                    if glm&(1<<g_end_l) {
+                        let ok_g=(x==bx && y==by);
+                        if !ok_g && force_b && db2<=3240000 {ok_g=puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<g_end_l,x,y,bx,by,end_w);}
+                        if !ok_g && !force_b {
+                            ok_g=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1<<g_end_l,trk_w,x,y,bx,by,1,tmp)>0;
+                            if !ok_g && end_w<trk_w && db2<=3240000 && puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<g_end_l,x,y,bx,by,end_w) {ok_g=1;}
+                        }
                         let gtot=cg+db+4200;
-                        if gtot<load64(g_cost+GOAL_ST*8) {
+                        if ok_g && gtot<load64(g_cost+GOAL_ST*8) {
                             store64(g_cost+GOAL_ST*8,gtot);store64(p_state+GOAL_ST*8,cur);
-                            goal_x=bx;goal_y=by;goal_via_drop=1;
+                            goal_x=bx;goal_y=by;goal_ex=0;goal_ey=0;goal_via_lay=g_end_l;
                             puppy_ar_heap_push(heap,hcnt,gtot,GOAL_ST);
                         }
                     }
+                }
+            }
+            if g_esc_cnt>0 && db2<=(greach+2500)*(greach+2500) {
+                let gei=0;
+                while gei<g_esc_cnt {
+                    let gp=g_esc+gei*64;
+                    if load64(gp+16)&lm {
+                        let ebx=load64(gp);let eby=load64(gp+8);
+                        let de2=(ebx-x)*(ebx-x)+(eby-y)*(eby-y);
+                        if de2<=greach*greach {
+                            let gvl=load64(gp+24);
+                            let extra=0;if gvl>=0 {extra=4200;}
+                            let de=puppy_pcb_isqrt(de2);
+                            let gtot=cg+de+extra+600;
+                            if gtot<load64(g_cost+GOAL_ST*8) {
+                                let ok_ge=(x==ebx && y==eby) || puppy_ar_try_route_2pt(ctx,nid_i,my_clr,lm,trk_w,x,y,ebx,eby,1,tmp)>0;
+                                if !ok_ge && gvl<0 && end_w<trk_w && (glm&lm) && (x-bx)*(x-bx)+(y-by)*(y-by)<=4840000
+                                    && puppy_ar_seg_clear(ctx,nid_i,my_clr,lm,x,y,ebx,eby,end_w) {ok_ge=1;}
+                                if ok_ge {
+                                    store64(g_cost+GOAL_ST*8,gtot);store64(p_state+GOAL_ST*8,cur);
+                                    goal_x=load64(gp+32);goal_y=load64(gp+40);
+                                    goal_mx=load64(gp+48);goal_my=load64(gp+56);
+                                    goal_ex=ebx;goal_ey=eby;goal_via_lay=gvl;
+                                    puppy_ar_heap_push(heap,hcnt,gtot,GOAL_ST);
+                                }
+                            }
+                        }
+                    }
+                    gei=gei+1;
                 }
             }
             if same_cnt>0 {
@@ -2184,12 +3634,17 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
                         let dt2=(tx-x)*(tx-x)+(ty-y)*(ty-y);
                         if dt2<=greach*greach {
                             let dt=puppy_pcb_isqrt(dt2);
-                            if (x==tx && y==ty) || puppy_ar_try_route_2pt(ctx,nid_i,my_clr,lm,trk_w,x,y,tx,ty,1,tmp)>0 {
-                                if cg+dt<load64(g_cost+GOAL_ST*8) {
-                                    store64(g_cost+GOAL_ST*8,cg+dt);store64(p_state+GOAL_ST*8,cur);
-                                    goal_x=tx;goal_y=ty;goal_via_drop=0;
-                                    puppy_ar_heap_push(heap,hcnt,cg+dt,GOAL_ST);
-                                }
+                            let ok_t=(x==tx && y==ty) || puppy_ar_try_route_2pt(ctx,nid_i,my_clr,lm,trk_w,x,y,tx,ty,1,tmp)>0;
+                            let st_w=trk_w;
+                            if end_w<st_w && (glm&lm) && (x-bx)*(x-bx)+(y-by)*(y-by)<=4840000
+                                && (tx-bx)*(tx-bx)+(ty-by)*(ty-by)<=4840000 {st_w=end_w;}
+                            if start_w<st_w && (slm&lm) && (x-ax)*(x-ax)+(y-ay)*(y-ay)<=4840000
+                                && (tx-ax)*(tx-ax)+(ty-ay)*(ty-ay)<=4840000 {st_w=start_w;}
+                            if !ok_t && st_w<trk_w && puppy_ar_seg_clear(ctx,nid_i,my_clr,lm,x,y,tx,ty,st_w) {ok_t=1;}
+                            if ok_t && cg+dt<load64(g_cost+GOAL_ST*8) {
+                                store64(g_cost+GOAL_ST*8,cg+dt);store64(p_state+GOAL_ST*8,cur);
+                                goal_x=tx;goal_y=ty;goal_ex=0;goal_ey=0;goal_via_lay=-1;
+                                puppy_ar_heap_push(heap,hcnt,cg+dt,GOAL_ST);
                             }
                         }
                     }
@@ -2197,14 +3652,26 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
                 }
             }
 
-            // Via transition within cell
-            let nlay=1-lay;let nfl=load8(flags+cell);
-            if (nfl&4) && (nfl&(1<<nlay)) {
-                let vst=cell*2+nlay;let vg=cg+4500;
-                if !load8(closed+vst) && vg<load64(g_cost+vst*8) {
-                    store64(g_cost+vst*8,vg);store64(p_state+vst*8,cur);
-                    let h=puppy_pcb_isqrt((bx-x)*(bx-x)+(by-y)*(by-y));
-                    if load64(hcnt)<heap_cap {puppy_ar_heap_push(heap,hcnt,vg+h,vst);}
+            // Via transition within cell to any other clear layer
+            let nfl=load8(flags+cell);
+            if nfl&16 {
+                let nl2=0;
+                while nl2<nlay {
+                    if nl2!=lay && (nfl&(1<<nl2)) {
+                        let vst=cell*nlay+nl2;let vcost=4500;
+                        if nlay==4 {
+                            if nl2==1 {vcost=4550;}
+                            else if nl2==3 {vcost=4600;}
+                            else if nl2==2 {vcost=4650;}
+                        }
+                        let vg=cg+vcost;
+                        if !load8(closed+vst) && vg<load64(g_cost+vst*8) {
+                            store64(g_cost+vst*8,vg);store64(p_state+vst*8,cur);
+                            let h=puppy_pcb_isqrt((bx-x)*(bx-x)+(by-y)*(by-y));
+                            if load64(hcnt)<heap_cap {puppy_ar_heap_push(heap,hcnt,vg+(h*h_num)/h_den,vst);}
+                        }
+                    }
+                    nl2=nl2+1;
                 }
             }
 
@@ -2215,18 +3682,24 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
                 if ncx>=0 && ncx<nx && ncy>=0 && ncy<ny {
                     let ncell=ncy*nx+ncx;let cfl=load8(flags+ncell);
                     if cfl&lm {
-                        let nst=ncell*2+lay;
+                        let nst=ncell*nlay+lay;
                         if !load8(closed+nst) {
                             let nxw=gx0+ncx*step_um;let nyw=gy0+ncy*step_um;
                             let scost=step_um;if d>=4 {scost=diag_step;}
-                            if !(cfl&8) && wn>=2 {scost=(scost*11)/10;}
-                            else if (cfl&8) {scost=(scost*9)/10;}
+                            if !(cfl&32) && wn>=2 {scost=(scost*11)/10;}
+                            else if (cfl&32) {scost=(scost*9)/10;}
+                            if nlay==4 && lay==2 {scost=scost+20;}
                             let ng=cg+scost;
+                            let seg_w=trk_w;
+                            if start_w<trk_w && (slm&lm) && (x-ax)*(x-ax)+(y-ay)*(y-ay)<=4840000
+                                && (nxw-ax)*(nxw-ax)+(nyw-ay)*(nyw-ay)<=4840000 {seg_w=start_w;}
+                            else if end_w<trk_w && (glm&lm) && (x-bx)*(x-bx)+(y-by)*(y-by)<=4840000
+                                && (nxw-bx)*(nxw-bx)+(nyw-by)*(nyw-by)<=4840000 {seg_w=end_w;}
                             if ng<load64(g_cost+nst*8)
-                                && puppy_ar_seg_clear_local(ctx,nid_i,my_clr,lm,x,y,nxw,nyw,trk_w,loc_pads,loc_pc,loc_segs,loc_sc,loc_vias,loc_vc) {
+                                && puppy_ar_seg_clear_local(ctx,nid_i,my_clr,lm,x,y,nxw,nyw,seg_w,loc_pads,loc_pc,loc_segs,loc_sc,loc_vias,loc_vc) {
                                 store64(g_cost+nst*8,ng);store64(p_state+nst*8,cur);
                                 let h=puppy_pcb_isqrt((bx-nxw)*(bx-nxw)+(by-nyw)*(by-nyw));
-                                if load64(hcnt)<heap_cap {puppy_ar_heap_push(heap,hcnt,ng+h,nst);}
+                                if load64(hcnt)<heap_cap {puppy_ar_heap_push(heap,hcnt,ng+(h*h_num)/h_den,nst);}
                             }
                         }
                     }
@@ -2248,21 +3721,83 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
         let saved_sc=load64(ctx+80);let saved_vc=load64(ctx+104);
         let ok=1;
         let fst=load64(chain+(clen-1)*8);
-        let fc=fst/2;let fl=fst%2;
+        let fc=fst/nlay;let fl=fst%nlay;
         let fx=gx0+(fc%nx)*step_um;let fy=gy0+(fc/nx)*step_um;
+        let pv=load8(p_via+fst);
+        let sax=load64(p_sx+fst*8);let say=load64(p_sy+fst*8);
+        if !sax && !say {sax=ax;say=ay;}
+        let mx_s=load64(p_mx+fst*8);let my_s=load64(p_my+fst*8);
+        let eax=load64(p_ex+fst*8);let eay=load64(p_ey+fst*8);
 
-        if load8(p_via+fst) {
-            if fx!=ax || fy!=ay {
-                let nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1,trk_w,ax,ay,fx,fy,1,tmp);
-                if nseg>0 {
-                    let s=0;while s<nseg {puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),trk_w,1,nid,nid_i,my_clr,ci);s=s+1;}
+        if eax || eay {
+            let orig_l=fl;if pv>0 {orig_l=pv-1;}
+            if mx_s || my_s {
+                let use_sw=trk_w;
+                if force_a || !puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<orig_l,sax,say,mx_s,my_s,trk_w) {use_sw=start_w;}
+                if puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<orig_l,sax,say,mx_s,my_s,use_sw) {
+                    puppy_ar_push_seg(ctx,sax,say,mx_s,my_s,use_sw,1<<orig_l,nid,nid_i,my_clr,ci);
+                }else {ok=0;}
+                if ok {
+                    let use_sw2=trk_w;
+                    if force_a || !puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<orig_l,mx_s,my_s,eax,eay,trk_w) {use_sw2=start_w;}
+                    if puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<orig_l,mx_s,my_s,eax,eay,use_sw2) {
+                        puppy_ar_push_seg(ctx,mx_s,my_s,eax,eay,use_sw2,1<<orig_l,nid,nid_i,my_clr,ci);
+                    }else {ok=0;}
+                }
+            }else {
+                let use_sw=trk_w;
+                if force_a || !puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<orig_l,sax,say,eax,eay,trk_w) {use_sw=start_w;}
+                if puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<orig_l,sax,say,eax,eay,use_sw) {
+                    puppy_ar_push_seg(ctx,sax,say,eax,eay,use_sw,1<<orig_l,nid,nid_i,my_clr,ci);
                 }else {ok=0;}
             }
-            if ok {puppy_ar_push_via(ctx,fx,fy,via_d,via_dr,nid,nid_i,my_clr,ci);}
+            if ok && pv>0 {
+                puppy_ar_push_via(ctx,eax,eay,evd,evdr,nid,nid_i,my_clr,ci);
+                if fx!=eax || fy!=eay {
+                    if puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<fl,eax,eay,fx,fy,trk_w) {
+                        puppy_ar_push_seg(ctx,eax,eay,fx,fy,trk_w,1<<fl,nid,nid_i,my_clr,ci);
+                    }else {ok=0;}
+                }
+            }else if ok && (fx!=eax || fy!=eay) {
+                let fw=trk_w;
+                if force_a && (slm&(1<<fl)) && (eax-ax)*(eax-ax)+(eay-ay)*(eay-ay)<=1960000
+                    && (fx-ax)*(fx-ax)+(fy-ay)*(fy-ay)<=1960000 {fw=start_w;}
+                else if start_w<trk_w && (slm&(1<<fl)) && (eax-ax)*(eax-ax)+(eay-ay)*(eay-ay)<=4840000
+                    && (fx-ax)*(fx-ax)+(fy-ay)*(fy-ay)<=4840000
+                    && !puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<fl,eax,eay,fx,fy,fw) {fw=start_w;}
+                if puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<fl,eax,eay,fx,fy,fw) {
+                    puppy_ar_push_seg(ctx,eax,eay,fx,fy,fw,1<<fl,nid,nid_i,my_clr,ci);
+                }else {ok=0;}
+            }
+        }else if pv>0 {
+            let orig_lm=1<<(pv-1);
+            if fx!=ax || fy!=ay {
+                let nseg=0;let use_sw=trk_w;
+                if !force_a {nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,orig_lm,trk_w,ax,ay,fx,fy,1,tmp);}
+                if !nseg && start_w<trk_w && (slm&orig_lm) && (fx-ax)*(fx-ax)+(fy-ay)*(fy-ay)<=3240000 && puppy_ar_seg_clear(ctx,nid_i,my_clr,orig_lm,ax,ay,fx,fy,start_w) {
+                    store64(tmp,ax);store64(tmp+8,ay);store64(tmp+16,fx);store64(tmp+24,fy);nseg=1;use_sw=start_w;
+                }
+                if nseg>0 {
+                    let s=0;while s<nseg {puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),use_sw,orig_lm,nid,nid_i,my_clr,ci);s=s+1;}
+                }else {ok=0;}
+            }
+            if ok {
+                let u_vd=via_d;let u_vdr=via_dr;
+                if near_fp_a && (fx-ax)*(fx-ax)+(fy-ay)*(fy-ay)<=6250000 {u_vd=evd;u_vdr=evdr;}
+                if !puppy_ar_via_clear(ctx,nid_i,my_clr,fx,fy,u_vd,1) {
+                    if u_vd!=evd && puppy_ar_via_clear(ctx,nid_i,my_clr,fx,fy,evd,1) {u_vd=evd;u_vdr=evdr;}
+                    else {ok=0;}
+                }
+                if ok {puppy_ar_push_via(ctx,fx,fy,u_vd,u_vdr,nid,nid_i,my_clr,ci);}
+            }
         }else if fx!=ax || fy!=ay {
-            let nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1<<fl,trk_w,ax,ay,fx,fy,1,tmp);
+            let nseg=0;let use_sw=trk_w;
+            if !force_a {nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1<<fl,trk_w,ax,ay,fx,fy,1,tmp);}
+            if !nseg && start_w<trk_w && (slm&(1<<fl)) && (fx-ax)*(fx-ax)+(fy-ay)*(fy-ay)<=3240000 && puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<fl,ax,ay,fx,fy,start_w) {
+                store64(tmp,ax);store64(tmp+8,ay);store64(tmp+16,fx);store64(tmp+24,fy);nseg=1;use_sw=start_w;
+            }
             if nseg>0 {
-                let s=0;while s<nseg {puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),trk_w,1<<fl,nid,nid_i,my_clr,ci);s=s+1;}
+                let s=0;while s<nseg {puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),use_sw,1<<fl,nid,nid_i,my_clr,ci);s=s+1;}
             }else {ok=0;}
         }
 
@@ -2271,27 +3806,117 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
         while k>0 && ok {
             k=k-1;
             let nst=load64(chain+k*8);
-            let n_c=nst/2;let n_l=nst%2;
+            let n_c=nst/nlay;let n_l=nst%nlay;
             let nxw=gx0+(n_c%nx)*step_um;let nyw=gy0+(n_c/nx)*step_um;
             if n_l!=prev_l {
-                puppy_ar_push_via(ctx,prev_x,prev_y,via_d,via_dr,nid,nid_i,my_clr,ci);
-                prev_l=n_l;
+                let u_vd=via_d;let u_vdr=via_dr;
+                if (near_fp_a && (prev_x-ax)*(prev_x-ax)+(prev_y-ay)*(prev_y-ay)<=6250000)
+                    || (near_fp_b && (prev_x-bx)*(prev_x-bx)+(prev_y-by)*(prev_y-by)<=6250000) {
+                    u_vd=evd;u_vdr=evdr;
+                }
+                if !puppy_ar_via_clear(ctx,nid_i,my_clr,prev_x,prev_y,u_vd,1) {
+                    if u_vd!=evd && puppy_ar_via_clear(ctx,nid_i,my_clr,prev_x,prev_y,evd,1) {u_vd=evd;u_vdr=evdr;}
+                    else {ok=0;}
+                }
+                if ok {
+                    puppy_ar_push_via(ctx,prev_x,prev_y,u_vd,u_vdr,nid,nid_i,my_clr,ci);
+                    prev_l=n_l;
+                }
             }else {
-                puppy_ar_push_seg(ctx,prev_x,prev_y,nxw,nyw,trk_w,1<<prev_l,nid,nid_i,my_clr,ci);
+                let sw2=trk_w;
+                let plm=1<<prev_l;
+                if force_a && (slm&plm) && (prev_x-ax)*(prev_x-ax)+(prev_y-ay)*(prev_y-ay)<=1960000
+                    && (nxw-ax)*(nxw-ax)+(nyw-ay)*(nyw-ay)<=1960000 {sw2=start_w;}
+                else if force_b && (glm&plm) && (prev_x-bx)*(prev_x-bx)+(prev_y-by)*(prev_y-by)<=1960000
+                    && (nxw-bx)*(nxw-bx)+(nyw-by)*(nyw-by)<=1960000 {sw2=end_w;}
+                else if start_w<trk_w && (slm&plm) && (prev_x-ax)*(prev_x-ax)+(prev_y-ay)*(prev_y-ay)<=4840000
+                    && (nxw-ax)*(nxw-ax)+(nyw-ay)*(nyw-ay)<=4840000
+                    && !puppy_ar_seg_clear(ctx,nid_i,my_clr,plm,prev_x,prev_y,nxw,nyw,sw2) {sw2=start_w;}
+                else if end_w<trk_w && (glm&plm) && (prev_x-bx)*(prev_x-bx)+(prev_y-by)*(prev_y-by)<=4840000
+                    && (nxw-bx)*(nxw-bx)+(nyw-by)*(nyw-by)<=4840000
+                    && !puppy_ar_seg_clear(ctx,nid_i,my_clr,plm,prev_x,prev_y,nxw,nyw,sw2) {sw2=end_w;}
+                puppy_ar_push_seg(ctx,prev_x,prev_y,nxw,nyw,sw2,plm,nid,nid_i,my_clr,ci);
                 prev_x=nxw;prev_y=nyw;
             }
         }
 
         if ok {
-            if goal_via_drop {
-                puppy_ar_push_via(ctx,prev_x,prev_y,via_d,via_dr,nid,nid_i,my_clr,ci);
-                prev_l=1-prev_l;
-            }
-            if prev_x!=goal_x || prev_y!=goal_y {
-                let nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1<<prev_l,trk_w,prev_x,prev_y,goal_x,goal_y,1,tmp);
-                if nseg>0 {
-                    let s=0;while s<nseg {puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),trk_w,1<<prev_l,nid,nid_i,my_clr,ci);s=s+1;}
-                }else {ok=0;}
+            if goal_ex || goal_ey {
+                if prev_x!=goal_ex || prev_y!=goal_ey {
+                    let nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1<<prev_l,trk_w,prev_x,prev_y,goal_ex,goal_ey,1,tmp);
+                    let gw=trk_w;
+                    let land_gw=trk_w;
+                    if goal_via_lay<0 && end_w<land_gw && (glm&(1<<prev_l))
+                        && (prev_x-bx)*(prev_x-bx)+(prev_y-by)*(prev_y-by)<=4840000 {land_gw=end_w;}
+                    if start_w<land_gw && (slm&(1<<prev_l))
+                        && (prev_x-ax)*(prev_x-ax)+(prev_y-ay)*(prev_y-ay)<=4840000
+                        && (goal_ex-ax)*(goal_ex-ax)+(goal_ey-ay)*(goal_ey-ay)<=4840000 {land_gw=start_w;}
+                    if !nseg && land_gw<trk_w
+                        && puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<prev_l,prev_x,prev_y,goal_ex,goal_ey,land_gw) {
+                        store64(tmp,prev_x);store64(tmp+8,prev_y);store64(tmp+16,goal_ex);store64(tmp+24,goal_ey);nseg=1;gw=land_gw;
+                    }
+                    if nseg>0 {
+                        let s=0;while s<nseg {puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),gw,1<<prev_l,nid,nid_i,my_clr,ci);s=s+1;}
+                    }else {ok=0;}
+                }
+                if ok && goal_via_lay>=0 {
+                    puppy_ar_push_via(ctx,goal_ex,goal_ey,evd,evdr,nid,nid_i,my_clr,ci);
+                    prev_l=goal_via_lay;
+                }
+                if ok && (goal_ex!=goal_x || goal_ey!=goal_y) {
+                    if goal_mx || goal_my {
+                        let use_ew1=trk_w;
+                        if force_b || !puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<prev_l,goal_ex,goal_ey,goal_mx,goal_my,trk_w) {use_ew1=end_w;}
+                        if puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<prev_l,goal_ex,goal_ey,goal_mx,goal_my,use_ew1) {
+                            puppy_ar_push_seg(ctx,goal_ex,goal_ey,goal_mx,goal_my,use_ew1,1<<prev_l,nid,nid_i,my_clr,ci);
+                        }else {ok=0;}
+                        if ok {
+                            let use_ew2=trk_w;
+                            if force_b || !puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<prev_l,goal_mx,goal_my,goal_x,goal_y,trk_w) {use_ew2=end_w;}
+                            if puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<prev_l,goal_mx,goal_my,goal_x,goal_y,use_ew2) {
+                                puppy_ar_push_seg(ctx,goal_mx,goal_my,goal_x,goal_y,use_ew2,1<<prev_l,nid,nid_i,my_clr,ci);
+                            }else {ok=0;}
+                        }
+                    }else {
+                        let use_ew=trk_w;
+                        if force_b || !puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<prev_l,goal_ex,goal_ey,goal_x,goal_y,trk_w) {use_ew=end_w;}
+                        if puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<prev_l,goal_ex,goal_ey,goal_x,goal_y,use_ew) {
+                            puppy_ar_push_seg(ctx,goal_ex,goal_ey,goal_x,goal_y,use_ew,1<<prev_l,nid,nid_i,my_clr,ci);
+                        }else {ok=0;}
+                    }
+                }
+            }else {
+                if goal_via_lay>=0 {
+                    let u_vd=via_d;let u_vdr=via_dr;
+                    if near_fp_b && (prev_x-bx)*(prev_x-bx)+(prev_y-by)*(prev_y-by)<=6250000 {u_vd=evd;u_vdr=evdr;}
+                    if !puppy_ar_via_clear(ctx,nid_i,my_clr,prev_x,prev_y,u_vd,1) {
+                        if u_vd!=evd && puppy_ar_via_clear(ctx,nid_i,my_clr,prev_x,prev_y,evd,1) {u_vd=evd;u_vdr=evdr;}
+                        else {ok=0;}
+                    }
+                    if ok {
+                        puppy_ar_push_via(ctx,prev_x,prev_y,u_vd,u_vdr,nid,nid_i,my_clr,ci);
+                        prev_l=goal_via_lay;
+                    }
+                }
+                if ok && (prev_x!=goal_x || prev_y!=goal_y) {
+                    let nseg=0;let use_ew=trk_w;
+                    if !(force_b && goal_x==bx && goal_y==by && (glm&(1<<prev_l))) {
+                        nseg=puppy_ar_try_route_2pt(ctx,nid_i,my_clr,1<<prev_l,trk_w,prev_x,prev_y,goal_x,goal_y,1,tmp);
+                    }
+                    let land_w=trk_w;
+                    if end_w<land_w && (glm&(1<<prev_l))
+                        && (prev_x-bx)*(prev_x-bx)+(prev_y-by)*(prev_y-by)<=4840000
+                        && (goal_x-bx)*(goal_x-bx)+(goal_y-by)*(goal_y-by)<=4840000 {land_w=end_w;}
+                    if start_w<land_w && (slm&(1<<prev_l))
+                        && (prev_x-ax)*(prev_x-ax)+(prev_y-ay)*(prev_y-ay)<=4840000
+                        && (goal_x-ax)*(goal_x-ax)+(goal_y-ay)*(goal_y-ay)<=4840000 {land_w=start_w;}
+                    if !nseg && land_w<trk_w && puppy_ar_seg_clear(ctx,nid_i,my_clr,1<<prev_l,prev_x,prev_y,goal_x,goal_y,land_w) {
+                        store64(tmp,prev_x);store64(tmp+8,prev_y);store64(tmp+16,goal_x);store64(tmp+24,goal_y);nseg=1;use_ew=land_w;
+                    }
+                    if nseg>0 {
+                        let s=0;while s<nseg {puppy_ar_push_seg(ctx,load64(tmp+s*32),load64(tmp+s*32+8),load64(tmp+s*32+16),load64(tmp+s*32+24),use_ew,1<<prev_l,nid,nid_i,my_clr,ci);s=s+1;}
+                    }else {ok=0;}
+                }
             }
         }
         if !ok {store64(ctx+80,saved_sc);store64(ctx+104,saved_vc);solved=0;}
@@ -2304,17 +3929,25 @@ fn puppy_ar_astar_route(ctx,ci,step_um,pad_box_um,full_board) {
     puppy_ar_free(same_pts,128*24);
     puppy_ar_free(flags,G);puppy_ar_free(g_cost,S*8);
     puppy_ar_free(p_state,S*8);puppy_ar_free(p_via,S);
+    puppy_ar_free(p_sx,S*8);puppy_ar_free(p_sy,S*8);
+    puppy_ar_free(p_ex,S*8);puppy_ar_free(p_ey,S*8);
+    puppy_ar_free(p_mx,S*8);puppy_ar_free(p_my,S*8);
     puppy_ar_free(closed,S);puppy_ar_free(heap,heap_cap*16);
     return solved;
 }
 
-fn puppy_ar_route_connection(ctx,ci) {
+fn puppy_ar_route_connection_ex(ctx,ci,deep) {
     if puppy_ar_guided_route(ctx,ci) {return 1;}
-    if puppy_ar_astar_route(ctx,ci,500,10000,0) {return 1;}
-    if puppy_ar_astar_route(ctx,ci,800,18000,1) {return 1;}
-    let dist=load64(load64(ctx+120)+ci*80+64);
-    if dist<=28000 && puppy_ar_astar_route(ctx,ci,350,7000,0) {return 1;}
+    if puppy_ar_astar_route(ctx,ci,450,9000,0) {return 1;}
+    if puppy_ar_astar_route(ctx,ci,220,4500,0) {return 1;}
+    if deep && puppy_ar_astar_route(ctx,ci,180,3200,0) {return 1;}
+    if deep && puppy_ar_astar_route(ctx,ci,650,18000,1) {return 1;}
+    if deep>=2 && puppy_ar_astar_route(ctx,ci,150,2400,0) {return 1;}
     return 0;
+}
+
+fn puppy_ar_route_connection(ctx,ci) {
+    return puppy_ar_route_connection_ex(ctx,ci,1);
 }
 
 fn puppy_ar_remove_conn_copper(ctx,target_ci) {
@@ -2339,6 +3972,203 @@ fn puppy_ar_remove_conn_copper(ctx,target_ci) {
     return 1;
 }
 
+fn puppy_ar_ripup_one(ctx,ci,pass) {
+    let conn_ok=load64(ctx+320);
+    if load64(conn_ok+ci*8) {return 1;}
+    let pflat=load64(ctx+352);let conns=load64(ctx+120);
+    let cp=conns+ci*80;
+    let fp_a=pflat+load64(cp+8)*64;let fp_b=pflat+load64(cp+16)*64;
+    let pax=load64(fp_a);let pay=load64(fp_a+8);
+    let pbx=load64(fp_b);let pby=load64(fp_b+8);
+    let rx0=puppy_ar_min(pax,pbx)-6000;
+    let rx1=puppy_ar_max(pax,pbx)+6000;
+    let ry0=puppy_ar_min(pay,pby)-6000;
+    let ry1=puppy_ar_max(pay,pby)+6000;
+
+    let max_c=5;if pass>=2 {max_c=8;}
+    let cands=m_take(80);let cand_d=m_take(80);let ncand=0;
+    let sbuf=load64(ctx+72);let sc=load64(ctx+80);let si=0;
+    while si<sc {
+        let sg=sbuf+si*80;let cid=load64(sg+56);
+        if cid>=0 && cid!=ci && load64(conn_ok+cid*8) {
+            let sx0=load64(sg);let sy0=load64(sg+8);
+            let sx1=load64(sg+16);let sy1=load64(sg+24);
+            if puppy_ar_max(sx0,sx1)>=rx0 && puppy_ar_min(sx0,sx1)<=rx1
+                && puppy_ar_max(sy0,sy1)>=ry0 && puppy_ar_min(sy0,sy1)<=ry1 {
+                let da2=puppy_pcb_seg_pt_dist2(pax,pay,sx0,sy0,sx1,sy1);
+                let db2=puppy_pcb_seg_pt_dist2(pbx,pby,sx0,sy0,sx1,sy1);
+                let md2=da2;if db2<md2 {md2=db2;}
+                let found_k=-1;let k=0;
+                while k<ncand {if load64(cands+k*8)==cid {found_k=k;}k=k+1;}
+                if found_k>=0 {
+                    if md2<load64(cand_d+found_k*8) {store64(cand_d+found_k*8,md2);}
+                }else if ncand<max_c {
+                    store64(cands+ncand*8,cid);store64(cand_d+ncand*8,md2);ncand=ncand+1;
+                }else {
+                    let worst_k=0;k=1;
+                    while k<max_c {if load64(cand_d+k*8)>load64(cand_d+worst_k*8) {worst_k=k;}k=k+1;}
+                    if md2<load64(cand_d+worst_k*8) {
+                        store64(cands+worst_k*8,cid);store64(cand_d+worst_k*8,md2);
+                    }
+                }
+            }
+        }
+        si=si+1;
+    }
+    // Sort top-5 candidates closest to pa/pb first
+    let i=1;
+    while i<ncand {
+        let tc=load64(cands+i*8);let td=load64(cand_d+i*8);let j=i-1;
+        while j>=0 && load64(cand_d+j*8)>td {
+            store64(cands+(j+1)*8,load64(cands+j*8));
+            store64(cand_d+(j+1)*8,load64(cand_d+j*8));
+            j=j-1;
+        }
+        store64(cands+(j+1)*8,tc);store64(cand_d+(j+1)*8,td);
+        i=i+1;
+    }
+
+    let use_deep=0;if pass>=1 {use_deep=1;}
+    let max_singles=ncand;if pass==0 && max_singles>4 {max_singles=4;}
+    let bi_start=0;
+    if pass<2 && load64(ctx+368) && ncand>1 {bi_start=puppy_ar_rng_next(ctx)%ncand;}
+    let bi_k=0;let resolved=0;
+    while bi_k<max_singles && !resolved {
+        let bi=load64(cands+((bi_start+bi_k)%ncand)*8);
+        let snap_sc=load64(ctx+80);let snap_vc=load64(ctx+104);
+        let snap_s=puppy_ar_alloc(puppy_ar_max(snap_sc,1)*80);
+        let snap_v=puppy_ar_alloc(puppy_ar_max(snap_vc,1)*72);
+        if snap_sc>0 {m_copy(snap_s,load64(ctx+72),snap_sc*80);}
+        if snap_vc>0 {m_copy(snap_v,load64(ctx+96),snap_vc*72);}
+
+        puppy_ar_remove_conn_copper(ctx,bi);
+        let ci_deep=0;if pass==1 || (pass==2 && bi_k<5) {ci_deep=1;}else if pass>=3 {ci_deep=2;}
+        let ok_c=puppy_ar_route_connection_ex(ctx,ci,ci_deep);
+        let ok_b=0;
+        if ok_c {
+            ok_b=puppy_ar_route_connection_ex(ctx,bi,0);
+            if !ok_b && pass>=1 {ok_b=puppy_ar_route_connection_ex(ctx,bi,1);}
+        }
+        if ok_c && ok_b {
+            store64(conn_ok+ci*8,1);resolved=1;
+        }else {
+            store64(ctx+80,snap_sc);store64(ctx+104,snap_vc);
+            if snap_sc>0 {m_copy(load64(ctx+72),snap_s,snap_sc*80);}
+            if snap_vc>0 {m_copy(load64(ctx+96),snap_v,snap_vc*72);}
+        }
+        puppy_ar_free(snap_s,puppy_ar_max(snap_sc,1)*80);
+        puppy_ar_free(snap_v,puppy_ar_max(snap_vc,1)*72);
+        bi_k=bi_k+1;
+    }
+    if !resolved && ncand>=2 {
+        let p_a=m_take(80);let p_b=m_take(80);
+        store64(p_a,0);store64(p_b,1);
+        store64(p_a+8,0);store64(p_b+8,2);
+        store64(p_a+16,1);store64(p_b+16,2);
+        store64(p_a+24,0);store64(p_b+24,3);
+        store64(p_a+32,1);store64(p_b+32,3);
+        store64(p_a+40,2);store64(p_b+40,3);
+        store64(p_a+48,0);store64(p_b+48,4);
+        store64(p_a+56,1);store64(p_b+56,4);
+        store64(p_a+64,2);store64(p_b+64,4);
+        store64(p_a+72,3);store64(p_b+72,4);
+        let npairs=1;
+        if pass==1 && ncand>=3 {npairs=2;}
+        else if pass==2 && ncand>=3 {npairs=3;}
+        else if pass>=3 {
+            if ncand>=4 {npairs=6;}
+            else if ncand>=3 {npairs=3;}
+        }
+        let pci_d=0;if pass==2 {pci_d=1;}else if pass>=3 {pci_d=2;}
+        let pi_k=0;
+        while pi_k<npairs && !resolved {
+            let b1=load64(cands+((bi_start+load64(p_a+pi_k*8))%ncand)*8);
+            let b2=load64(cands+((bi_start+load64(p_b+pi_k*8))%ncand)*8);
+            let snap_sc=load64(ctx+80);let snap_vc=load64(ctx+104);
+            let snap_s=puppy_ar_alloc(puppy_ar_max(snap_sc,1)*80);
+            let snap_v=puppy_ar_alloc(puppy_ar_max(snap_vc,1)*72);
+            if snap_sc>0 {m_copy(snap_s,load64(ctx+72),snap_sc*80);}
+            if snap_vc>0 {m_copy(snap_v,load64(ctx+96),snap_vc*72);}
+
+            puppy_ar_remove_conn_copper(ctx,b1);
+            puppy_ar_remove_conn_copper(ctx,b2);
+            let ok_p=0;
+            if puppy_ar_route_connection_ex(ctx,ci,pci_d) {
+                let ob1=puppy_ar_route_connection_ex(ctx,b1,0) || (pass>=2 && puppy_ar_route_connection_ex(ctx,b1,1));
+                let ob2=0;
+                if ob1 {ob2=puppy_ar_route_connection_ex(ctx,b2,0) || (pass>=2 && puppy_ar_route_connection_ex(ctx,b2,1));}
+                ok_p=ob1 && ob2;
+            }
+            if ok_p {
+                store64(conn_ok+ci*8,1);resolved=1;
+            }else {
+                store64(ctx+80,snap_sc);store64(ctx+104,snap_vc);
+                if snap_sc>0 {m_copy(load64(ctx+72),snap_s,snap_sc*80);}
+                if snap_vc>0 {m_copy(load64(ctx+96),snap_v,snap_vc*72);}
+            }
+            puppy_ar_free(snap_s,puppy_ar_max(snap_sc,1)*80);
+            puppy_ar_free(snap_v,puppy_ar_max(snap_vc,1)*72);
+            pi_k=pi_k+1;
+        }
+    }
+    if !resolved && pass>=2 && ncand>=3 {
+        let b1=load64(cands+(bi_start%ncand)*8);
+        let b2=load64(cands+((bi_start+1)%ncand)*8);
+        let b3=load64(cands+((bi_start+2)%ncand)*8);
+        let snap_sc=load64(ctx+80);let snap_vc=load64(ctx+104);
+        let snap_s=puppy_ar_alloc(puppy_ar_max(snap_sc,1)*80);
+        let snap_v=puppy_ar_alloc(puppy_ar_max(snap_vc,1)*72);
+        if snap_sc>0 {m_copy(snap_s,load64(ctx+72),snap_sc*80);}
+        if snap_vc>0 {m_copy(snap_v,load64(ctx+96),snap_vc*72);}
+
+        puppy_ar_remove_conn_copper(ctx,b1);
+        puppy_ar_remove_conn_copper(ctx,b2);
+        puppy_ar_remove_conn_copper(ctx,b3);
+        if puppy_ar_route_connection_ex(ctx,ci,1)
+            && (puppy_ar_route_connection_ex(ctx,b1,0) || puppy_ar_route_connection_ex(ctx,b1,1))
+            && (puppy_ar_route_connection_ex(ctx,b2,0) || puppy_ar_route_connection_ex(ctx,b2,1))
+            && (puppy_ar_route_connection_ex(ctx,b3,0) || puppy_ar_route_connection_ex(ctx,b3,1)) {
+            store64(conn_ok+ci*8,1);resolved=1;
+        }else {
+            store64(ctx+80,snap_sc);store64(ctx+104,snap_vc);
+            if snap_sc>0 {m_copy(load64(ctx+72),snap_s,snap_sc*80);}
+            if snap_vc>0 {m_copy(load64(ctx+96),snap_v,snap_vc*72);}
+        }
+        puppy_ar_free(snap_s,puppy_ar_max(snap_sc,1)*80);
+        puppy_ar_free(snap_v,puppy_ar_max(snap_vc,1)*72);
+    }
+    if !resolved && pass>=3 && ncand>=4 {
+        let b1=load64(cands+(bi_start%ncand)*8);
+        let b2=load64(cands+((bi_start+1)%ncand)*8);
+        let b3=load64(cands+((bi_start+2)%ncand)*8);
+        let b4=load64(cands+((bi_start+3)%ncand)*8);
+        let snap_sc=load64(ctx+80);let snap_vc=load64(ctx+104);
+        let snap_s=puppy_ar_alloc(puppy_ar_max(snap_sc,1)*80);
+        let snap_v=puppy_ar_alloc(puppy_ar_max(snap_vc,1)*72);
+        if snap_sc>0 {m_copy(snap_s,load64(ctx+72),snap_sc*80);}
+        if snap_vc>0 {m_copy(snap_v,load64(ctx+96),snap_vc*72);}
+
+        puppy_ar_remove_conn_copper(ctx,b1);
+        puppy_ar_remove_conn_copper(ctx,b2);
+        puppy_ar_remove_conn_copper(ctx,b3);
+        puppy_ar_remove_conn_copper(ctx,b4);
+        if puppy_ar_route_connection_ex(ctx,ci,1)
+            && (puppy_ar_route_connection_ex(ctx,b1,0) || puppy_ar_route_connection_ex(ctx,b1,1))
+            && (puppy_ar_route_connection_ex(ctx,b2,0) || puppy_ar_route_connection_ex(ctx,b2,1))
+            && (puppy_ar_route_connection_ex(ctx,b3,0) || puppy_ar_route_connection_ex(ctx,b3,1))
+            && (puppy_ar_route_connection_ex(ctx,b4,0) || puppy_ar_route_connection_ex(ctx,b4,1)) {
+            store64(conn_ok+ci*8,1);resolved=1;
+        }else {
+            store64(ctx+80,snap_sc);store64(ctx+104,snap_vc);
+            if snap_sc>0 {m_copy(load64(ctx+72),snap_s,snap_sc*80);}
+            if snap_vc>0 {m_copy(load64(ctx+96),snap_v,snap_vc*72);}
+        }
+        puppy_ar_free(snap_s,puppy_ar_max(snap_sc,1)*80);
+        puppy_ar_free(snap_v,puppy_ar_max(snap_vc,1)*72);
+    }
+    return resolved;
+}
+
 fn puppy_ar_detailed_routing(ctx) {
     let cc=load64(ctx+128);if cc<=0 {return 1;}
     let conn_ok=load64(ctx+320);
@@ -2349,64 +4179,30 @@ fn puppy_ar_detailed_routing(ctx) {
     }
 
     // Detailed Rip-Up-and-Reroute passes for any remaining unrouted connections
-    let pflat=load64(ctx+352);let conns=load64(ctx+120);
     let pass=0;
-    while pass<2 {
+    while pass<4 {
         let failed=0;
         ci=0;
         while ci<cc {
             if !load64(conn_ok+ci*8) {
                 failed=failed+1;
-                let cp=conns+ci*80;
-                let fp_a=pflat+load64(cp+8)*64;let fp_b=pflat+load64(cp+16)*64;
-                let rx0=puppy_ar_min(load64(fp_a),load64(fp_b))-6000;
-                let rx1=puppy_ar_max(load64(fp_a),load64(fp_b))+6000;
-                let ry0=puppy_ar_min(load64(fp_a+8),load64(fp_b+8))-6000;
-                let ry1=puppy_ar_max(load64(fp_a+8),load64(fp_b+8))+6000;
-
-                // Find up to 3 candidate blocking non-fixed connections
-                let cands=m_take(24);let ncand=0;
-                let sbuf=load64(ctx+72);let sc=load64(ctx+80);let si=0;
-                while si<sc && ncand<3 {
-                    let sg=sbuf+si*80;let cid=load64(sg+56);
-                    if cid>=0 && cid!=ci && load64(conn_ok+cid*8) {
-                        let sx0=load64(sg);let sy0=load64(sg+8);
-                        let sx1=load64(sg+16);let sy1=load64(sg+24);
-                        if puppy_ar_max(sx0,sx1)>=rx0 && puppy_ar_min(sx0,sx1)<=rx1
-                            && puppy_ar_max(sy0,sy1)>=ry0 && puppy_ar_min(sy0,sy1)<=ry1 {
-                            let dup=0;let k=0;while k<ncand {if load64(cands+k*8)==cid {dup=1;}k=k+1;}
-                            if !dup {store64(cands+ncand*8,cid);ncand=ncand+1;}
-                        }
-                    }
-                    si=si+1;
-                }
-
-                let bi_k=0;let resolved=0;
-                while bi_k<ncand && !resolved {
-                    let bi=load64(cands+bi_k*8);
-                    let snap_sc=load64(ctx+80);let snap_vc=load64(ctx+104);
-                    let snap_s=puppy_ar_alloc(puppy_ar_max(snap_sc,1)*80);
-                    let snap_v=puppy_ar_alloc(puppy_ar_max(snap_vc,1)*72);
-                    if snap_sc>0 {m_copy(snap_s,load64(ctx+72),snap_sc*80);}
-                    if snap_vc>0 {m_copy(snap_v,load64(ctx+96),snap_vc*72);}
-
-                    puppy_ar_remove_conn_copper(ctx,bi);
-                    if puppy_ar_route_connection(ctx,ci) && puppy_ar_route_connection(ctx,bi) {
-                        store64(conn_ok+ci*8,1);resolved=1;
-                    }else {
-                        store64(ctx+80,snap_sc);store64(ctx+104,snap_vc);
-                        if snap_sc>0 {m_copy(load64(ctx+72),snap_s,snap_sc*80);}
-                        if snap_vc>0 {m_copy(load64(ctx+96),snap_v,snap_vc*72);}
-                    }
-                    puppy_ar_free(snap_s,puppy_ar_max(snap_sc,1)*80);
-                    puppy_ar_free(snap_v,puppy_ar_max(snap_vc,1)*72);
-                    bi_k=bi_k+1;
-                }
+                puppy_ar_ripup_one(ctx,ci,pass);
             }
             ci=ci+1;
         }
-        if !failed {pass=2;}
+        if !failed || (pass==2 && failed>4) {pass=4;}
         pass=pass+1;
+    }
+    puppy_ar_stitch_zones(ctx,1);
+    let rem_fail=0;ci=0;
+    while ci<cc {if !load64(conn_ok+ci*8) {rem_fail=rem_fail+1;}ci=ci+1;}
+    if rem_fail>0 && rem_fail<=4 {
+        let fixed_any=0;ci=0;
+        while ci<cc {
+            if !load64(conn_ok+ci*8) && puppy_ar_ripup_one(ctx,ci,2) {fixed_any=1;}
+            ci=ci+1;
+        }
+        if fixed_any {puppy_ar_stitch_zones(ctx,1);}
     }
     return 1;
 }
@@ -2468,7 +4264,7 @@ fn puppy_ar_simplify_connection(ctx,ci) {
             i=i+1;
         }
         if ccnt>=3 {
-            let nid=load64(csegs+48);let trk_w=load64(csegs+32);
+            let nid=load64(csegs+48);let trk_w=load64(load64(ctx+120)+ci*80+24);
             let nid_i=load64(csegs+64);let clr_um=load64(csegs+72);
             let k=1;
             while k<ccnt && !changed {
@@ -2500,7 +4296,7 @@ fn puppy_ar_simplify_connection(ctx,ci) {
                                 si=0;
                                 while si<k {
                                     let dp=csegs+si*80;
-                                    puppy_ar_push_seg(ctx,load64(dp),load64(dp+8),load64(dp+16),load64(dp+24),trk_w,load64(dp+40),nid,nid_i,clr_um,ci);
+                                    puppy_ar_push_seg(ctx,load64(dp),load64(dp+8),load64(dp+16),load64(dp+24),load64(dp+32),load64(dp+40),nid,nid_i,clr_um,ci);
                                     si=si+1;
                                 }
                                 si=0;
@@ -2511,7 +4307,7 @@ fn puppy_ar_simplify_connection(ctx,ci) {
                                 si=m_end+1;
                                 while si<ccnt {
                                     let dp=csegs+si*80;
-                                    puppy_ar_push_seg(ctx,load64(dp),load64(dp+8),load64(dp+16),load64(dp+24),trk_w,load64(dp+40),nid,nid_i,clr_um,ci);
+                                    puppy_ar_push_seg(ctx,load64(dp),load64(dp+8),load64(dp+16),load64(dp+24),load64(dp+32),load64(dp+40),nid,nid_i,clr_um,ci);
                                     si=si+1;
                                 }
                                 puppy_ar_erase_via_at(ctx,vx0,vy0,ci);
@@ -2538,19 +4334,19 @@ fn puppy_ar_simplify_connection(ctx,ci) {
     }
     if ccnt<2 {puppy_ar_free(csegs,puppy_ar_max(sc,1)*80);return 0;}
 
-    let nid=load64(csegs+48);let trk_w=load64(csegs+32);
+    let nid=load64(csegs+48);
     let nid_i=load64(csegs+64);let clr_um=load64(csegs+72);
     let out_segs=puppy_ar_alloc(puppy_ar_max(ccnt*2,8)*80);
     let ocnt=0;
     let chain_px=puppy_ar_alloc((ccnt+2)*8);let chain_py=puppy_ar_alloc((ccnt+2)*8);
     let idx=0;
     while idx<ccnt {
-        let lm=load64(csegs+idx*80+40);
+        let lm=load64(csegs+idx*80+40);let seg_w=load64(csegs+idx*80+32);
         let ch_n=2;
         store64(chain_px,load64(csegs+idx*80));store64(chain_py,load64(csegs+idx*80+8));
         store64(chain_px+8,load64(csegs+idx*80+16));store64(chain_py+8,load64(csegs+idx*80+24));
         let j=idx+1;
-        while j<ccnt && load64(csegs+j*80+40)==lm
+        while j<ccnt && load64(csegs+j*80+40)==lm && load64(csegs+j*80+32)==seg_w
             && load64(csegs+j*80)==load64(chain_px+(ch_n-1)*8)
             && load64(csegs+j*80+8)==load64(chain_py+(ch_n-1)*8)
             && !puppy_ar_pt_is_anchor(ctx,load64(chain_px+(ch_n-1)*8),load64(chain_py+(ch_n-1)*8),lm,ci) {
@@ -2566,7 +4362,7 @@ fn puppy_ar_simplify_connection(ctx,ci) {
             while q>=p+2 && !best_nseg {
                 let x0=load64(chain_px+p*8);let y0=load64(chain_py+p*8);
                 let x1=load64(chain_px+q*8);let y1=load64(chain_py+q*8);
-                let ns=puppy_ar_try_route_2pt(ctx,nid_i,clr_um,lm,trk_w,x0,y0,x1,y1,0,tmp);
+                let ns=puppy_ar_try_route_2pt(ctx,nid_i,clr_um,lm,seg_w,x0,y0,x1,y1,0,tmp);
                 if ns==1 || (ns==2 && q-p>=3) {
                     best_q=q;best_nseg=ns;
                 }
@@ -2578,7 +4374,7 @@ fn puppy_ar_simplify_connection(ctx,ci) {
                     let dp=out_segs+ocnt*80;ocnt=ocnt+1;
                     store64(dp,load64(tmp+s*32));store64(dp+8,load64(tmp+s*32+8));
                     store64(dp+16,load64(tmp+s*32+16));store64(dp+24,load64(tmp+s*32+24));
-                    store64(dp+32,trk_w);store64(dp+40,lm);store64(dp+48,nid);store64(dp+56,ci);
+                    store64(dp+32,seg_w);store64(dp+40,lm);store64(dp+48,nid);store64(dp+56,ci);
                     store64(dp+64,nid_i);store64(dp+72,clr_um);
                     s=s+1;
                 }
@@ -2586,7 +4382,7 @@ fn puppy_ar_simplify_connection(ctx,ci) {
                 let dp=out_segs+ocnt*80;ocnt=ocnt+1;
                 store64(dp,load64(chain_px+p*8));store64(dp+8,load64(chain_py+p*8));
                 store64(dp+16,load64(chain_px+(p+1)*8));store64(dp+24,load64(chain_py+(p+1)*8));
-                store64(dp+32,trk_w);store64(dp+40,lm);store64(dp+48,nid);store64(dp+56,ci);
+                store64(dp+32,seg_w);store64(dp+40,lm);store64(dp+48,nid);store64(dp+56,ci);
                 store64(dp+64,nid_i);store64(dp+72,clr_um);
             }
             p=best_q;
@@ -2628,11 +4424,72 @@ fn puppy_ar_simplify_all(ctx) {
     return 1;
 }
 
-// --- Public Entry Points ---
-fn puppy_pcb_auto_route_ex(doc,board_wanted,preserve_existing) {
+// --- Scoring, Serialization & Multi-Seed Entry Points ---
+fn puppy_ar_score_ctx(ctx,out_stats) {
+    let cc=load64(ctx+128);
+    let conn_ok=load64(ctx+320);
+    let routed=0;
+    let ci=0;
+    while ci<cc {
+        if conn_ok && load64(conn_ok+ci*8) {routed=routed+1;}
+        ci=ci+1;
+    }
+    let unrouted=(cc-routed)+load64(ctx+440);
+    let vias=load64(ctx+104);
+    let segs=load64(ctx+80);
+    let sbuf=load64(ctx+72);
+    let len_um=0;
+    let si=0;
+    while si<segs {
+        let sg=sbuf+si*80;
+        let dx=load64(sg+16)-load64(sg);
+        let dy=load64(sg+24)-load64(sg+8);
+        len_um=len_um+puppy_pcb_isqrt(dx*dx+dy*dy);
+        si=si+1;
+    }
+    let len_mm=(len_um+500)/1000;
+    let score=unrouted*1000000000+vias*20000+len_mm*100+segs;
+    if out_stats {
+        store64(out_stats,routed);
+        store64(out_stats+8,cc);
+        store64(out_stats+16,vias);
+        store64(out_stats+24,len_mm);
+        store64(out_stats+32,score);
+    }
+    return score;
+}
+
+fn puppy_ar_serialize_ctx(ctx,board) {
+    let tracks=j_array();let vias=j_array();
+    let sbuf=load64(ctx+72);let sc=load64(ctx+80);let si=0;
+    while si<sc {
+        let sg=sbuf+si*80;
+        let lm_s=load64(sg+40);
+        let lay="F.Cu";
+        if lm_s==2 {lay="B.Cu";}else if lm_s==4 {lay="In1.Cu";}else if lm_s==8 {lay="In2.Cu";}
+        let nid=load64(sg+48);
+        if nid {nid=m_slice(nid,m_len(nid));}else {nid="";}
+        puppy_pcb_add_seg_obj(tracks,"trk-",nid,lay,load64(sg),load64(sg+8),load64(sg+16),load64(sg+24),load64(sg+32));
+        si=si+1;
+    }
+    let vbuf=load64(ctx+96);let vc=load64(ctx+104);let vi=0;
+    while vi<vc {
+        let vp=vbuf+vi*72;
+        let nid=load64(vp+40);
+        if nid {nid=m_slice(nid,m_len(nid));}else {nid="";}
+        puppy_pcb_add_via_obj(vias,nid,load64(vp),load64(vp+8),load64(vp+24),load64(vp+32));
+        vi=vi+1;
+    }
+    cg_j_set(board,"tracks",tracks);
+    cg_j_set(board,"vias",vias);
+    return 1;
+}
+
+fn puppy_pcb_auto_route_seeded(doc,board_wanted,preserve_existing,seed,num_seeds) {
     let elec=puppy_netlist_electrical(doc);
     let board=puppy_pcb_find_board(elec,board_wanted);
     if !board {cg_fail("Board not found for auto-routing");return 0;}
+    if num_seeds<1 {num_seeds=1;}
 
     let wh=m_take(16);puppy_pcb_board_size_um(board,wh);
     let bw=load64(wh);let bh=load64(wh+8);
@@ -2658,38 +4515,966 @@ fn puppy_pcb_auto_route_ex(doc,board_wanted,preserve_existing) {
         hl=load64(hl+24);
     }
 
-    let ctx=puppy_ar_ctx_new(elec,board,bw,bh,bclr,pads,holes);
-    puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing);
-    if load64(ctx+128)>0 {
-        puppy_ar_build_capacity_mesh(ctx);
-        puppy_ar_global_pathing(ctx);
-        puppy_ar_unravel_and_build_waypoints(ctx);
-        puppy_ar_detailed_routing(ctx);
-        puppy_ar_simplify_all(ctx);
+    let best_ctx=0;let best_score=0x7fffffffffffffff;
+    let st=m_take(40);
+    let max_try=num_seeds;
+    let auto_fallback=(num_seeds==1 && seed==0);
+    let fb_seeds=m_take(64);
+    store64(fb_seeds,0);store64(fb_seeds+8,1);store64(fb_seeds+16,7);
+    store64(fb_seeds+24,4);store64(fb_seeds+32,5);store64(fb_seeds+40,2);
+    store64(fb_seeds+48,3);store64(fb_seeds+56,6);
+    if auto_fallback {max_try=8;}
+
+    if !puppy_web_mode && max_try>1 {
+        let ctx0=puppy_ar_ctx_new(elec,board,bw,bh,bclr,pads,holes);
+        let ncnt_ptr=m_take(8);
+        let net_names=puppy_ar_net_table_build(ctx0,elec,board,ncnt_ptr);
+        let net_cnt=load64(ncnt_ptr);
+        let shm_bytes=max_try*331776;
+        let shm=puppy_ar_shm_alloc(shm_bytes);
+        if shm {
+            let max_w=puppy_ar_min(max_try,puppy_ar_cpu_count());
+            let pids=puppy_ar_alloc(max_try*8);
+            let st_w=m_take(8);
+            let launched=0;let finished=0;let running=0;
+            let winner_k=-1;let early_stop=0;let fork_ok=1;
+            while finished<max_try && !early_stop && fork_ok {
+                while running<max_w && launched<max_try && fork_ok {
+                    let k=launched;
+                    let use_seed=seed+k;
+                    if auto_fallback {use_seed=load64(fb_seeds+k*8);}
+                    let sb=shm+k*331776;
+                    store64(sb,1);store64(sb+64,0x7fffffffffffffff);store64(sb+112,use_seed);
+                    let pid=syscall(57,0,0,0,0,0,0);
+                    if pid==0 {
+                        puppy_ar_child_close_fds();
+                        cg_error=0;cg_work=0;cg_deadline=m_now()+120000;
+                        puppy_ar_set_seed(ctx0,use_seed);
+                        puppy_ar_seed_fixed_and_decompose(ctx0,preserve_existing);
+                        if load64(ctx0+128)>0 {
+                            puppy_ar_build_capacity_mesh(ctx0);
+                            puppy_ar_global_pathing(ctx0);
+                            puppy_ar_unravel_and_build_waypoints(ctx0);
+                            puppy_ar_detailed_routing(ctx0);
+                            puppy_ar_simplify_all(ctx0);
+                        }
+                        puppy_ar_shm_publish(ctx0,sb,6,100,1);
+                        syscall(60,0,0,0,0,0,0);
+                    }else if pid>0 {
+                        store64(pids+k*8,pid);launched=launched+1;running=running+1;
+                    }else {
+                        fork_ok=0;
+                    }
+                }
+                if running>0 {
+                    let rpid=syscall(61,-1,st_w,1,0,0,0);
+                    while rpid>0 {
+                        let j=0;
+                        while j<launched {
+                            if load64(pids+j*8)==rpid {
+                                store64(pids+j*8,0);running=running-1;finished=finished+1;
+                                let sb_j=shm+j*331776;
+                                if load64(sb_j)==2 {
+                                    let sc_j=load64(sb_j+64);
+                                    if winner_k<0 || sc_j<best_score {winner_k=j;best_score=sc_j;}
+                                    if auto_fallback && sc_j<1000000000 {early_stop=1;}
+                                }
+                                j=launched;
+                            }
+                            j=j+1;
+                        }
+                        rpid=syscall(61,-1,st_w,1,0,0,0);
+                    }
+                }
+                if finished<max_try && !early_stop && fork_ok {puppy_ar_sleep_ms(10);}
+            }
+            let j=0;
+            while j<launched {
+                let p_j=load64(pids+j*8);
+                if p_j>0 {syscall(62,p_j,9,0,0,0,0);syscall(61,p_j,st_w,0,0,0,0);}
+                j=j+1;
+            }
+            if winner_k>=0 {
+                cg_error=0;cg_work=0;cg_deadline=m_now()+120000;
+                puppy_ar_serialize_shm(shm+winner_k*331776,board,net_names,net_cnt);
+                puppy_ar_free(pids,max_try*8);
+                puppy_ar_shm_free(shm,shm_bytes);
+                puppy_ar_free(net_names,(net_cnt+4)*8);
+                puppy_ar_ctx_free(ctx0);
+                return 1;
+            }
+            puppy_ar_free(pids,max_try*8);
+            puppy_ar_shm_free(shm,shm_bytes);
+        }
+        puppy_ar_free(net_names,(net_cnt+4)*8);
+        puppy_ar_ctx_free(ctx0);
     }
 
-    // Serialize ctx segs & vias back to board JSON
-    let tracks=j_array();let vias=j_array();
-    let sbuf=load64(ctx+72);let sc=load64(ctx+80);let si=0;
-    while si<sc {
-        let sg=sbuf+si*80;
-        let lay="F.Cu";if load64(sg+40)==2 {lay="B.Cu";}
-        puppy_pcb_add_seg_obj(tracks,"trk-",load64(sg+48),lay,load64(sg),load64(sg+8),load64(sg+16),load64(sg+24),load64(sg+32));
+    let k=0;
+    while k<max_try {
+        cg_error=0;cg_work=0;cg_deadline=m_now()+120000;
+        let use_seed=seed+k;
+        if auto_fallback {use_seed=load64(fb_seeds+k*8);}
+        let ctx=puppy_ar_ctx_new(elec,board,bw,bh,bclr,pads,holes);
+        puppy_ar_set_seed(ctx,use_seed);
+        puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing);
+        if load64(ctx+128)>0 {
+            puppy_ar_build_capacity_mesh(ctx);
+            puppy_ar_global_pathing(ctx);
+            puppy_ar_unravel_and_build_waypoints(ctx);
+            puppy_ar_detailed_routing(ctx);
+            puppy_ar_simplify_all(ctx);
+        }
+        let sc=puppy_ar_score_ctx(ctx,st);
+        let unrouted_k=load64(st+8)-load64(st);
+        if !best_ctx || sc<best_score {
+            if best_ctx {puppy_ar_ctx_free(best_ctx);}
+            best_ctx=ctx;best_score=sc;
+        }else {
+            puppy_ar_ctx_free(ctx);
+        }
+        if auto_fallback && sc<1000000000 {k=max_try;}
+        k=k+1;
+    }
+
+    if best_ctx {
+        cg_error=0;cg_work=0;cg_deadline=m_now()+120000;
+        puppy_ar_serialize_ctx(best_ctx,board);
+        puppy_ar_ctx_free(best_ctx);
+    }
+    return 1;
+}
+
+fn puppy_pcb_auto_route_ex(doc,board_wanted,preserve_existing) {
+    return puppy_pcb_auto_route_seeded(doc,board_wanted,preserve_existing,0,1);
+}
+
+fn puppy_pcb_auto_route(doc,board_wanted) {
+    return puppy_pcb_auto_route_ex(doc,board_wanted,0);
+}
+
+// --- Steppable 6-Seed Parallel Race State Machine (3x2 Grid) ---
+
+// Slot stride = 160 bytes (6 slots = 960 bytes):
+//   +0   ctx
+//   +8   seed
+//   +16  stage (0=Mesh, 1=Global, 2=Unravel, 3=Route, 4=RipUp, 5=Simplify, 6=Done)
+//   +24  cursor
+//   +32  sub_pass
+//   +40  g_buf, +48 ps_buf, +56 pe_buf, +64 cl_buf, +72 heap_buf, +80 heap_cap
+//   +96  routed, +104 total, +112 vias, +120 len_mm, +128 score, +136 segs, +144 pct
+
+fn puppy_ar_race_free_slot_s1(sl) {
+    let ctx=load64(sl);
+    if !ctx {return 0;}
+    let ncnt=load64(ctx+152);
+    let S=ncnt*load64(ctx+392);
+    let hcap=load64(sl+80);
+    if load64(sl+40) {puppy_ar_free(load64(sl+40),S*8);store64(sl+40,0);}
+    if load64(sl+48) {puppy_ar_free(load64(sl+48),S*8);store64(sl+48,0);}
+    if load64(sl+56) {puppy_ar_free(load64(sl+56),S*8);store64(sl+56,0);}
+    if load64(sl+64) {puppy_ar_free(load64(sl+64),S+8);store64(sl+64,0);}
+    if load64(sl+72) {puppy_ar_free(load64(sl+72),hcap*16);store64(sl+72,0);}
+    store64(sl+80,0);
+    return 1;
+}
+
+fn puppy_ar_net_table_build(ctx,elec,board,out_cnt) {
+    let tr=pc_first(j_get(board,"tracks"));
+    while tr {puppy_ar_net_idx(ctx,j_string(tr,"net_id"));tr=load64(tr+24);}
+    let vi=pc_first(j_get(board,"vias"));
+    while vi {puppy_ar_net_idx(ctx,j_string(vi,"net_id"));vi=load64(vi+24);}
+    let zn=pc_first(j_get(board,"zones"));
+    while zn {puppy_ar_net_idx(ctx,j_string(zn,"net_id"));zn=load64(zn+24);}
+    let nt=pc_first(j_get(elec,"nets"));
+    while nt {puppy_ar_net_idx(ctx,j_string(nt,"id"));nt=load64(nt+24);}
+    let ncnt=load64(ctx+344);
+    let tbl=puppy_ar_alloc((ncnt+4)*8);
+    let pads=load64(ctx+40);let pc=load64(ctx+48);let pflat=load64(ctx+352);
+    let pi=0;
+    while pi<pc {
+        let idx=load64(pflat+pi*64+40);
+        if idx>0 && idx<=ncnt && !load64(tbl+idx*8) {
+            store64(tbl+idx*8,load64(cg_at(pads,pi)+56));
+        }
+        pi=pi+1;
+    }
+    tr=pc_first(j_get(board,"tracks"));
+    while tr {
+        let s=j_string(tr,"net_id");let idx=puppy_ar_net_idx(ctx,s);
+        if idx>0 && idx<=ncnt && !load64(tbl+idx*8) {store64(tbl+idx*8,s);}
+        tr=load64(tr+24);
+    }
+    vi=pc_first(j_get(board,"vias"));
+    while vi {
+        let s=j_string(vi,"net_id");let idx=puppy_ar_net_idx(ctx,s);
+        if idx>0 && idx<=ncnt && !load64(tbl+idx*8) {store64(tbl+idx*8,s);}
+        vi=load64(vi+24);
+    }
+    zn=pc_first(j_get(board,"zones"));
+    while zn {
+        let s=j_string(zn,"net_id");let idx=puppy_ar_net_idx(ctx,s);
+        if idx>0 && idx<=ncnt && !load64(tbl+idx*8) {store64(tbl+idx*8,s);}
+        zn=load64(zn+24);
+    }
+    nt=pc_first(j_get(elec,"nets"));
+    while nt {
+        let s=j_string(nt,"id");let idx=puppy_ar_net_idx(ctx,s);
+        if idx>0 && idx<=ncnt && !load64(tbl+idx*8) {store64(tbl+idx*8,s);}
+        nt=load64(nt+24);
+    }
+    store64(out_cnt,ncnt);
+    return tbl;
+}
+
+fn puppy_ar_shm_publish(ctx,sb,stg,pct,is_done) {
+    let st=m_take(40);
+    puppy_ar_score_ctx(ctx,st);
+    let sc=load64(ctx+80);let sbuf=load64(ctx+72);
+    let sc_out=sc;if sc_out>4096 {sc_out=4096;}
+    let dst_s=sb+128;let si=0;
+    while si<sc_out {
+        let sg=sbuf+si*80;let d=dst_s+si*64;
+        store64(d,load64(sg));store64(d+8,load64(sg+8));
+        store64(d+16,load64(sg+16));store64(d+24,load64(sg+24));
+        store64(d+32,load64(sg+32));store64(d+40,load64(sg+40));
+        store64(d+48,load64(sg+56));store64(d+56,load64(sg+64));
         si=si+1;
     }
-    let vbuf=load64(ctx+96);let vc=load64(ctx+104);let vi=0;
-    while vi<vc {
-        let vp=vbuf+vi*72;
-        puppy_pcb_add_via_obj(vias,load64(vp+40),load64(vp),load64(vp+8),load64(vp+24),load64(vp+32));
+    let vc=load64(ctx+104);let vbuf=load64(ctx+96);
+    let vc_out=vc;if vc_out>1024 {vc_out=1024;}
+    let dst_v=sb+262272;let vi=0;
+    while vi<vc_out {
+        let vp=vbuf+vi*72;let d=dst_v+vi*64;
+        store64(d,load64(vp));store64(d+8,load64(vp+8));
+        store64(d+16,load64(vp+16));store64(d+24,load64(vp+24));
+        store64(d+32,load64(vp+32));store64(d+40,load64(vp+48));
+        store64(d+48,load64(vp+56));
         vi=vi+1;
     }
+    let cc=load64(ctx+128);let conn_ok=load64(ctx+320);
+    let cc_out=cc;if cc_out>1024 {cc_out=1024;}
+    let dst_c=sb+327808;let ci=0;
+    while ci<cc_out {
+        let ok_v=0;if conn_ok && load64(conn_ok+ci*8) {ok_v=1;}
+        store8(dst_c+ci,ok_v);
+        ci=ci+1;
+    }
+    store64(sb+16,stg);store64(sb+24,pct);
+    store64(sb+32,load64(st));store64(sb+40,load64(st+8));
+    store64(sb+48,load64(st+16));store64(sb+56,load64(st+24));
+    store64(sb+64,load64(st+32));store64(sb+72,load64(ctx+384));
+    store64(sb+80,sc_out);store64(sb+88,vc_out);store64(sb+96,cc_out);
+    store64(sb+8,load64(sb+8)+1);
+    if is_done {store64(sb,2);}
+    return 1;
+}
 
-    puppy_ar_ctx_free(ctx);
+fn puppy_ar_serialize_shm(sb,board,net_names,net_cnt) {
+    let tracks=j_array();let vias=j_array();
+    let sc=load64(sb+80);let src_s=sb+128;let si=0;
+    while si<sc {
+        let sg=src_s+si*64;
+        let lm_s=load64(sg+40);
+        let lay="F.Cu";
+        if lm_s==2 {lay="B.Cu";}else if lm_s==4 {lay="In1.Cu";}else if lm_s==8 {lay="In2.Cu";}
+        let nid_i=load64(sg+56);let nid="";
+        if net_names && nid_i>0 && nid_i<=net_cnt && load64(net_names+nid_i*8) {
+            let s=load64(net_names+nid_i*8);nid=m_slice(s,m_len(s));
+        }
+        puppy_pcb_add_seg_obj(tracks,"trk-",nid,lay,load64(sg),load64(sg+8),load64(sg+16),load64(sg+24),load64(sg+32));
+        si=si+1;
+    }
+    let vc=load64(sb+88);let src_v=sb+262272;let vi=0;
+    while vi<vc {
+        let vp=src_v+vi*64;
+        let nid_i=load64(vp+48);let nid="";
+        if net_names && nid_i>0 && nid_i<=net_cnt && load64(net_names+nid_i*8) {
+            let s=load64(net_names+nid_i*8);nid=m_slice(s,m_len(s));
+        }
+        puppy_pcb_add_via_obj(vias,nid,load64(vp),load64(vp+8),load64(vp+24),load64(vp+32));
+        vi=vi+1;
+    }
     cg_j_set(board,"tracks",tracks);
     cg_j_set(board,"vias",vias);
     return 1;
 }
 
-fn puppy_pcb_auto_route(doc,board_wanted) {
-    return puppy_pcb_auto_route_ex(doc,board_wanted,0);
+fn puppy_ar_race_close() {
+    if puppy_ar_race_pids {
+        let st_w=m_take(8);
+        let k=0;
+        while k<puppy_ar_race_count {
+            let pid=load64(puppy_ar_race_pids+k*8);
+            if pid>0 {syscall(62,pid,9,0,0,0,0);syscall(61,pid,st_w,0,0,0,0);}
+            k=k+1;
+        }
+        puppy_ar_free(puppy_ar_race_pids,puppy_ar_race_count*8);
+        puppy_ar_race_pids=0;
+    }
+    if puppy_ar_race_seqs {puppy_ar_free(puppy_ar_race_seqs,puppy_ar_race_count*8);puppy_ar_race_seqs=0;}
+    if puppy_ar_race_shm {puppy_ar_shm_free(puppy_ar_race_shm,puppy_ar_race_shm_bytes);puppy_ar_race_shm=0;puppy_ar_race_shm_bytes=0;}
+    if puppy_ar_race_net_names {puppy_ar_free(puppy_ar_race_net_names,(puppy_ar_race_net_cnt+4)*8);puppy_ar_race_net_names=0;puppy_ar_race_net_cnt=0;}
+    if puppy_ar_race_tmpl_ctx {puppy_ar_ctx_free(puppy_ar_race_tmpl_ctx);puppy_ar_race_tmpl_ctx=0;}
+    puppy_ar_race_parallel=0;
+    puppy_ar_race_running=0;
+    puppy_ar_race_next_launch=0;
+    if puppy_ar_race_slots {
+        let k=0;
+        while k<puppy_ar_race_count {
+            let sl=puppy_ar_race_slots+k*160;
+            puppy_ar_race_free_slot_s1(sl);
+            let ctx=load64(sl);
+            if ctx {puppy_ar_ctx_free(ctx);store64(sl,0);}
+            k=k+1;
+        }
+        puppy_ar_free(puppy_ar_race_slots,puppy_ar_race_count*160);
+        puppy_ar_race_slots=0;
+    }
+    if puppy_ar_race_arena {m_free_state(puppy_ar_race_arena);puppy_ar_race_arena=0;}
+    if puppy_ar_race_board_id {puppy_drop(puppy_ar_race_board_id);puppy_ar_race_board_id=0;}
+    puppy_ar_race_active=0;
+    puppy_ar_race_paused=0;
+    puppy_ar_race_bw=0;
+    puppy_ar_race_bh=0;
+    puppy_ar_race_winner=-1;
+    puppy_ar_race_hover_tile=-1;
+    puppy_ar_race_tick_rr=0;
+    return 1;
+}
+
+fn puppy_ar_race_update_winner() {
+    if !puppy_ar_race_slots {puppy_ar_race_winner=-1;return -1;}
+    let best=-1;let best_stage=-1;let best_sc=0x7fffffffffffffff;
+    let k=0;
+    while k<puppy_ar_race_count {
+        let sl=puppy_ar_race_slots+k*160;
+        let stg=load64(sl+16);
+        let sc=load64(sl+128);
+        if stg==6 {
+            if best_stage<6 || sc<best_sc {best=k;best_stage=6;best_sc=sc;}
+        }else if best_stage<6 && stg>=3 {
+            if best<0 || load64(sl+96)>load64(puppy_ar_race_slots+best*160+96)
+                || (load64(sl+96)==load64(puppy_ar_race_slots+best*160+96) && sc<best_sc) {
+                best=k;best_stage=stg;best_sc=sc;
+            }
+        }
+        k=k+1;
+    }
+    if best<0 {best=0;}
+    puppy_ar_race_winner=best;
+    return best;
+}
+
+fn puppy_ar_race_update_slot_stats(sl) {
+    let ctx=load64(sl);
+    let st=m_take(40);
+    puppy_ar_score_ctx(ctx,st);
+    store64(sl+96,load64(st));
+    store64(sl+104,load64(st+8));
+    store64(sl+112,load64(st+16));
+    store64(sl+120,load64(st+24));
+    store64(sl+128,load64(st+32));
+    store64(sl+136,load64(ctx+80));
+    return 1;
+}
+
+fn puppy_ar_race_resolve_layout(req_seeds,req_cols,req_rows,out_n,out_c,out_r) {
+    let c=req_cols;let r=req_rows;let n=req_seeds;
+    if c>16 {c=16;}if r>16 {r=16;}
+    if c>0 && r>0 {
+        if n<=0 {n=c*r;}
+        if n>256 {n=256;}
+        if n>c*r {r=(n+c-1)/c;if r>16 {r=16;n=c*r;}}
+    }else if c>0 {
+        if n<=0 {n=c*c;}
+        if n>256 {n=256;}
+        r=(n+c-1)/c;if r>16 {r=16;n=c*r;}
+    }else if r>0 {
+        if n<=0 {n=r*r;}
+        if n>256 {n=256;}
+        c=(n+r-1)/r;if c>16 {c=16;n=c*r;}
+    }else {
+        if n<=0 {n=6;c=3;r=2;}
+        else {
+            if n>256 {n=256;}
+            if n==1 {c=1;r=1;}
+            else if n==2 {c=2;r=1;}
+            else if n==3 {c=3;r=1;}
+            else if n==4 {c=2;r=2;}
+            else if n<=6 {c=3;r=2;}
+            else if n<=9 {c=3;r=3;}
+            else if n<=12 {c=4;r=3;}
+            else if n<=16 {c=4;r=4;}
+            else {
+                c=puppy_pcb_isqrt(n);
+                if c*c<n {c=c+1;}
+                if c>16 {c=16;}
+                r=(n+c-1)/c;
+                if r>16 {r=16;n=c*r;}
+            }
+        }
+    }
+    if n<1 {n=1;c=1;r=1;}
+    store64(out_n,n);store64(out_c,c);store64(out_r,r);
+    return 1;
+}
+
+fn puppy_ar_race_par_worker(ctx,preserve_existing,seed,sb) {
+    puppy_ar_child_close_fds();
+    cg_error=0;cg_work=0;cg_deadline=m_now()+300000;
+    puppy_ar_set_seed(ctx,seed);
+    puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing);
+    puppy_ar_shm_publish(ctx,sb,0,5,0);
+    let cc=load64(ctx+128);
+    if cc>0 {
+        puppy_ar_build_capacity_mesh(ctx);
+        puppy_ar_shm_publish(ctx,sb,1,15,0);
+        puppy_ar_global_pathing(ctx);
+        puppy_ar_shm_publish(ctx,sb,2,30,0);
+        puppy_ar_unravel_and_build_waypoints(ctx);
+        puppy_ar_shm_publish(ctx,sb,3,35,0);
+
+        let conn_ok=load64(ctx+320);
+        let ci=0;
+        while ci<cc {
+            store64(ctx+384,ci);
+            store64(conn_ok+ci*8,puppy_ar_route_connection(ctx,ci));
+            if (ci%8)==7 || ci+1==cc {
+                puppy_ar_shm_publish(ctx,sb,3,35+((ci+1)*45)/cc,0);
+            }
+            ci=ci+1;
+        }
+        let pass=0;
+        while pass<4 {
+            let failed=0;ci=0;
+            while ci<cc {
+                if !load64(conn_ok+ci*8) {
+                    failed=failed+1;
+                    store64(ctx+384,ci);
+                    puppy_ar_ripup_one(ctx,ci,pass);
+                }
+                ci=ci+1;
+            }
+            puppy_ar_shm_publish(ctx,sb,4,80+pass,0);
+            if !failed || (pass==2 && failed>4) {pass=4;}
+            pass=pass+1;
+        }
+        puppy_ar_stitch_zones(ctx,1);
+        let rem_fail=0;ci=0;
+        while ci<cc {if !load64(conn_ok+ci*8) {rem_fail=rem_fail+1;}ci=ci+1;}
+        if rem_fail>0 && rem_fail<=4 {
+            let fixed_any=0;ci=0;
+            while ci<cc {
+                if !load64(conn_ok+ci*8) && puppy_ar_ripup_one(ctx,ci,2) {fixed_any=1;}
+                ci=ci+1;
+            }
+            if fixed_any {puppy_ar_stitch_zones(ctx,1);}
+        }
+        store64(ctx+384,-1);
+        puppy_ar_shm_publish(ctx,sb,5,90,0);
+        puppy_ar_simplify_all(ctx);
+    }
+    store64(ctx+384,-1);
+    puppy_ar_shm_publish(ctx,sb,6,100,1);
+    syscall(60,0,0,0,0,0,0);
+    return 0;
+}
+
+fn puppy_ar_race_par_pump() {
+    if !puppy_ar_race_active || !puppy_ar_race_parallel || !puppy_ar_race_shm {return 0;}
+    let n=puppy_ar_race_count;
+    let st_w=m_take(8);
+    let rpid=syscall(61,-1,st_w,1,0,0,0);
+    while rpid>0 {
+        let j=0;
+        while j<n {
+            if load64(puppy_ar_race_pids+j*8)==rpid {
+                store64(puppy_ar_race_pids+j*8,0);
+                if puppy_ar_race_running>0 {puppy_ar_race_running=puppy_ar_race_running-1;}
+                let sb_j=puppy_ar_race_shm+j*331776;
+                if load64(sb_j)!=2 {store64(sb_j,2);store64(sb_j+16,6);store64(sb_j+24,100);store64(sb_j+8,load64(sb_j+8)+1);}
+                j=n;
+            }
+            j=j+1;
+        }
+        rpid=syscall(61,-1,st_w,1,0,0,0);
+    }
+    while puppy_ar_race_running<puppy_ar_race_max_w && puppy_ar_race_next_launch<n {
+        let k=puppy_ar_race_next_launch;
+        puppy_ar_race_next_launch=puppy_ar_race_next_launch+1;
+        let sb=puppy_ar_race_shm+k*331776;
+        if load64(sb)==0 {
+            let sd=load64(sb+112);
+            store64(sb,1);
+            let pid=syscall(57,0,0,0,0,0,0);
+            if pid==0 {
+                puppy_ar_race_par_worker(puppy_ar_race_tmpl_ctx,puppy_ar_race_preserve,sd,sb);
+            }else if pid>0 {
+                store64(puppy_ar_race_pids+k*8,pid);
+                puppy_ar_race_running=puppy_ar_race_running+1;
+            }else {
+                store64(sb,2);store64(sb+16,6);store64(sb+24,100);store64(sb+8,load64(sb+8)+1);
+            }
+        }
+    }
+    let changed=0;let k=0;
+    while k<n {
+        let sb=puppy_ar_race_shm+k*331776;
+        let sq=load64(sb+8);
+        if sq!=load64(puppy_ar_race_seqs+k*8) {
+            store64(puppy_ar_race_seqs+k*8,sq);
+            let sl=puppy_ar_race_slots+k*160;
+            store64(sl+16,load64(sb+16));
+            store64(sl+144,load64(sb+24));
+            store64(sl+96,load64(sb+32));
+            store64(sl+104,load64(sb+40));
+            store64(sl+112,load64(sb+48));
+            store64(sl+120,load64(sb+56));
+            store64(sl+128,load64(sb+64));
+            store64(sl+136,load64(sb+80));
+            changed=1;
+        }
+        k=k+1;
+    }
+    if changed {puppy_ar_race_update_winner();}
+    return changed;
+}
+
+fn puppy_ar_race_start_ex(board_wanted,base_seed,preserve_existing,paused,req_seeds,req_cols,req_rows) {
+    puppy_ar_race_close();
+    if !puppy_history {return 0;}
+    let saved=m_state();
+    m_fresh();
+    cg_error=0;cg_work=0;cg_deadline=m_now()+120000;
+    let doc=cad_project_open(puppy_history+24);
+    if !doc || cad_project_is_studio(doc) {
+        let dead=m_state();m_restore(saved);m_free_state(dead);return 0;
+    }
+    let elec=puppy_netlist_electrical(doc);
+    let board=puppy_pcb_find_board(elec,board_wanted);
+    if !board {
+        let dead=m_state();m_restore(saved);m_free_state(dead);return 0;
+    }
+    let bid=j_string(board,"id");
+    let wh=m_take(16);puppy_pcb_board_size_um(board,wh);
+    let bw=load64(wh);let bh=load64(wh+8);
+    let bclr=puppy_pcb_mm_to_um(j_get(board,"clearance"),250);
+    if bclr<100 {bclr=100;}
+
+    let pads=cg_array();let holes=cg_array();
+    let pl=pc_first(j_get(board,"placements"));
+    while pl {
+        let comp=puppy_netlist_find_component(elec,j_string(pl,"component_id"));
+        if comp {puppy_pcb_placement_world_pads(elec,pl,comp,0,pads,0);}
+        pl=load64(pl+24);
+    }
+    let xy=m_take(16);
+    let hl=pc_first(j_get(board,"holes"));
+    while hl {
+        if puppy_pcb_xy_um(j_get(hl,"at"),xy) {
+            let dr=m_take(24);
+            store64(dr,load64(xy));store64(dr+8,load64(xy+8));
+            store64(dr+16,puppy_pcb_mm_to_um(j_get(hl,"diameter"),3000)/2);
+            cg_push(holes,dr);
+        }
+        hl=load64(hl+24);
+    }
+
+    let lay_out=m_take(24);
+    puppy_ar_race_resolve_layout(req_seeds,req_cols,req_rows,lay_out,lay_out+8,lay_out+16);
+    let n_slots=load64(lay_out);let cols=load64(lay_out+8);let rows=load64(lay_out+16);
+
+    let use_par=(!puppy_web_mode && !paused && n_slots>=2);
+    if use_par {
+        let shm_bytes=n_slots*331776;
+        let shm=puppy_ar_shm_alloc(shm_bytes);
+        if shm {
+            let tmpl_ctx=puppy_ar_ctx_new(elec,board,bw,bh,bclr,pads,holes);
+            let ncnt_ptr=m_take(8);
+            let net_names=puppy_ar_net_table_build(tmpl_ctx,elec,board,ncnt_ptr);
+            let net_cnt=load64(ncnt_ptr);
+            let slots=puppy_ar_alloc(n_slots*160);
+            let pids=puppy_ar_alloc(n_slots*8);
+            let seqs=puppy_ar_alloc(n_slots*8);
+            let k=0;
+            while k<n_slots {
+                let sd=base_seed+k;
+                let sl=slots+k*160;
+                store64(sl,0);store64(sl+8,sd);store64(sl+16,0);store64(sl+128,0x7fffffffffffffff);
+                let sb=shm+k*331776;
+                store64(sb,0);store64(sb+8,0);store64(sb+64,0x7fffffffffffffff);store64(sb+72,-1);store64(sb+112,sd);
+                k=k+1;
+            }
+            let arena=m_state();
+            m_restore(saved);
+            puppy_ar_race_arena=arena;
+            puppy_ar_race_slots=slots;
+            puppy_ar_race_count=n_slots;
+            puppy_ar_race_cols=cols;
+            puppy_ar_race_rows=rows;
+            puppy_ar_race_board_id=puppy_snapshot(bid);
+            puppy_ar_race_bw=bw;
+            puppy_ar_race_bh=bh;
+            puppy_ar_race_base_seed=base_seed;
+            puppy_ar_race_preserve=preserve_existing;
+            puppy_ar_race_paused=0;
+            puppy_ar_race_active=1;
+            puppy_ar_race_winner=0;
+            puppy_ar_race_parallel=1;
+            puppy_ar_race_shm=shm;
+            puppy_ar_race_shm_bytes=shm_bytes;
+            puppy_ar_race_pids=pids;
+            puppy_ar_race_seqs=seqs;
+            puppy_ar_race_tmpl_ctx=tmpl_ctx;
+            puppy_ar_race_net_names=net_names;
+            puppy_ar_race_net_cnt=net_cnt;
+            puppy_ar_race_max_w=puppy_ar_min(n_slots,puppy_ar_cpu_count());
+            puppy_ar_race_running=0;
+            puppy_ar_race_next_launch=0;
+            puppy_pcb_open=1;
+            puppy_pcb_view_3d=0;
+            puppy_ar_race_par_pump();
+            return 1;
+        }
+    }
+
+    let slots=puppy_ar_alloc(n_slots*160);
+    let k=0;
+    while k<n_slots {
+        cg_error=0;cg_work=0;cg_deadline=m_now()+120000;
+        let sl=slots+k*160;
+        let ctx=puppy_ar_ctx_new(elec,board,bw,bh,bclr,pads,holes);
+        let sd=base_seed+k;
+        puppy_ar_set_seed(ctx,sd);
+        puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing);
+        store64(sl,ctx);
+        store64(sl+8,sd);
+        store64(sl+16,0);
+        store64(sl+24,0);
+        store64(sl+32,0);
+        store64(sl+104,load64(ctx+128));
+        puppy_ar_race_update_slot_stats(sl);
+        k=k+1;
+    }
+
+    let arena=m_state();
+    m_restore(saved);
+    puppy_ar_race_arena=arena;
+    puppy_ar_race_slots=slots;
+    puppy_ar_race_count=n_slots;
+    puppy_ar_race_cols=cols;
+    puppy_ar_race_rows=rows;
+    puppy_ar_race_board_id=puppy_snapshot(bid);
+    puppy_ar_race_bw=bw;
+    puppy_ar_race_bh=bh;
+    puppy_ar_race_base_seed=base_seed;
+    puppy_ar_race_preserve=preserve_existing;
+    puppy_ar_race_paused=paused;
+    puppy_ar_race_active=1;
+    puppy_ar_race_winner=0;
+    puppy_pcb_open=1;
+    puppy_pcb_view_3d=0;
+    return 1;
+}
+
+fn puppy_ar_race_start(board_wanted,base_seed,preserve_existing,paused) {
+    return puppy_ar_race_start_ex(board_wanted,base_seed,preserve_existing,paused,6,3,2);
+}
+
+fn puppy_ar_race_step_slot(k) {
+    if !puppy_ar_race_active || !puppy_ar_race_slots || k<0 || k>=puppy_ar_race_count {return 0;}
+    cg_error=0;cg_work=0;cg_deadline=m_now()+120000;
+    let sl=puppy_ar_race_slots+k*160;
+    let ctx=load64(sl);
+    let stg=load64(sl+16);
+    if stg>=6 {return 0;}
+    let cc=load64(ctx+128);
+    if cc<=0 {
+        store64(sl+16,6);store64(sl+144,100);store64(ctx+384,-1);
+        puppy_ar_race_update_slot_stats(sl);
+        puppy_ar_race_update_winner();
+        return 1;
+    }
+
+    if stg==0 {
+        puppy_ar_build_capacity_mesh(ctx);
+        store64(sl+16,1);store64(sl+24,0);store64(sl+32,0);store64(sl+144,8);
+        puppy_ar_race_update_winner();
+        return 1;
+    }
+
+    if stg==1 {
+        let cur=load64(sl+24);let sp=load64(sl+32);
+        if cur==0 && sp==0 {
+            store64(ctx+256,puppy_ar_alloc(cc*8));store64(ctx+264,puppy_ar_alloc(cc*8));
+            store64(ctx+272,puppy_ar_alloc(cc*8));store64(ctx+280,puppy_ar_alloc(cc*8));
+            store64(ctx+288,puppy_ar_alloc(cc*8));store64(ctx+296,puppy_ar_alloc(cc*8));
+            store64(ctx+304,puppy_ar_alloc(cc*8));store64(ctx+312,puppy_ar_alloc(cc*8));
+            store64(ctx+320,puppy_ar_alloc(cc*8));
+            let ncnt=load64(ctx+152);let S=ncnt*load64(ctx+392);let hcap=S*4+64;
+            store64(sl+40,puppy_ar_alloc(S*8));
+            store64(sl+48,puppy_ar_alloc(S*8));
+            store64(sl+56,puppy_ar_alloc(S*8));
+            store64(sl+64,puppy_ar_alloc(S+8));
+            store64(sl+72,puppy_ar_alloc(hcap*16));
+            store64(sl+80,hcap);
+        }
+        let g_buf=load64(sl+40);let ps_buf=load64(sl+48);let pe_buf=load64(sl+56);
+        let cl_buf=load64(sl+64);let heap_buf=load64(sl+72);let hcap=load64(sl+80);
+        if sp==0 {
+            let end_c=cur+16;if end_c>cc {end_c=cc;}
+            while cur<end_c {
+                puppy_ar_hyper_route_one(ctx,cur,g_buf,ps_buf,pe_buf,cl_buf,heap_buf,hcap);
+                cur=cur+1;
+            }
+            store64(sl+24,cur);
+            store64(sl+144,8+(cur*12)/cc);
+            if cur>=cc {store64(sl+32,1);store64(sl+24,0);}
+            puppy_ar_race_update_winner();
+            return 1;
+        }
+        if sp>=1 && sp<=3 {
+            let ncnt=load64(ctx+152);let nodes=load64(ctx+144);let edges=load64(ctx+184);let ecnt=load64(ctx+192);
+            let nused=load64(ctx+168);let nhist=load64(ctx+176);let eused=load64(ctx+208);
+            let overfull=0;let u=0;
+            while u<ncnt {
+                if load64(nused+u*8)*100>load64(nodes+u*80+72) {
+                    store64(nhist+u*8,load64(nhist+u*8)+1200);overfull=overfull+1;
+                }
+                u=u+1;
+            }
+            let ei=0;
+            while ei<ecnt {
+                let ep=edges+ei*80;
+                if load64(eused+ei*8)*100>load64(ep+64) {
+                    store64(ep+72,load64(ep+72)+1400);overfull=overfull+1;
+                }
+                ei=ei+1;
+            }
+            if !overfull {
+                puppy_ar_race_free_slot_s1(sl);
+                store64(sl+16,2);store64(sl+24,0);store64(sl+32,0);store64(sl+144,28);
+            }else {
+                let gp_n=load64(ctx+256);let gp_e=load64(ctx+272);let gp_len=load64(ctx+280);
+                let rerip=puppy_ar_alloc(cc);
+                let ci=0;
+                while ci<cc {
+                    let gl=load64(gp_len+ci*8);
+                    if gl<=0 {store8(rerip+ci,1);}
+                    else {
+                        let pn=load64(gp_n+ci*8);let pe=load64(gp_e+ci*8);
+                        let kk=0;let hit=0;
+                        while kk<gl && !hit {
+                            let nu=load64(pn+kk*8);let e2=load64(pe+kk*8);
+                            if nu>=0 && load64(nused+nu*8)*100>load64(nodes+nu*80+72) {hit=1;}
+                            if e2>=0 && load64(eused+e2*8)*100>load64(edges+e2*80+64) {hit=1;}
+                            kk=kk+1;
+                        }
+                        if hit {store8(rerip+ci,1);}
+                    }
+                    ci=ci+1;
+                }
+                ci=0;while ci<cc {if load8(rerip+ci) {puppy_ar_hyper_unuse(ctx,ci);}ci=ci+1;}
+                ci=0;while ci<cc {if load8(rerip+ci) {puppy_ar_hyper_route_one(ctx,ci,g_buf,ps_buf,pe_buf,cl_buf,heap_buf,hcap);}ci=ci+1;}
+                puppy_ar_free(rerip,cc);
+                sp=sp+1;
+                store64(sl+32,sp);
+                store64(sl+144,20+sp*2);
+                if sp>3 {
+                    puppy_ar_race_free_slot_s1(sl);
+                    store64(sl+16,2);store64(sl+24,0);store64(sl+32,0);store64(sl+144,28);
+                }
+            }
+            puppy_ar_race_update_winner();
+            return 1;
+        }
+    }
+
+    if stg==2 {
+        puppy_ar_unravel_and_build_waypoints(ctx);
+        store64(sl+16,3);store64(sl+24,0);store64(sl+32,0);store64(sl+144,35);
+        puppy_ar_race_update_winner();
+        return 1;
+    }
+
+    if stg==3 {
+        let conn_ok=load64(ctx+320);
+        let cur=load64(sl+24);
+        let end_c=cur+3;if end_c>cc {end_c=cc;}
+        while cur<end_c {
+            store64(ctx+384,cur);
+            store64(conn_ok+cur*8,puppy_ar_route_connection(ctx,cur));
+            cur=cur+1;
+        }
+        store64(sl+24,cur);
+        store64(sl+144,35+(cur*45)/cc);
+        puppy_ar_race_update_slot_stats(sl);
+        if cur>=cc {
+            store64(sl+16,4);store64(sl+24,0);store64(sl+32,0);
+        }
+        puppy_ar_race_update_winner();
+        return 1;
+    }
+
+    if stg==4 {
+        let conn_ok=load64(ctx+320);
+        let cur=load64(sl+24);let sp=load64(sl+32);
+        while cur<cc && load64(conn_ok+cur*8) {cur=cur+1;}
+        if cur<cc {
+            store64(ctx+384,cur);
+            puppy_ar_ripup_one(ctx,cur,sp);
+            store64(sl+24,cur+1);
+            puppy_ar_race_update_slot_stats(sl);
+        }else {
+            sp=sp+1;
+            let rem_f=0;let ci2=0;
+            while ci2<cc {if !load64(conn_ok+ci2*8) {rem_f=rem_f+1;}ci2=ci2+1;}
+            if !rem_f || sp>=4 || (sp>=3 && rem_f>4) {
+                puppy_ar_stitch_zones(ctx,1);
+                store64(sl+16,5);store64(sl+24,0);store64(sl+32,0);store64(sl+144,85);
+            }else {
+                store64(sl+32,sp);store64(sl+24,0);
+            }
+        }
+        puppy_ar_race_update_winner();
+        return 1;
+    }
+
+    if stg==5 {
+        let conn_ok=load64(ctx+320);
+        let cur=load64(sl+24);
+        let end_c=cur+8;if end_c>cc {end_c=cc;}
+        while cur<end_c {
+            if load64(conn_ok+cur*8) {
+                store64(ctx+384,cur);
+                puppy_ar_simplify_connection(ctx,cur);
+            }
+            cur=cur+1;
+        }
+        store64(sl+24,cur);
+        store64(sl+144,85+(cur*15)/cc);
+        puppy_ar_race_update_slot_stats(sl);
+        if cur>=cc {
+            store64(sl+16,6);store64(sl+144,100);store64(ctx+384,-1);
+        }
+        puppy_ar_race_update_winner();
+        return 1;
+    }
+
+    return 0;
+}
+
+fn puppy_ar_race_all_done() {
+    if !puppy_ar_race_active || !puppy_ar_race_slots {return 1;}
+    let k=0;
+    while k<puppy_ar_race_count {
+        if load64(puppy_ar_race_slots+k*160+16)<6 {return 0;}
+        k=k+1;
+    }
+    return 1;
+}
+
+fn puppy_ar_race_step_all(steps) {
+    if !puppy_ar_race_active || !puppy_ar_race_slots {return 1;}
+    if puppy_ar_race_parallel {
+        puppy_ar_race_par_pump();
+        return puppy_ar_race_all_done();
+    }
+    if steps<1 {steps=1;}
+    let s=0;
+    while s<steps {
+        let k=0;
+        while k<puppy_ar_race_count {
+            puppy_ar_race_step_slot(k);
+            k=k+1;
+        }
+        if puppy_ar_race_all_done() {s=steps;}else {s=s+1;}
+    }
+    return puppy_ar_race_all_done();
+}
+
+fn puppy_ar_race_finish_all() {
+    if puppy_ar_race_parallel {
+        while !puppy_ar_race_all_done() {
+            puppy_ar_race_par_pump();
+            if !puppy_ar_race_all_done() {puppy_ar_sleep_ms(15);}
+        }
+        return 1;
+    }
+    while !puppy_ar_race_all_done() {
+        puppy_ar_race_step_all(1);
+    }
+    return 1;
+}
+
+fn puppy_ar_race_tick() {
+    if !puppy_ar_race_active || !puppy_ar_race_slots {return 0;}
+    if puppy_ar_race_parallel {return puppy_ar_race_par_pump();}
+    if puppy_ar_race_paused {return 0;}
+    if puppy_ar_race_all_done() {return 0;}
+    let n=puppy_ar_race_count;if n<1 {return 0;}
+    let per_tick=2;if n>=12 {per_tick=4;}
+    let stepped=0;let tried=0;
+    while tried<n && stepped<per_tick {
+        let k=(puppy_ar_race_tick_rr+tried)%n;
+        if load64(puppy_ar_race_slots+k*160+16)<6 {
+            puppy_ar_race_step_slot(k);
+            stepped=stepped+1;
+        }
+        tried=tried+1;
+    }
+    puppy_ar_race_tick_rr=(puppy_ar_race_tick_rr+1)%n;
+    return stepped>0;
+}
+
+fn puppy_ar_race_apply_to_doc(doc,slot_idx) {
+    if !puppy_ar_race_active || !puppy_ar_race_slots || !doc {return 0;}
+    if slot_idx<0 || slot_idx>=puppy_ar_race_count {slot_idx=puppy_ar_race_winner;}
+    if slot_idx<0 || slot_idx>=puppy_ar_race_count {slot_idx=0;}
+    if puppy_ar_race_parallel {
+        let sb=puppy_ar_race_shm+slot_idx*331776;
+        if load64(sb)==0 {
+            let sd=load64(sb+112);store64(sb,1);
+            let pid=syscall(57,0,0,0,0,0,0);
+            if pid==0 {puppy_ar_race_par_worker(puppy_ar_race_tmpl_ctx,puppy_ar_race_preserve,sd,sb);}
+            else if pid>0 {store64(puppy_ar_race_pids+slot_idx*8,pid);puppy_ar_race_running=puppy_ar_race_running+1;}
+        }
+        while load64(sb)!=2 {
+            puppy_ar_race_par_pump();
+            if load64(sb)!=2 {puppy_ar_sleep_ms(10);}
+        }
+        let elec=puppy_netlist_electrical(doc);
+        let bw="";if puppy_ar_race_board_id {bw=puppy_ar_race_board_id+24;}
+        let board=puppy_pcb_find_board(elec,bw);
+        if !board {puppy_ar_race_close();return 0;}
+        cg_error=0;cg_work=0;cg_deadline=m_now()+120000;
+        puppy_ar_serialize_shm(sb,board,puppy_ar_race_net_names,puppy_ar_race_net_cnt);
+        puppy_ar_race_close();
+        puppy_pcb_fit_pending=1;
+        return 1;
+    }
+    while load64(puppy_ar_race_slots+slot_idx*160+16)<6 {
+        puppy_ar_race_step_slot(slot_idx);
+    }
+    let sl=puppy_ar_race_slots+slot_idx*160;
+    let ctx=load64(sl);
+    if !ctx {return 0;}
+    let elec=puppy_netlist_electrical(doc);
+    let bw="";if puppy_ar_race_board_id {bw=puppy_ar_race_board_id+24;}
+    let board=puppy_pcb_find_board(elec,bw);
+    if !board {return 0;}
+    puppy_ar_serialize_ctx(ctx,board);
+    puppy_ar_race_close();
+    puppy_pcb_fit_pending=1;
+    return 1;
+}
+
+fn puppy_ar_race_apply(slot_idx) {
+    if !puppy_ar_race_active || !puppy_history {return 0;}
+    let project=cad_project_open(puppy_history+24);
+    let updated=j_parse(j_encode(project));
+    if !puppy_ar_race_apply_to_doc(updated,slot_idx) {return 0;}
+    puppy_push(updated);
+    return puppy_title(updated,"Applied winning autoroute seed");
 }

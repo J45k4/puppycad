@@ -225,6 +225,34 @@ fn puppy_live_cmd_status(project) {
     if puppy_selected_edge {cg_j_text(sel,"edge",puppy_selected_edge+24);}
     if puppy_sel_edge_length>0 {j_add(sel,"edgeLengthMm",cg_json_number(puppy_sel_edge_length));}
     j_add(out,"selection",sel);
+    if puppy_ar_race_active && puppy_ar_race_slots {
+        let ar=j_object();
+        j_add(ar,"active",j_new(5,1));
+        j_add(ar,"done",j_new(5,puppy_ar_race_all_done()!=0));
+        cg_j_int(ar,"winner",puppy_ar_race_winner);
+        cg_j_int(ar,"count",puppy_ar_race_count);
+        cg_j_int(ar,"cols",puppy_ar_race_cols);
+        cg_j_int(ar,"rows",puppy_ar_race_rows);
+        let seeds=j_array();
+        let k=0;
+        while k<puppy_ar_race_count {
+            let sl=puppy_ar_race_slots+k*160;
+            let s_obj=j_object();
+            cg_j_int(s_obj,"seed",load64(sl+8));
+            cg_j_int(s_obj,"stage",load64(sl+16));
+            cg_j_int(s_obj,"pct",load64(sl+144));
+            cg_j_int(s_obj,"routed",load64(sl+96));
+            cg_j_int(s_obj,"total",load64(sl+104));
+            cg_j_int(s_obj,"vias",load64(sl+112));
+            cg_j_int(s_obj,"segs",load64(sl+136));
+            cg_j_int(s_obj,"lengthMm",load64(sl+120));
+            cg_j_int(s_obj,"score",load64(sl+128));
+            j_add(seeds,0,s_obj);
+            k=k+1;
+        }
+        j_add(ar,"seeds",seeds);
+        j_add(out,"autorouteRace",ar);
+    }
     return out;
 }
 
@@ -432,7 +460,10 @@ fn puppy_live_exec_op(doc,op,flags_out) {
         || m_eq(kind,"remove_track") || m_eq(kind,"add_via")
         || m_eq(kind,"add_mounting_hole") || m_eq(kind,"add_copper_zone")
         || m_eq(kind,"add_pcb_text") || m_eq(kind,"update_pcb_text") || m_eq(kind,"remove_pcb_text")
-        || m_eq(kind,"auto_route_pcb") || m_eq(kind,"sync_pcb_to_3d") || m_eq(kind,"open_pcb") || m_eq(kind,"focus_pcb_item") {
+        || m_eq(kind,"place_ref_label") || m_eq(kind,"solve_silkscreen")
+        || m_eq(kind,"auto_route_pcb") || m_eq(kind,"start_autoroute_race") || m_eq(kind,"step_autoroute_race")
+        || m_eq(kind,"apply_autoroute_race") || m_eq(kind,"cancel_autoroute_race")
+        || m_eq(kind,"sync_pcb_to_3d") || m_eq(kind,"open_pcb") || m_eq(kind,"focus_pcb_item") {
         return puppy_live_exec_pcb_op(doc,op,flags_out);
     }
     if m_eq(kind,"set_bom_meta") || m_eq(kind,"add_bom_item")
@@ -745,7 +776,7 @@ fn puppy_live_client_rpc(sock_path,req_json) {
     if !sa {return cg_fail("Invalid socket path");}
     let fd=syscall(41,1,1|0x80000,0,0,0,0); // blocking AF_UNIX SOCK_STREAM
     if fd<0 {return cg_fail("Cannot create local socket");}
-    puppy_sock_set_timeout(fd,15);
+    puppy_sock_set_timeout(fd,120);
     if syscall(42,fd,sa,2+m_len(sock_path)+1,0,0,0)<0 {
         syscall(3,fd,0,0,0,0,0);
         return cg_fail(m_cat("Cannot connect to live PuppyCAD GUI at ",sock_path));

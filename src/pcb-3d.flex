@@ -44,6 +44,8 @@ global puppy_pcb3d_lay_hov=-1;
 // 3D Scene Overlay for synced PCB Parts inside Part & Assembly viewports
 global puppy_pcb3d_scene_mesh=0;
 global puppy_pcb3d_scene_count=0;
+global puppy_pcb3d_scene_base=0;
+global puppy_pcb3d_scene_base_bytes=0;
 global puppy_pcb3d_scene_ranges=0;  // puppy_snapshot of JSON array: [{"id":..., "first":..., "count":...}]
 global puppy_pcb3d_scene_bminx=0;
 global puppy_pcb3d_scene_bminy=0;
@@ -356,6 +358,7 @@ fn puppy_pcb3d_close_resources() {
     if puppy_pcb3d_mesh {render_mesh_close(puppy_pcb3d_mesh);puppy_pcb3d_mesh=0;}
     puppy_pcb3d_vert_count=0;
     if puppy_pcb3d_scene_mesh {render_mesh_close(puppy_pcb3d_scene_mesh);puppy_pcb3d_scene_mesh=0;}
+    if puppy_pcb3d_scene_base {syscall(11,puppy_pcb3d_scene_base,puppy_pcb3d_scene_base_bytes,0,0,0,0);puppy_pcb3d_scene_base=0;puppy_pcb3d_scene_base_bytes=0;}
     puppy_pcb3d_scene_count=0;
     if puppy_pcb3d_hov_wire_mesh {render_mesh_close(puppy_pcb3d_hov_wire_mesh);puppy_pcb3d_hov_wire_mesh=0;}
     puppy_pcb3d_hov_clear();
@@ -750,7 +753,7 @@ fn puppy_pcb3d_cap_hex(buf,pose,scale,cx,cy,z0,z1,rad,is_bottom,rgb,mat_id) {
 fn puppy_pcb3d_drilled_substrate(buf,pose,scale,bw,bh,thick,holes) {
     let doc=j_object();
     cg_j_text(doc,"units","mm");
-    cg_j_int(doc,"segments",16);
+    cg_j_int(doc,"segments",32);
     let nodes=j_array();let parts=j_array();
     j_add(doc,"nodes",nodes);j_add(doc,"parts",parts);
 
@@ -1348,7 +1351,10 @@ fn puppy_pcb3d_append_board_layers(buf,elec,board,pose,scale,include_substrate,i
     let need_nets=0;if item_buf {need_nets=1;}
     let inf=0x3fffffffffffffff;
     let comp_bbox=m_take(32);
+    let silk_labels=0;
+    if lmask&24 {silk_labels=puppy_pcb_solve_silk_labels(elec,board,bw,bh);}
     let pl=pc_first(j_get(board,"placements"));
+    let pl_idx=0;
     while pl {
         let cid=j_string(pl,"component_id");
         let comp=puppy_netlist_find_component(elec,cid);
@@ -1467,21 +1473,19 @@ fn puppy_pcb3d_append_board_layers(buf,elec,board,pose,scale,include_substrate,i
                     puppy_pcb3d_push_item(item_buf,str_buf,1,cid,inst_id,lbl,comp_v0,total_v1);
                 }
             }
-            if ((!is_back_p && (lmask&8)) || (is_back_p && (lmask&16))) && !j_value(j_get(pl,"hide_ref")) {
-                let ref=j_string(comp,"reference");if !m_len(ref) {ref=cid;}
-                if m_len(ref) {
+            if (!is_back_p && (lmask&8)) || (is_back_p && (lmask&16)) {
+                let srec=0;if silk_labels {srec=cg_at(silk_labels,pl_idx);}
+                if srec && load64(srec+8) {
                     puppy_pcb3d_bb_on=0;
-                    let rx=(load64(comp_bbox)+load64(comp_bbox+16))/2;
-                    let ry=load64(comp_bbox+24)+900;
-                    if ry+500>bh {ry=load64(comp_bbox+8)-900;}
-                    if rx<2000 {rx=2000;}if rx>bw-2000 {rx=bw-2000;}
-                    if ry<1000 {ry=1000;}if ry>bh-1000 {ry=bh-1000;}
                     let rz=thick+100;if is_back_p {rz=-100;}
-                    puppy_pcb3d_emit_silk_text(buf,pose,scale,ref,rx,ry,950,150,0,is_back_p,0,rz,0xeef3f1,5);
+                    puppy_pcb3d_emit_silk_text(buf,pose,scale,load64(srec+104),
+                        load64(srec+16),load64(srec+24),load64(srec+32),load64(srec+40),load64(srec+48),
+                        is_back_p,0,rz,0xeef3f1,5);
                 }
             }
         }
         pl=load64(pl+24);
+        pl_idx=pl_idx+1;
     }
 
     // 7. Board-level Silkscreen Markings (F.SilkS / B.SilkS)
@@ -2526,6 +2530,7 @@ fn puppy_pcb3d_upload_scene(project,mesh) {
     puppy_pcb3d_clear_ranges();
     puppy_pcb3d_hov_clear();
     puppy_pcb3d_free_items(1);
+    if puppy_pcb3d_scene_base {syscall(11,puppy_pcb3d_scene_base,puppy_pcb3d_scene_base_bytes,0,0,0,0);puppy_pcb3d_scene_base=0;puppy_pcb3d_scene_base_bytes=0;}
     puppy_pcb3d_scene_bbox_valid=0;
     if !project || cad_project_is_studio(project) {
         puppy_pcb3d_scene_count=0;
@@ -2635,6 +2640,14 @@ fn puppy_pcb3d_upload_scene(project,mesh) {
             if !puppy_pcb3d_scene_mesh {ok=0;}
         }
         if ok && !render_mesh_upload(puppy_pcb3d_scene_mesh,load64(buf),count,0x88e4) {ok=0;}
+        if ok {
+            let bbytes=count*28;
+            let bcopy=alloc(bbytes);
+            if bcopy>0 {
+                m_copy(bcopy,load64(buf),bbytes);
+                puppy_pcb3d_scene_base=bcopy;puppy_pcb3d_scene_base_bytes=bbytes;
+            }
+        }
     }
     puppy_pcb3d_dbuf_free(buf);
     puppy_pcb3d_dbuf_free(item_buf);

@@ -313,9 +313,14 @@ def main() -> None:
                 time.sleep(0.25)
                 asm0 = unpack_asm(mcp, tmp, "cm5_0.json")
                 im0 = inst_map(asm0)
+                acts0 = {a["mateId"]: a.get("homeDeg") for a in asm0["actuators"]}
                 head0 = im0["GripperHead"]["transform"]["translation"]
+                jawr0 = im0["GripperJawR"]["transform"]["translation"]
                 jawl0 = im0["GripperJawL"]["transform"]["translation"]
+                d0_jawr = dist3(head0, jawr0)
                 d0_jawl = dist3(head0, jawl0)
+                tie0 = im0["AckermannTieRod"]["transform"]["translation"]
+                drag0 = im0["SteerDragLink"]["transform"]["translation"]
 
                 mid_grip_shot = ROOT / "workdir/drag-gripper-jawl.png"
 
@@ -334,6 +339,10 @@ def main() -> None:
                 assert a55 is not None and a56 is not None, acts_g1
                 assert abs(a56) > 5.0 and abs(a55 + a56) < 0.2, f"GripperGearMesh desynced: R={a55}, L={a56}"
                 assert abs(d1_jawl - d0_jawl) < 0.1, f"GripperJawL detached from GripperHead! d0={d0_jawl:.3f}, d1={d1_jawl:.3f}"
+                for smid in ("mate-20", "mate-21", "mate-42", "mate-43", "mate-14"):
+                    assert abs(acts_g1.get(smid, 0.0) - acts0.get(smid, 0.0)) < 0.001, f"Steering actuator {smid} moved during gripper drag: {acts0.get(smid)} -> {acts_g1.get(smid)}"
+                assert dist3(im_g1["AckermannTieRod"]["transform"]["translation"], tie0) < 0.001, "AckermannTieRod moved during gripper drag!"
+                assert dist3(im_g1["SteerDragLink"]["transform"]["translation"], drag0) < 0.001, "SteerDragLink moved during gripper drag!"
                 q_g1 = mcp.call("cad_query", {})
                 assert q_g1["ok"]
                 assert mid_grip_shot.exists() and mid_grip_shot.stat().st_size > 10000
@@ -367,11 +376,28 @@ def main() -> None:
                 xtest_drag(xlib, xtst, dpy, wx0, wy0, 618, 325, 550, 315, steps=20, mid_cb=cap_ack_mid, step_delay=0.015, post_delay=0.2)
                 dt_k = time.monotonic() - t_k0
                 asm_k1 = unpack_asm(mcp, tmp, "cm5_k1.json")
+                im_k1 = inst_map(asm_k1)
                 acts_k1 = {a["mateId"]: a.get("homeDeg") for a in asm_k1["actuators"]}
                 lk1, rk1, horn1 = acts_k1["mate-20"], acts_k1["mate-21"], acts_k1["mate-42"]
                 assert abs(lk1 - 22.0) > 2.0, f"LeftKnuckle did not steer: {lk1}"
                 assert abs(rk1 - 19.03) > 1.5, f"RightKnuckle did not follow Ackermann coupling: {rk1}"
                 assert abs(horn1 - 20.47) > 1.5, f"SteerServoHorn did not follow Ackermann coupling: {horn1}"
+                assert abs(acts_k1.get("mate-55", 0.0) - acts0.get("mate-55", 0.0)) < 0.001, f"GripperJawR actuator moved during steering drag: {acts0.get('mate-55')} -> {acts_k1.get('mate-55')}"
+                assert abs(acts_k1.get("mate-56", 0.0) - acts0.get("mate-56", 0.0)) < 0.001, f"GripperJawL actuator moved during steering drag: {acts0.get('mate-56')} -> {acts_k1.get('mate-56')}"
+                rod = im_k1["AckermannTieRod"]["transform"]
+                bolt_l = im_k1["TiePivotBoltL"]["transform"]["translation"]
+                bolt_r = im_k1["TiePivotBoltR"]["transform"]["translation"]
+                rz = math.radians(rod["rotation"]["z"])
+                L = 48.9809445
+                lx = rod["translation"]["x"] - L * math.sin(rz)
+                ly = rod["translation"]["y"] + L * math.cos(rz)
+                rx = rod["translation"]["x"] + L * math.sin(rz)
+                ry = rod["translation"]["y"] - L * math.cos(rz)
+                dl = math.hypot(lx - bolt_l["x"], ly - bolt_l["y"])
+                dr = math.hypot(rx - bolt_r["x"], ry - bolt_r["y"])
+                assert dl < 0.2 and dr < 0.2, f"AckermannTieRod disconnected at steering stop! dl={dl:.3f} mm, dr={dr:.3f} mm (LK={lk1:.2f}, RK={rk1:.2f})"
+                assert abs(dist3(im_k1["GripperHead"]["transform"]["translation"], im_k1["GripperJawR"]["transform"]["translation"]) - d0_jawr) < 0.1, "GripperJawR detached during steering drag!"
+                assert abs(dist3(im_k1["GripperHead"]["transform"]["translation"], im_k1["GripperJawL"]["transform"]["translation"]) - d0_jawl) < 0.1, "GripperJawL detached during steering drag!"
                 assert mid_ack_shot.exists() and mid_ack_shot.stat().st_size > 10000
                 assert dt_g < 4.0 and dt_k < 4.0, f"Real-time drag too slow: gripper={dt_g:.2f}s, ackermann={dt_k:.2f}s"
 

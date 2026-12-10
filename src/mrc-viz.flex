@@ -106,6 +106,14 @@ fn puppy_mrc_fix_hint(code) {
     if m_eq(code,"missing_bore") || m_eq(code,"missing_clearance_hole") {return "Cut the missing through-hole or bearing pocket in the part geometry.";}
     if m_eq(code,"target_missing_material") {return "Ensure solid material exists at 1.5-2.5 mm depth behind the threaded/insert interface.";}
     if m_eq(code,"plug_approach_blocked") {return "Clear obstructing parts from the connector plug approach prism.";}
+    if m_eq(code,"unconnected_cable_port") {return "Add a mechanical connection (kind: \"cable\") to every required cable_port.";}
+    if m_eq(code,"cable_overstretched") {return "Increase maxLengthMm, add slack, or re-route the cable ports closer together.";}
+    if m_eq(code,"cable_insufficient_slack") {return "Increase maxLengthMm or reduce minSlackMm so the harness has enough service loop.";}
+    if m_eq(code,"cable_connector_mismatch") {return "Match connectorType on both cable_port interfaces.";}
+    if m_eq(code,"missing_cable_body") {return "Point cableInstanceId to a valid wire/cable part instance in the assembly.";}
+    if m_eq(code,"cable_endpoint_detached") {return "Route the physical cable body so its ends reach both connected cable_port origins.";}
+    if m_eq(code,"cable_collision") {return "Add link-attached guide waypoints ('guides') or adjust port orientation so the flex cable clears all parts.";}
+    if m_eq(code,"cable_bend_radius") {return "Increase bendMm or add guide waypoints so the cable avoids sharp hairpin bends.";}
     if m_eq(code,"mesh_collision") {return "Separate intersecting parts or adjust joint limits / animation keyframes.";}
     return "Inspect the referenced mount interfaces and assembly geometry in 3D.";
 }
@@ -343,6 +351,36 @@ fn puppy_mrc_draw_conn_inspector(rgb,pw,ph,rep,c,ix0,iw) {
     if m_len(fst) {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Fastener",fst,215);}
     let th=j_string(c,"thread");
     if m_len(th) {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Thread",th,215);}
+    if j_get(c,"distanceMm") {
+        let dtxt=puppy_mrc_fmt_mm(cg_number(j_get(c,"distanceMm")));cg_error=0;
+        y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Port Dist",dtxt,215);
+    }
+    if j_get(c,"lengthMm") {
+        let ltxt=puppy_mrc_fmt_mm(cg_number(j_get(c,"lengthMm")));cg_error=0;
+        y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Cable Len",ltxt,215);
+    }
+    if j_get(c,"arcLengthMm") {
+        let atxt=puppy_mrc_fmt_mm(cg_number(j_get(c,"arcLengthMm")));cg_error=0;
+        y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Arc Length",atxt,215);
+    }
+    if j_get(c,"tautLengthMm") {
+        let ttxt=puppy_mrc_fmt_mm(cg_number(j_get(c,"tautLengthMm")));cg_error=0;
+        y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Taut Len",ttxt,215);
+    }
+    if j_get(c,"slackMm") {
+        let stxt=puppy_mrc_fmt_mm(cg_number(j_get(c,"slackMm")));cg_error=0;
+        y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Slack",stxt,215);
+    }
+    if j_get(c,"minBendRadiusMm") {
+        let btxt=puppy_mrc_fmt_mm(cg_number(j_get(c,"minBendRadiusMm")));cg_error=0;
+        y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Min Bend R",btxt,215);
+    }
+    if j_get(c,"maxLengthMm") {
+        let mtxt=puppy_mrc_fmt_mm(cg_number(j_get(c,"maxLengthMm")));cg_error=0;
+        y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Max Length",mtxt,215);
+    }
+    let ctyp=j_string(c,"connectorType");
+    if m_len(ctyp) {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Connector",ctyp,215);}
 
     // Show any issues matching this connection
     let cname=j_string(c,"name");
@@ -461,9 +499,10 @@ fn puppy_mrc_rule_meta(idx,out_title,out_desc) {
     if idx==1 {store64(out_title,"Check BOM Hardware");store64(out_desc,"Verify required M2/M2.5/M3 screws, bearings, bushings, and retention nuts exist in the BOM.");return 1;}
     if idx==2 {store64(out_title,"Check Revolute Joints");store64(out_desc,"Require every CAD revolute mate to declare a physical revolute_joint connection.");return 1;}
     if idx==3 {store64(out_title,"Strict Physical Conns");store64(out_desc,"Ignore bare CAD fasten mates during support reachability (require mechanical.connections).");return 1;}
-    if idx==4 {store64(out_title,"Min Clearance");store64(out_desc,"Default minimum axial clearance between rotating hubs and stationary frames.");return 1;}
-    if idx==5 {store64(out_title,"Seating Tolerance");store64(out_desc,"Maximum allowed gap on rigid bolted/clamped seating planes.");return 1;}
-    if idx==6 {store64(out_title,"Hole Alignment Tol");store64(out_desc,"Maximum radial hole center offset between mated bolt patterns or bores.");return 1;}
+    if idx==4 {store64(out_title,"Check Cables");store64(out_desc,"Require every required cable_port to have a declared cable connection.");return 1;}
+    if idx==5 {store64(out_title,"Min Clearance");store64(out_desc,"Default minimum axial clearance between rotating hubs and stationary frames.");return 1;}
+    if idx==6 {store64(out_title,"Seating Tolerance");store64(out_desc,"Maximum allowed gap on rigid bolted/clamped seating planes.");return 1;}
+    if idx==7 {store64(out_title,"Hole Alignment Tol");store64(out_desc,"Maximum radial hole center offset between mated bolt patterns or bores.");return 1;}
     store64(out_title,"Min Radial Wall");store64(out_desc,"Minimum solid wall thickness around clearance holes and bearing pockets.");return 1;
 }
 
@@ -484,7 +523,7 @@ fn puppy_mrc_draw_inspector(rgb,pw,ph,rep,split_x) {
 
     let flt=puppy_mrc_filter;
     if flt==6 {
-        let ridx=puppy_mrc_sel_idx;if ridx<0 || ridx>7 {ridx=0;}
+        let ridx=puppy_mrc_sel_idx;if ridx<0 || ridx>8 {ridx=0;}
         return puppy_mrc_draw_rule_inspector(rgb,pw,ph,ridx,ix0,iw);
     }
     if flt==5 {
@@ -550,19 +589,20 @@ fn puppy_mrc_draw_rules(rgb,pw,ph,rep,right_x) {
     let bkeys=cg_array();
     cg_push(bkeys,"checkSupport");cg_push(bkeys,"checkBom");
     cg_push(bkeys,"checkRevoluteJoints");cg_push(bkeys,"requirePhysicalConnections");
+    cg_push(bkeys,"checkCables");
     let nkeys=cg_array();
     cg_push(nkeys,"minClearanceMm");cg_push(nkeys,"seatingToleranceMm");
     cg_push(nkeys,"alignmentToleranceMm");cg_push(nkeys,"minWallMm");
 
     let tp=m_take(8);let dp=m_take(8);
     let ry=48;let idx=0;
-    while idx<8 {
+    while idx<9 {
         puppy_mrc_rule_meta(idx,tp,dp);
         let bg_r=24;let bg_g=33;let bg_b=38;
         if idx==puppy_mrc_sel_idx {bg_r=36;bg_g=52;bg_b=62;}
         puppy_ui_rect(rgb,pw,ph,10,ry,right_x-20,30,bg_r,bg_g,bg_b);
         puppy_ui_clipped_text(rgb,pw,ph,18,ry+19,load64(tp),18,right_x-136,puppy_toolbar_font,230);
-        if idx<4 {
+        if idx<5 {
             let k=cg_at(bkeys,idx);
             let defv=0;if idx<2 {defv=1;}
             let on=puppy_mrc_rule_bool(rules,k,defv);
@@ -571,7 +611,7 @@ fn puppy_mrc_draw_rules(rgb,pw,ph,rep,right_x) {
             puppy_ui_rect(rgb,pw,ph,right_x-76,ry+5,56,20,br,bg,bb);
             puppy_ui_tinted_text(rgb,pw,ph,right_x-58,ry+19,lbl,right_x-24,puppy_toolbar_font,245);
         }else {
-            let k=cg_at(nkeys,idx-4);
+            let k=cg_at(nkeys,idx-5);
             let v=cg_number(j_get(rules,k));cg_error=0;
             let vtxt=puppy_mrc_fmt_mm(v);
             puppy_ui_clipped_text(rgb,pw,ph,right_x-136,ry+19,vtxt,right_x-136,right_x-66,puppy_toolbar_font,215);
@@ -588,16 +628,17 @@ fn puppy_mrc_draw_rules(rgb,pw,ph,rep,right_x) {
 fn puppy_mrc_click_rules(project,lx,ly,right_x) {
     if ly<48 {return 0;}
     let idx=(ly-48)/34;
-    if idx<0 || idx>=8 {return 0;}
+    if idx<0 || idx>=9 {return 0;}
     puppy_mrc_sel_idx=idx;puppy_mrc_dirty=1;
     let bkeys=cg_array();
     cg_push(bkeys,"checkSupport");cg_push(bkeys,"checkBom");
     cg_push(bkeys,"checkRevoluteJoints");cg_push(bkeys,"requirePhysicalConnections");
+    cg_push(bkeys,"checkCables");
     let nkeys=cg_array();
     cg_push(nkeys,"minClearanceMm");cg_push(nkeys,"seatingToleranceMm");
     cg_push(nkeys,"alignmentToleranceMm");cg_push(nkeys,"minWallMm");
 
-    if idx<4 && lx>=right_x-76 && lx<right_x-20 {
+    if idx<5 && lx>=right_x-76 && lx<right_x-20 {
         if !project {project=puppy_project_ro();}
         let updated=j_parse(j_encode(project));
         let mech=puppy_mrc_ensure_mechanical(updated);
@@ -610,8 +651,8 @@ fn puppy_mrc_click_rules(project,lx,ly,right_x) {
         puppy_mrc_refresh(updated,puppy_mrc_last_sweep);
         return puppy_title(updated,"MRC rule updated");
     }
-    if idx>=4 && lx>=right_x-64 && lx<right_x-12 {
-        let step=50000;if idx==5 || idx==6 {step=100000;}
+    if idx>=5 && lx>=right_x-64 && lx<right_x-12 {
+        let step=50000;if idx==6 || idx==7 {step=100000;}
         let delta=step;
         if lx<right_x-40 {delta=-step;}
         else if lx<right_x-36 {return 1;}
@@ -619,7 +660,7 @@ fn puppy_mrc_click_rules(project,lx,ly,right_x) {
         let updated=j_parse(j_encode(project));
         let mech=puppy_mrc_ensure_mechanical(updated);
         let rules=j_get(mech,"rules");
-        let k=cg_at(nkeys,idx-4);
+        let k=cg_at(nkeys,idx-5);
         let cur=cg_number(j_get(rules,k));if cg_error || cur<=0 {cg_error=0;cur=200000;}
         let nxt=cur+delta;if nxt<50000 {nxt=50000;}
         cg_j_set(rules,k,cg_json_number(nxt));
@@ -740,6 +781,7 @@ fn puppy_mrc_draw_graph(rgb,pw,ph,rep,gx0,gy0,gx1,gy1) {
             let er=72;let eg=148;let eb=198;let th=2;
             if m_eq(kd,"revolute_joint") {er=228;eg=138;eb=52;}
             else if m_eq(kd,"coupling") {er=168;eg=112;eb=224;}
+            else if m_eq(kd,"cable") {er=56;eg=189;eb=248;}
             if m_eq(st,"failed") || m_eq(kd,"bare_revolute") {er=224;eg=68;eb=68;}
             if puppy_mrc_graph_sel_kind==2 && puppy_mrc_graph_sel_idx==eidx {er=120;eg=235;eb=255;th=3;}
             if m_eq(kd,"coupling") {

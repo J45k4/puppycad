@@ -335,9 +335,31 @@ fn puppy_capture_record_frames(project,req) {
 
     let start_basis=m_take(72);m_copy(start_basis,puppy_cam_basis,72);
     let step_yaw=yaw_span*1000/frames;
+    let use_phys=(clip && m_eq(j_string(clip,"mode"),"physics")) || j_value(j_get(req,"physics"));
+    let sim=0;
+    if use_phys {
+        sim=puppy_phys_create(project,clip);
+        if !sim {
+            m_copy(puppy_cam_basis,saved_basis,72);m_copy(puppy_pan,saved_pan,24);
+            puppy_zoom=saved_zoom;puppy_orthographic=saved_ortho;
+            puppy_capture_reset_opts();
+            return puppy_live_err("Failed to initialize assembly physics simulation");
+        }
+    }
     let ok=1;let i=0;
     while i<frames && ok {
-        if clip {
+        if sim {
+            let t_ms=dur*i/(frames-1);
+            puppy_phys_step_to(sim,t_ms);
+            let frame_mark=m_mark();
+            let mesh=puppy_phys_build_mesh(sim,project);
+            if mesh && !j_get(mesh,"error") {
+                puppy_keep_camera=1;
+                puppy_upload(project,mesh);
+                puppy_keep_camera=0;
+            }else {cg_error=0;}
+            m_reset(frame_mark);
+        }else if clip {
             let t_ms=dur*i/(frames-1);
             let posed=puppy_motion_eval_project(project,clip,t_ms,1);
             if posed {
@@ -360,9 +382,10 @@ fn puppy_capture_record_frames(project,req) {
     }
 
     // Restore camera, geometry, and capture flags.
+    if sim {puppy_phys_close(sim);}
     m_copy(puppy_cam_basis,saved_basis,72);m_copy(puppy_pan,saved_pan,24);
     puppy_zoom=saved_zoom;puppy_orthographic=saved_ortho;
-    if clip {puppy_motion_restore_preview(project);}
+    if sim || clip {puppy_motion_restore_preview(project);}
     puppy_capture_reset_opts();
 
     if !ok {

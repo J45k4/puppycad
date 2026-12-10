@@ -98,6 +98,9 @@ global puppy_pcb_c_marks_bytes=0;
 global puppy_pcb_c_texts=0;
 global puppy_pcb_c_texts_n=0;
 global puppy_pcb_c_texts_bytes=0;
+global puppy_pcb_c_refs=0;
+global puppy_pcb_c_refs_n=0;
+global puppy_pcb_c_refs_bytes=0;
 
 fn puppy_pcb_sel_clear() {
     puppy_pcb_sel_idx=-1;
@@ -227,6 +230,7 @@ fn puppy_pcb_cache_free() {
     if puppy_pcb_c_rats && puppy_pcb_c_rats_bytes>0 {syscall(11,puppy_pcb_c_rats,puppy_pcb_c_rats_bytes,0,0,0,0);}
     if puppy_pcb_c_marks && puppy_pcb_c_marks_bytes>0 {syscall(11,puppy_pcb_c_marks,puppy_pcb_c_marks_bytes,0,0,0,0);}
     if puppy_pcb_c_texts && puppy_pcb_c_texts_bytes>0 {syscall(11,puppy_pcb_c_texts,puppy_pcb_c_texts_bytes,0,0,0,0);}
+    if puppy_pcb_c_refs && puppy_pcb_c_refs_bytes>0 {syscall(11,puppy_pcb_c_refs,puppy_pcb_c_refs_bytes,0,0,0,0);}
     puppy_pcb_c_zones=0;puppy_pcb_c_zones_n=0;puppy_pcb_c_zones_bytes=0;
     puppy_pcb_c_tracks=0;puppy_pcb_c_tracks_n=0;puppy_pcb_c_tracks_bytes=0;
     puppy_pcb_c_holes=0;puppy_pcb_c_holes_n=0;puppy_pcb_c_holes_bytes=0;
@@ -237,6 +241,7 @@ fn puppy_pcb_cache_free() {
     puppy_pcb_c_rats=0;puppy_pcb_c_rats_n=0;puppy_pcb_c_rats_bytes=0;
     puppy_pcb_c_marks=0;puppy_pcb_c_marks_n=0;puppy_pcb_c_marks_bytes=0;
     puppy_pcb_c_texts=0;puppy_pcb_c_texts_n=0;puppy_pcb_c_texts_bytes=0;
+    puppy_pcb_c_refs=0;puppy_pcb_c_refs_n=0;puppy_pcb_c_refs_bytes=0;
     return 1;
 }
 
@@ -1088,8 +1093,49 @@ fn puppy_pcb_analyze_board(project,board,out_ratsnest,out_markers) {
 
             let minw=puppy_pcb_net_min_width_um(elec,nid);
             if w_um<minw {
-                puppy_pcb_add_issue(issues,out_markers,"error","minimum_track_width",
-                    m_cat("Track width violates net class minimum on ",nid),(ax+bx)/2,(ay+by)/2,nid);
+                let neck_ok=0;
+                let sdx=bx-ax;let sdy=by-ay;
+                if w_um>=150 && sdx*sdx+sdy*sdy<=7840000 {
+                    let pk2=0;
+                    while pk2<pc && !neck_ok {
+                        let wp2=cg_at(pads,pk2);
+                        if (load64(wp2+40)&lmask) && m_eq(load64(wp2+56),nid) {
+                            let wpx2=load64(wp2);let wpy2=load64(wp2+8);
+                            let hw2=load64(wp2+16)/2;let hh2=load64(wp2+24)/2;
+                            let dxa=cg_abs(ax-wpx2)-hw2;if dxa<0 {dxa=0;}
+                            let dya=cg_abs(ay-wpy2)-hh2;if dya<0 {dya=0;}
+                            let dra2=dxa*dxa+dya*dya;
+                            let dxb=cg_abs(bx-wpx2)-hw2;if dxb<0 {dxb=0;}
+                            let dyb=cg_abs(by-wpy2)-hh2;if dyb<0 {dyb=0;}
+                            let drb2=dxb*dxb+dyb*dyb;
+                            let dca2=(ax-wpx2)*(ax-wpx2)+(ay-wpy2)*(ay-wpy2);
+                            let dcb2=(bx-wpx2)*(bx-wpx2)+(by-wpy2)*(by-wpy2);
+                            if dra2<=62500 || drb2<=62500 || (dca2<=6760000 && dcb2<=6760000) {
+                                let pmin=load64(wp2+16);if load64(wp2+24)<pmin {pmin=load64(wp2+24);}
+                                if pmin<minw {neck_ok=1;}
+                                else {
+                                    let pclr2=load64(pad_clr+pk2*8);
+                                    let pk3=0;
+                                    while pk3<pc && !neck_ok {
+                                        let wp3=cg_at(pads,pk3);
+                                        if (load64(wp3+40)&lmask) && !m_eq(load64(wp3+56),nid) {
+                                            let rclr=pclr2;let oc3=load64(pad_clr+pk3*8);if oc3>rclr {rclr=oc3;}
+                                            let lim=minw+rclr+200;
+                                            let fdx=load64(wp3)-wpx2;let fdy=load64(wp3+8)-wpy2;
+                                            if fdx*fdx+fdy*fdy<=lim*lim {neck_ok=1;}
+                                        }
+                                        pk3=pk3+1;
+                                    }
+                                }
+                            }
+                        }
+                        pk2=pk2+1;
+                    }
+                }
+                if !neck_ok {
+                    puppy_pcb_add_issue(issues,out_markers,"error","minimum_track_width",
+                        m_cat("Track width violates net class minimum on ",nid),(ax+bx)/2,(ay+by)/2,nid);
+                }
             }
             let htw=w_um/2;
             if ax-htw<board_clr || ax+htw>bw-board_clr || ay-htw<board_clr || ay+htw>bh-board_clr
@@ -1526,6 +1572,92 @@ fn puppy_pcb_analyze_board(project,board,out_ratsnest,out_markers) {
             }
         }
         ko=load64(ko+24);
+    }
+
+    // Silkscreen label DRC checks: silk_off_board, silk_over_pad, silk_overlap
+    let silk_labels=puppy_pcb_solve_silk_labels(elec,board,bw,bh);
+    let sl_n=cg_count(silk_labels);
+    let bt_boxes=cg_array();
+    let btx=pc_first(j_get(board,"texts"));
+    while btx {
+        let bts=j_string(btx,"text");
+        if m_len(bts) && puppy_pcb_xy_um(j_get(btx,"at"),xy) {
+            let btsz=puppy_pcb_mm_to_um(j_get(btx,"size"),1200);
+            let btth=puppy_pcb_mm_to_um(j_get(btx,"thickness"),(btsz*16)/100);
+            if btth<100 {btth=100;}
+            let btrot=puppy_pcb_norm_rot(j_integer(btx,"rotation"));
+            let btlay=puppy_pcb_norm_silk_layer(j_string(btx,"layer"));
+            let bt_b=0;if btlay && m_eq(btlay,"B.SilkS") {bt_b=1;}
+            let btal=puppy_pcb_silk_align_code(j_string(btx,"align"));
+            let btrec=m_take(48);
+            puppy_pcb_silk_bounds(bts,load64(xy),load64(xy+8),btsz,btth,btrot,bt_b,btal,btrec);
+            store64(btrec+32,bt_b);store64(btrec+40,bts);
+            cg_push(bt_boxes,btrec);
+        }
+        btx=load64(btx+24);
+    }
+    let btb_n=cg_count(bt_boxes);
+
+    let sli=0;
+    while sli<sl_n {
+        let srec=cg_at(silk_labels,sli);
+        if load64(srec+8) {
+            let sref=load64(srec+104);
+            let srx=load64(srec+16);let sry=load64(srec+24);
+            let sb=load64(srec+56);
+            let sbx0=load64(srec+72);let sby0=load64(srec+80);
+            let sbx1=load64(srec+88);let sby1=load64(srec+96);
+            if !load64(srec+112) && (sbx0<0 || sby0<0 || sbx1>bw || sby1>bh) {
+                puppy_pcb_add_issue(issues,out_markers,"warning","silk_off_board",
+                    m_cat("Silkscreen label ",m_cat(sref," extends outside board edge")),srx,sry,"");
+            }
+            // Check against pads on same side (50 um margin)
+            let pchk=0;let pad_hit=0;
+            while pchk<pc && !pad_hit {
+                let wp=cg_at(pads,pchk);
+                let pm=load64(wp+40);let dr=load64(wp+32);
+                let on_side=(pm==15 || pm==3 || dr>0) || (!sb && (pm&1)) || (sb && (pm&2));
+                if on_side {
+                    let px=load64(wp);let py=load64(wp+8);
+                    let hw=load64(wp+16)/2+50;let hh=load64(wp+24)/2+50;
+                    if sbx0<px+hw && sbx1>px-hw && sby0<py+hh && sby1>py-hh {
+                        pad_hit=1;
+                        puppy_pcb_add_issue(issues,out_markers,"warning","silk_over_pad",
+                            m_cat("Silkscreen label ",m_cat(sref," overlaps pad")),srx,sry,"");
+                    }
+                }
+                pchk=pchk+1;
+            }
+            // Check against other refdes labels on same side
+            let slj=sli+1;
+            while slj<sl_n {
+                let srec2=cg_at(silk_labels,slj);
+                if load64(srec2+8) && load64(srec2+56)==sb {
+                    if sbx0<load64(srec2+88) && sbx1>load64(srec2+72)
+                        && sby0<load64(srec2+96) && sby1>load64(srec2+80) {
+                        puppy_pcb_add_issue(issues,out_markers,"warning","silk_overlap",
+                            m_cat("Silkscreen overlap between ",m_cat(sref,m_cat(" and ",load64(srec2+104)))),
+                            srx,sry,"");
+                    }
+                }
+                slj=slj+1;
+            }
+            // Check against board-level silkscreen texts on same side
+            let bti=0;
+            while bti<btb_n {
+                let btrec=cg_at(bt_boxes,bti);
+                if load64(btrec+32)==sb {
+                    if sbx0<load64(btrec+16) && sbx1>load64(btrec)
+                        && sby0<load64(btrec+24) && sby1>load64(btrec+8) {
+                        puppy_pcb_add_issue(issues,out_markers,"warning","silk_overlap",
+                            m_cat("Silkscreen overlap between ",m_cat(sref,m_cat(" and ",load64(btrec+40)))),
+                            srx,sry,"");
+                    }
+                }
+                bti=bti+1;
+            }
+        }
+        sli=sli+1;
     }
 
     // Differential pair skew & layer-change checks (_DP/_DM or _P/_N)
@@ -3051,6 +3183,9 @@ fn puppy_pcb_hit_id_cached(is_studio,lx,ly,pw,ph) {
         if lx>=228 && lx<276 {return 4;}   // Layer F.Cu/B.Cu
         if lx>=279 && lx<309 {return 5;}   // 3D view toggle
         if lx>=312 && lx<364 {return 6;}   // Layers selector popover
+        if !is_studio && pw>=820 {
+            if lx>=pw-422 && lx<pw-366 {return 26;} // Race 6
+        }
         if !is_studio && pw>=760 {
             if lx>=pw-362 && lx<pw-294 {return 25;} // Sync 3D
         }
@@ -3098,7 +3233,7 @@ fn puppy_pcb_ensure_cache(project) {
 
     let zbuf=m_buffer();let tbuf=m_buffer();let hbuf=m_buffer();let vbuf=m_buffer();
     let pbuf=m_buffer();let padbuf=m_buffer();let strbuf=m_buffer();
-    let rbuf=m_buffer();let mbuf=m_buffer();let txtbuf=m_buffer();
+    let rbuf=m_buffer();let mbuf=m_buffer();let txtbuf=m_buffer();let refbuf=m_buffer();
     let nul=m_take(8);store64(nul,0);
     m_append(strbuf,nul,1);
 
@@ -3239,6 +3374,24 @@ fn puppy_pcb_ensure_cache(project) {
         tx=load64(tx+24);
     }
 
+    // 7b. Solved RefDes labels [rx_um(0), ry_um(8), size_um(16), thick_um(24), rot_deg(32), is_back(40), pl_idx(48), ref_off(56)] (64 bytes)
+    let silk_labels=puppy_pcb_solve_silk_labels(elec,board,puppy_pcb_c_bw,puppy_pcb_c_bh);
+    let sl_n=cg_count(silk_labels);
+    let sli=0;
+    while sli<sl_n {
+        let srec=cg_at(silk_labels,sli);
+        if load64(srec+8) {
+            let sref=load64(srec+104);
+            let roff=load64(strbuf+8);m_append(strbuf,sref,m_len(sref)+1);
+            store64(tmp,load64(srec+16));store64(tmp+8,load64(srec+24));
+            store64(tmp+16,load64(srec+32));store64(tmp+24,load64(srec+40));
+            store64(tmp+32,load64(srec+48));store64(tmp+40,load64(srec+56));
+            store64(tmp+48,load64(srec));store64(tmp+56,roff);
+            m_append(refbuf,tmp,64);
+        }
+        sli=sli+1;
+    }
+
     let nz=m_take(8);let nb=m_take(8);
     puppy_pcb_c_zones=puppy_pcb_alloc_buf(zbuf,40,nz,nb);
     puppy_pcb_c_zones_n=load64(nz);puppy_pcb_c_zones_bytes=load64(nb);
@@ -3260,6 +3413,460 @@ fn puppy_pcb_ensure_cache(project) {
     puppy_pcb_c_marks_n=load64(nz);puppy_pcb_c_marks_bytes=load64(nb);
     puppy_pcb_c_texts=puppy_pcb_alloc_buf(txtbuf,72,nz,nb);
     puppy_pcb_c_texts_n=load64(nz);puppy_pcb_c_texts_bytes=load64(nb);
+    puppy_pcb_c_refs=puppy_pcb_alloc_buf(refbuf,64,nz,nb);
+    puppy_pcb_c_refs_n=load64(nz);puppy_pcb_c_refs_bytes=load64(nb);
+    return 1;
+}
+
+fn puppy_pcb_race_hit_id(lx,ly,pw,ph) {
+    if ly>=7 && ly<33 {
+        if lx>=pw-74 && lx<pw-10 {return 94;}   // Cancel
+        if lx>=pw-166 && lx<pw-80 {return 93;}  // New Seeds
+        if lx>=pw-258 && lx<pw-172 {return 92;} // Apply Best
+        if !puppy_ar_race_all_done() && lx>=pw-354 && lx<pw-264 {return 91;} // Finish Now
+        if pw>=880 {
+            if lx>=pw-412 && lx<pw-364 {return 99;} // 12x12
+            if lx>=pw-454 && lx<pw-416 {return 98;} // 8x8
+            if lx>=pw-496 && lx<pw-458 {return 97;} // 4x4
+            if lx>=pw-538 && lx<pw-500 {return 96;} // 3x2
+            if lx>=pw-580 && lx<pw-542 {return 95;} // 2x2
+        }else if pw>=820 {
+            if lx>=pw-402 && lx<pw-364 {return 98;} // 8x8
+            if lx>=pw-444 && lx<pw-406 {return 97;} // 4x4
+            if lx>=pw-486 && lx<pw-448 {return 96;} // 3x2
+            if lx>=pw-528 && lx<pw-490 {return 95;} // 2x2
+        }else if pw>=760 {
+            if lx>=pw-402 && lx<pw-364 {return 97;} // 4x4
+            if lx>=pw-444 && lx<pw-406 {return 96;} // 3x2
+            if lx>=pw-486 && lx<pw-448 {return 95;} // 2x2
+        }
+        return 0;
+    }
+    if ly>=44 && ly<ph-28 && lx>=6 && lx<pw-6 {
+        let cols=puppy_ar_race_cols;if cols<1 {cols=1;}
+        let rows=puppy_ar_race_rows;if rows<1 {rows=1;}
+        let n=puppy_ar_race_count;
+        let gap=6;if cols>=10 || rows>=10 {gap=2;}else if cols>=4 || rows>=4 {gap=4;}
+        let col_w=(pw-gap*(cols+1))/cols;let row_h=(ph-72-gap*(rows-1))/rows;
+        if col_w>12 && row_h>12 {
+            let c=(lx-gap)/(col_w+gap);let r=(ly-44)/(row_h+gap);
+            if c>=0 && c<cols && r>=0 && r<rows {
+                let idx=r*cols+c;
+                if idx<n {
+                    let tx=gap+c*(col_w+gap);let ty=44+r*(row_h+gap);
+                    if lx>=tx && lx<tx+col_w && ly>=ty && ly<ty+row_h {return 100+idx;}
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+fn puppy_pcb_draw_race(rgb,pw,ph) {
+    puppy_ui_rect(rgb,pw,ph,0,0,pw,ph,16,22,25);
+    let all_done=puppy_ar_race_all_done();
+    let winner=puppy_ar_race_winner;
+    let cols=puppy_ar_race_cols;if cols<1 {cols=1;}
+    let rows=puppy_ar_race_rows;if rows<1 {rows=1;}
+    let n=puppy_ar_race_count;if n<1 {n=1;}
+
+    // Header bar
+    puppy_ui_rect(rgb,pw,ph,0,0,pw,40,29,43,48);
+    puppy_ui_rect(rgb,pw,ph,0,40,pw,1,52,74,78);
+    let rtitle=m_cat("Auto-Route Race (",m_cat(m_int(cols),m_cat("x",m_cat(m_int(rows),")"))));
+    puppy_ui_clipped_text(rgb,pw,ph,12,25,rtitle,12,180,puppy_toolbar_font,234);
+    let hmsg=m_cat("Racing ",m_cat(m_int(n)," seeds..."));
+    if all_done && winner>=0 && puppy_ar_race_slots {
+        let wsd=load64(puppy_ar_race_slots+winner*160+8);
+        hmsg=m_cat("Winner: Seed #",m_cat(m_int(wsd)," — click any tile to apply"));
+    }
+    let hmax=pw-362;if pw>=880 {hmax=pw-588;}else if pw>=820 {hmax=pw-536;}else if pw>=760 {hmax=pw-494;}
+    puppy_ui_clipped_text(rgb,pw,ph,188,25,hmsg,12,hmax,puppy_toolbar_font,196);
+
+    if pw>=880 {
+        puppy_sch_draw_btn(rgb,pw,ph,pw-580,38,"2x2",cols==2 && rows==2,puppy_pcb_hover==95);
+        puppy_sch_draw_btn(rgb,pw,ph,pw-538,38,"3x2",cols==3 && rows==2,puppy_pcb_hover==96);
+        puppy_sch_draw_btn(rgb,pw,ph,pw-496,38,"4x4",cols==4 && rows==4,puppy_pcb_hover==97);
+        puppy_sch_draw_btn(rgb,pw,ph,pw-454,38,"8x8",cols==8 && rows==8,puppy_pcb_hover==98);
+        puppy_sch_draw_btn(rgb,pw,ph,pw-412,48,"12x12",cols==12 && rows==12,puppy_pcb_hover==99);
+    }else if pw>=820 {
+        puppy_sch_draw_btn(rgb,pw,ph,pw-528,38,"2x2",cols==2 && rows==2,puppy_pcb_hover==95);
+        puppy_sch_draw_btn(rgb,pw,ph,pw-486,38,"3x2",cols==3 && rows==2,puppy_pcb_hover==96);
+        puppy_sch_draw_btn(rgb,pw,ph,pw-444,38,"4x4",cols==4 && rows==4,puppy_pcb_hover==97);
+        puppy_sch_draw_btn(rgb,pw,ph,pw-402,38,"8x8",cols==8 && rows==8,puppy_pcb_hover==98);
+    }else if pw>=760 {
+        puppy_sch_draw_btn(rgb,pw,ph,pw-486,38,"2x2",cols==2 && rows==2,puppy_pcb_hover==95);
+        puppy_sch_draw_btn(rgb,pw,ph,pw-444,38,"3x2",cols==3 && rows==2,puppy_pcb_hover==96);
+        puppy_sch_draw_btn(rgb,pw,ph,pw-402,38,"4x4",cols==4 && rows==4,puppy_pcb_hover==97);
+    }
+    if !all_done {
+        puppy_sch_draw_btn(rgb,pw,ph,pw-354,90,"Finish Now",0,puppy_pcb_hover==91);
+    }
+    puppy_sch_draw_btn(rgb,pw,ph,pw-258,86,"Apply Best",all_done,puppy_pcb_hover==92);
+    puppy_sch_draw_btn(rgb,pw,ph,pw-166,86,"New Seeds",0,puppy_pcb_hover==93);
+    puppy_sch_draw_btn(rgb,pw,ph,pw-74,64,"Cancel",0,puppy_pcb_hover==94);
+
+    let gap=6;if cols>=10 || rows>=10 {gap=2;}else if cols>=4 || rows>=4 {gap=4;}
+    let col_w=(pw-gap*(cols+1))/cols;
+    let row_h=(ph-72-gap*(rows-1))/rows;
+    let bw=puppy_ar_race_bw;if bw<1000 {bw=60000;}
+    let bh=puppy_ar_race_bh;if bh<1000 {bh=40000;}
+
+    let k=0;
+    while k<n && puppy_ar_race_slots {
+        let sl=puppy_ar_race_slots+k*160;
+        let ctx=load64(sl);
+        let is_par=puppy_ar_race_parallel && puppy_ar_race_shm;
+        let sb=0;if is_par {sb=puppy_ar_race_shm+k*331776;}
+        let geom_ctx=ctx;if is_par {geom_ctx=puppy_ar_race_tmpl_ctx;}
+        let sd=load64(sl+8);
+        let stg=load64(sl+16);
+        let routed=load64(sl+96);let total=load64(sl+104);
+        let vias=load64(sl+112);let len_mm=load64(sl+120);
+        let pct=load64(sl+144);
+        let is_win=(k==winner);
+
+        let c=k%cols;let r=k/cols;
+        let tx=gap+c*(col_w+gap);let ty=44+r*(row_h+gap);
+        let tw=col_w;let th=row_h;
+
+        // Card background & border
+        puppy_ui_rect(rgb,pw,ph,tx,ty,tw,th,21,30,34);
+        let br=58;let bg=76;let bb=82;let bth=1;
+        if all_done && is_win {br=252;bg=206;bb=86;bth=2;}
+        else if k==puppy_ar_race_hover_tile {br=130;bg=232;bb=188;bth=2;}
+        else if stg<6 {br=84;bg=198;bb=224;bth=1;}
+        puppy_ui_rect(rgb,pw,ph,tx,ty,tw,bth,br,bg,bb);
+        puppy_ui_rect(rgb,pw,ph,tx,ty+th-bth,tw,bth,br,bg,bb);
+        puppy_ui_rect(rgb,pw,ph,tx,ty,bth,th,br,bg,bb);
+        puppy_ui_rect(rgb,pw,ph,tx+tw-bth,ty,bth,th,br,bg,bb);
+
+        // Tile header bar
+        let hdr_h=21;if tw<145 || th<96 {hdr_h=13;}else if tw<190 || th<115 {hdr_h=16;}
+        puppy_ui_rect(rgb,pw,ph,tx+1,ty+1,tw-2,hdr_h,26,37,42);
+        let st_lbl="Mesh";let st_r=86;let st_g=188;let st_b=214;
+        if stg==1 {st_lbl="Global";}
+        else if stg==2 {st_lbl="Unravel";}
+        else if stg==3 {st_lbl="Route";}
+        else if stg==4 {st_lbl="Rip-up";st_r=240;st_g=168;st_b=64;}
+        else if stg==5 {st_lbl="Simplify";st_r=148;st_g=220;st_b=168;}
+        else if stg==6 {
+            if all_done && is_win {st_lbl="BEST";st_r=252;st_g=206;st_b=86;}
+            else {st_lbl="DONE";st_r=120;st_g=216;st_b=156;}
+        }
+        if tw>=270 {
+            let lbl=m_cat("Seed #",m_int(sd));
+            puppy_ui_clipped_text(rgb,pw,ph,tx+8,ty+16,lbl,11,tx+70,puppy_toolbar_font,234);
+            puppy_ui_clipped_text(rgb,pw,ph,tx+72,ty+16,st_lbl,11,tx+130,puppy_toolbar_font,st_r);
+            let stat_s=m_cat(m_int(routed),m_cat("/",m_cat(m_int(total),m_cat("  V:",m_cat(m_int(vias),m_cat("  ",m_cat(m_int(len_mm),"mm")))))));
+            puppy_ui_clipped_text(rgb,pw,ph,tx+132,ty+16,stat_s,10,tx+tw-6,puppy_toolbar_font,192);
+        }else if tw>=190 {
+            let lbl=m_cat("#",m_int(sd));
+            puppy_ui_clipped_text(rgb,pw,ph,tx+6,ty+16,lbl,10,tx+34,puppy_toolbar_font,234);
+            puppy_ui_clipped_text(rgb,pw,ph,tx+34,ty+16,st_lbl,10,tx+82,puppy_toolbar_font,st_r);
+            let stat_s=m_cat(m_int(routed),m_cat("/",m_cat(m_int(total),m_cat(" V:",m_int(vias)))));
+            puppy_ui_clipped_text(rgb,pw,ph,tx+84,ty+16,stat_s,10,tx+tw-4,puppy_toolbar_font,192);
+        }else if tw>=145 {
+            let hy=ty+12;if hdr_h>=21 {hy=ty+15;}
+            let lbl=m_cat("#",m_int(sd));
+            puppy_ui_clipped_text(rgb,pw,ph,tx+4,hy,lbl,9,tx+32,puppy_toolbar_font,234);
+            let stat_s=m_cat(m_int(routed),m_cat("/",m_int(total)));
+            if all_done && is_win {stat_s=m_cat("BEST ",m_int(routed));}
+            let sc_col=196;if all_done && is_win {sc_col=252;}else if stg<6 {sc_col=120;}
+            puppy_ui_clipped_text(rgb,pw,ph,tx+34,hy,stat_s,9,tx+tw-3,puppy_toolbar_font,sc_col);
+        }else {
+            let hy=ty+10;if hdr_h>=16 {hy=ty+12;}
+            let lbl=m_cat("#",m_int(sd));
+            puppy_ui_clipped_text(rgb,pw,ph,tx+3,hy,lbl,8,tx+34,puppy_toolbar_font,234);
+            let stat_s=m_int(routed);
+            if tw>=110 {stat_s=m_cat(m_int(routed),m_cat("/",m_int(total)));}
+            if all_done && is_win {stat_s="BEST";}
+            let sc_col=196;
+            if all_done && is_win {sc_col=252;}
+            else if stg==6 && routed==total && total>0 {sc_col=148;}
+            else if stg<6 {sc_col=120;}
+            puppy_ui_clipped_text(rgb,pw,ph,tx+36,hy,stat_s,8,tx+tw-2,puppy_toolbar_font,sc_col);
+        }
+
+        // Tile PCB canvas
+        let vx0=tx+4;let vy0=ty+hdr_h+3;let vw=tw-8;let vh=th-(hdr_h+9);
+        if cols>=10 || rows>=10 {vx0=tx+2;vy0=ty+hdr_h+2;vw=tw-4;vh=th-(hdr_h+4);}
+        if vw>8 && vh>8 && geom_ctx {
+            let vx1=vx0+vw;let vy1=vy0+vh;
+            puppy_ui_rect(rgb,pw,ph,vx0,vy0,vw,vh,14,19,22);
+            let us_w=vw-12;let us_h=vh-12;
+            if n>=64 {us_w=vw-2;us_h=vh-2;}else if n>=24 {us_w=vw-4;us_h=vh-4;}
+            if us_w<12 {us_w=12;}if us_h<12 {us_h=12;}
+            let sx_1e3=(us_w*1000)/bw;let sy_1e3=(us_h*1000)/bh;
+            let sc=sx_1e3;if sy_1e3<sc {sc=sy_1e3;}if sc<1 {sc=1;}
+            let ox=vx0+(vw-(bw*sc)/1000)/2;
+            let oy=vy0+vh-(vh-(bh*sc)/1000)/2;
+
+            // 1. Board substrate & outline
+            let bx0=ox;let by1=oy;let bx1=ox+(bw*sc)/1000;let by0=oy-(bh*sc)/1000;
+            puppy_pcb_fill_rect_clipped(rgb,pw,ph,vx0,vy0,vx1,vy1,bx0,by0,bx1-bx0,by1-by0,18,46,34);
+            puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,bx0,by0,bx1,by0,1,218,192,74);
+            puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,bx1,by0,bx1,by1,1,218,192,74);
+            puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,bx1,by1,bx0,by1,1,218,192,74);
+            puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,bx0,by1,bx0,by0,1,218,192,74);
+
+            // 2. Copper zones (subtle tint) & 3. Component outlines (skip in ultra-dense >=24 grid)
+            if n<24 {
+                let zi=0;
+                while zi<puppy_pcb_c_zones_n {
+                    let z=puppy_pcb_c_zones+zi*40;
+                    let zx0=ox+(load64(z)*sc)/1000;let zy1=oy-(load64(z+8)*sc)/1000;
+                    let zx1=ox+(load64(z+16)*sc)/1000;let zy0=oy-(load64(z+24)*sc)/1000;
+                    puppy_pcb_draw_zone_tint(rgb,pw,ph,vx0,vy0,vx1,vy1,zx0,zy0,zx1,zy1,34,76,120);
+                    zi=zi+1;
+                }
+                let pli=0;
+                while pli<puppy_pcb_c_pls_n {
+                    let prec=puppy_pcb_c_pls+pli*72;
+                    let px0=ox+(load64(prec)*sc)/1000;let py1=oy-(load64(prec+8)*sc)/1000;
+                    let px1=ox+(load64(prec+16)*sc)/1000;let py0=oy-(load64(prec+24)*sc)/1000;
+                    puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,px0,py0,px1,py0,1,58,82,80);
+                    puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,px1,py0,px1,py1,1,58,82,80);
+                    puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,px1,py1,px0,py1,1,58,82,80);
+                    puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,px0,py1,px0,py0,1,58,82,80);
+                    pli=pli+1;
+                }
+            }
+
+            // 4. Pads & mounting holes
+            let pflat=load64(geom_ctx+352);let pc=load64(geom_ctx+48);let pi=0;
+            while pi<pc {
+                let fp=pflat+pi*64;
+                let sx=ox+(load64(fp)*sc)/1000;let sy=oy-(load64(fp+8)*sc)/1000;
+                let pw_p=(load64(fp+16)*2*sc)/1000;if pw_p<1 {pw_p=1;}
+                let ph_p=(load64(fp+24)*2*sc)/1000;if ph_p<1 {ph_p=1;}
+                if n<24 {if pw_p<2 {pw_p=2;}if ph_p<2 {ph_p=2;}}
+                let lm=load64(fp+32);
+                let pr=220;let pg=166;let pb=76;
+                if lm==2 {pr=92;pg=156;pb=222;}
+                puppy_pcb_fill_rect_clipped(rgb,pw,ph,vx0,vy0,vx1,vy1,sx-pw_p/2,sy-ph_p/2,pw_p,ph_p,pr,pg,pb);
+                pi=pi+1;
+            }
+            let hflat=load64(geom_ctx+360);let hc=load64(geom_ctx+64);let hi=0;
+            while hi<hc {
+                let hp=hflat+hi*24;
+                let hx=ox+(load64(hp)*sc)/1000;let hy=oy-(load64(hp+8)*sc)/1000;
+                let hr=(load64(hp+16)*sc)/1000;if hr<2 {hr=2;}
+                puppy_pcb_fill_circle(rgb,pw,ph,vx0,vy0,vx1,vy1,hx,hy,hr+1,170,184,186);
+                puppy_pcb_fill_circle(rgb,pw,ph,vx0,vy0,vx1,vy1,hx,hy,hr,14,19,22);
+                hi=hi+1;
+            }
+
+            if is_par {
+                // Parallel MAP_SHARED tile rendering
+                let sbuf=sb+128;let seg_cnt=load64(sb+80);
+                let last_ci=load64(sb+72);
+                let lpass=0;
+                while lpass<4 {
+                    let want_lm=2;
+                    if lpass==1 {want_lm=8;}
+                    else if lpass==2 {want_lm=4;}
+                    else if lpass==3 {want_lm=1;}
+                    let si=0;
+                    while si<seg_cnt {
+                        let sg=sbuf+si*64;
+                        if load64(sg+40)==want_lm && load64(sg+48)!=last_ci {
+                            let sx0=ox+(load64(sg)*sc)/1000;let sy0=oy-(load64(sg+8)*sc)/1000;
+                            let sx1=ox+(load64(sg+16)*sc)/1000;let sy1=oy-(load64(sg+24)*sc)/1000;
+                            let th=(load64(sg+32)*sc)/1000;if th<1 {th=1;}
+                            let tr=228;let tg=86;let tb=86;
+                            if want_lm==2 {tr=68;tg=144;tb=236;}
+                            else if want_lm==4 {tr=54;tg=184;tb=194;}
+                            else if want_lm==8 {tr=224;tg=166;tb=62;}
+                            puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,sx0,sy0,sx1,sy1,th,tr,tg,tb);
+                        }
+                        si=si+1;
+                    }
+                    lpass=lpass+1;
+                }
+                if last_ci>=0 {
+                    let si=0;
+                    while si<seg_cnt {
+                        let sg=sbuf+si*64;
+                        if load64(sg+48)==last_ci {
+                            let sx0=ox+(load64(sg)*sc)/1000;let sy0=oy-(load64(sg+8)*sc)/1000;
+                            let sx1=ox+(load64(sg+16)*sc)/1000;let sy1=oy-(load64(sg+24)*sc)/1000;
+                            let th=(load64(sg+32)*sc)/1000+1;if th<2 {th=2;}
+                            puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,sx0,sy0,sx1,sy1,th,255,228,96);
+                        }
+                        si=si+1;
+                    }
+                }
+                let vbuf=sb+262272;let vc=load64(sb+88);let vi=0;
+                while vi<vc {
+                    let vp=vbuf+vi*64;
+                    let vx=ox+(load64(vp)*sc)/1000;let vy=oy-(load64(vp+8)*sc)/1000;
+                    let vr=(load64(vp+16)*sc)/1000;if vr<1 {vr=1;}
+                    if n<24 && vr<2 {vr=2;}
+                    puppy_pcb_fill_circle(rgb,pw,ph,vx0,vy0,vx1,vy1,vx,vy,vr,214,224,228);
+                    if vr>=2 {
+                        let dr=vr/2;if dr<1 {dr=1;}
+                        puppy_pcb_fill_circle(rgb,pw,ph,vx0,vy0,vx1,vy1,vx,vy,dr,16,22,25);
+                    }
+                    vi=vi+1;
+                }
+            }else if stg==1 || stg==2 {
+                let nodes=load64(ctx+144);let ncnt=load64(ctx+152);let nused=load64(ctx+168);
+                let ni=0;
+                while ni<ncnt {
+                    let nd=nodes+ni*80;
+                    let nx0=ox+(load64(nd)*sc)/1000;let ny1=oy-(load64(nd+8)*sc)/1000;
+                    let nx1=ox+(load64(nd+16)*sc)/1000;let ny0=oy-(load64(nd+24)*sc)/1000;
+                    if nused && load64(nused+ni*8)*100>load64(nd+72) {
+                        puppy_pcb_draw_zone_tint(rgb,pw,ph,vx0,vy0,vx1,vy1,nx0,ny0,nx1,ny1,210,82,48);
+                    }
+                    puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,nx0,ny0,nx1,ny0,1,44,82,92);
+                    puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,nx0,ny0,nx0,ny1,1,44,82,92);
+                    ni=ni+1;
+                }
+                let cc=load64(ctx+128);
+                if stg==1 {
+                    let gp_n=load64(ctx+256);let gp_l=load64(ctx+264);let gp_len=load64(ctx+280);
+                    if gp_n && gp_l && gp_len {
+                        let ci=0;
+                        while ci<cc {
+                            let gl=load64(gp_len+ci*8);
+                            if gl>=2 {
+                                let pn=load64(gp_n+ci*8);let pl2=load64(gp_l+ci*8);
+                                let gi=0;
+                                while gi<gl-1 {
+                                    let na=nodes+load64(pn+gi*8)*80;let nb=nodes+load64(pn+(gi+1)*8)*80;
+                                    let x0=ox+(load64(na+32)*sc)/1000;let y0=oy-(load64(na+40)*sc)/1000;
+                                    let x1=ox+(load64(nb+32)*sc)/1000;let y1=oy-(load64(nb+40)*sc)/1000;
+                                    let cr=84;let cg=224;let cb=240;
+                                    if load64(pl2+gi*8) {cr=96;cg=168;cb=252;}
+                                    puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,x0,y0,x1,y1,1,cr,cg,cb);
+                                    gi=gi+1;
+                                }
+                            }
+                            ci=ci+1;
+                        }
+                    }
+                }else {
+                    let wx=load64(ctx+288);let wy=load64(ctx+296);let wl=load64(ctx+304);let wc=load64(ctx+312);
+                    if wx && wy && wl && wc {
+                        let ci=0;
+                        while ci<cc {
+                            let wn=load64(wc+ci*8);
+                            if wn>=2 {
+                                let pxa=load64(wx+ci*8);let pya=load64(wy+ci*8);let pla=load64(wl+ci*8);
+                                let gi=0;
+                                while gi<wn-1 {
+                                    let x0=ox+(load64(pxa+gi*8)*sc)/1000;let y0=oy-(load64(pya+gi*8)*sc)/1000;
+                                    let x1=ox+(load64(pxa+(gi+1)*8)*sc)/1000;let y1=oy-(load64(pya+(gi+1)*8)*sc)/1000;
+                                    let cr=84;let cg=224;let cb=240;
+                                    if load64(pla+gi*8) {cr=96;cg=168;cb=252;}
+                                    puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,x0,y0,x1,y1,1,cr,cg,cb);
+                                    gi=gi+1;
+                                }
+                            }
+                            ci=ci+1;
+                        }
+                    }
+                }
+            }else {
+                // 6. Stages 0, 3-6: Unrouted airwires + real F.Cu/B.Cu tracks + active gold net + vias
+                let cc=load64(ctx+128);let conns=load64(ctx+120);let conn_ok=load64(ctx+320);
+                let ci=0;
+                while ci<cc {
+                    let ok_f=0;if conn_ok {ok_f=load64(conn_ok+ci*8);}
+                    if !ok_f {
+                        let cp=conns+ci*80;
+                        let fa=pflat+load64(cp+8)*64;let fb=pflat+load64(cp+16)*64;
+                        let x0=ox+(load64(fa)*sc)/1000;let y0=oy-(load64(fa+8)*sc)/1000;
+                        let x1=ox+(load64(fb)*sc)/1000;let y1=oy-(load64(fb+8)*sc)/1000;
+                        puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,x0,y0,x1,y1,1,52,130,152);
+                    }
+                    ci=ci+1;
+                }
+
+                let sbuf=load64(ctx+72);let seg_cnt=load64(ctx+80);
+                let last_ci=load64(ctx+384);
+                let lpass=0;
+                while lpass<4 {
+                    let want_lm=2;
+                    if lpass==1 {want_lm=8;}
+                    else if lpass==2 {want_lm=4;}
+                    else if lpass==3 {want_lm=1;}
+                    let si=0;
+                    while si<seg_cnt {
+                        let sg=sbuf+si*80;
+                        if load64(sg+40)==want_lm && load64(sg+56)!=last_ci {
+                            let sx0=ox+(load64(sg)*sc)/1000;let sy0=oy-(load64(sg+8)*sc)/1000;
+                            let sx1=ox+(load64(sg+16)*sc)/1000;let sy1=oy-(load64(sg+24)*sc)/1000;
+                            let th=(load64(sg+32)*sc)/1000;if th<1 {th=1;}
+                            let tr=228;let tg=86;let tb=86;
+                            if want_lm==2 {tr=68;tg=144;tb=236;}
+                            else if want_lm==4 {tr=54;tg=184;tb=194;}
+                            else if want_lm==8 {tr=224;tg=166;tb=62;}
+                            puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,sx0,sy0,sx1,sy1,th,tr,tg,tb);
+                        }
+                        si=si+1;
+                    }
+                    lpass=lpass+1;
+                }
+                if last_ci>=0 {
+                    let si=0;
+                    while si<seg_cnt {
+                        let sg=sbuf+si*80;
+                        if load64(sg+56)==last_ci {
+                            let sx0=ox+(load64(sg)*sc)/1000;let sy0=oy-(load64(sg+8)*sc)/1000;
+                            let sx1=ox+(load64(sg+16)*sc)/1000;let sy1=oy-(load64(sg+24)*sc)/1000;
+                            let th=(load64(sg+32)*sc)/1000+1;if th<2 {th=2;}
+                            puppy_sch_line(rgb,pw,ph,vx0,vy0,vx1,vy1,sx0,sy0,sx1,sy1,th,255,228,96);
+                        }
+                        si=si+1;
+                    }
+                }
+
+                let vbuf=load64(ctx+96);let vc=load64(ctx+104);let vi=0;
+                while vi<vc {
+                    let vp=vbuf+vi*72;
+                    let vx=ox+(load64(vp)*sc)/1000;let vy=oy-(load64(vp+8)*sc)/1000;
+                    let vr=(load64(vp+16)*sc)/1000;if vr<2 {vr=2;}
+                    puppy_pcb_fill_circle(rgb,pw,ph,vx0,vy0,vx1,vy1,vx,vy,vr,214,224,228);
+                    let dr=vr/2;if dr<1 {dr=1;}
+                    puppy_pcb_fill_circle(rgb,pw,ph,vx0,vy0,vx1,vy1,vx,vy,dr,16,22,25);
+                    vi=vi+1;
+                }
+            }
+        }
+
+        // Bottom progress bar
+        let pbw=((tw-4)*pct)/100;
+        puppy_ui_rect(rgb,pw,ph,tx+2,ty+th-4,tw-4,2,32,44,48);
+        if pbw>0 {
+            let pr_r=84;let pr_g=198;let pr_b=224;
+            if all_done && is_win {pr_r=252;pr_g=206;pr_b=86;}
+            else if stg==6 {pr_r=120;pr_g=216;pr_b=156;}
+            puppy_ui_rect(rgb,pw,ph,tx+2,ty+th-4,pbw,2,pr_r,pr_g,pr_b);
+        }
+
+        k=k+1;
+    }
+
+    // Bottom status bar
+    let cy1=ph-26;
+    puppy_ui_rect(rgb,pw,ph,0,cy1,pw,1,48,68,72);
+    puppy_ui_rect(rgb,pw,ph,0,cy1+1,pw,25,25,36,40);
+    let binfo=m_cat("Seeds running in parallel (",m_cat(m_int(cols),m_cat("x",m_cat(m_int(rows),")  |  Esc cancel"))));
+    if puppy_ar_race_slots && winner>=0 {
+        let wsl=puppy_ar_race_slots+winner*160;
+        let sb=m_buffer();
+        m_text(sb,"Seeds ");m_text(sb,m_int(puppy_ar_race_base_seed));m_text(sb,"..");m_text(sb,m_int(puppy_ar_race_base_seed+n-1));
+        m_text(sb," (");m_text(sb,m_int(cols));m_text(sb,"x");m_text(sb,m_int(rows));m_text(sb,")");
+        m_text(sb,"  |  Best: Seed #");m_text(sb,m_int(load64(wsl+8)));
+        m_text(sb," (");m_text(sb,m_int(load64(wsl+96)));m_text(sb,"/");m_text(sb,m_int(load64(wsl+104)));
+        m_text(sb," routed, ");m_text(sb,m_int(load64(wsl+112)));m_text(sb," vias, ");m_text(sb,m_int(load64(wsl+120)));
+        m_text(sb," mm)  |  Click tile to apply · Enter best · Esc cancel");
+        binfo=m_data(sb);
+    }
+    puppy_ui_clipped_text(rgb,pw,ph,14,ph-8,binfo,12,pw-28,puppy_toolbar_font,184);
     return 1;
 }
 
@@ -3273,6 +3880,24 @@ fn puppy_pcb_draw(w,h) {
     if pw_px<=0 || ph_px<=0 {return 1;}
 
     puppy_pcb_ensure_cache(0);
+
+    if puppy_ar_race_active {
+        let rgb=puppy_ui_framebuffer(pw*ph*4);if !rgb {return 0;}
+        puppy_pcb_draw_race(rgb,pw,ph);
+        if !puppy_pcb_tex {
+            puppy_pcb_tex=render_rgba_texture(puppy_device);
+            if !puppy_pcb_tex {return 0;}
+        }
+        if puppy_pcb_tex_w!=pw || puppy_pcb_tex_h!=ph {
+            puppy_ui_upload(puppy_pcb_tex,rgb,pw,ph);
+            puppy_pcb_tex_w=pw;puppy_pcb_tex_h=ph;
+        }else {
+            puppy_ui_upload_sub(puppy_pcb_tex,rgb,pw,ph);
+        }
+        let x0=px*pw_px/w;let x1=(px+pw)*pw_px/w;
+        let y0=ph_px-(py+ph)*ph_px/h;let y1=ph_px-py*ph_px/h;
+        return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_pcb_tex,x0,y0,x1-x0,y1-y0);
+    }
 
     if puppy_pcb_fit_pending {
         puppy_pcb_fit_pending=0;
@@ -3513,16 +4138,6 @@ fn puppy_pcb_draw(w,h) {
                     }
                     k=k+1;
                 }
-
-                if show_silk {
-                    let ref=puppy_pcb_c_strs+load64(prec+64);
-                    let lbl_y=s_y0-5;
-                    if lbl_y>=cy0+12 && lbl_y<cy1-4 {
-                        let tw=puppy_toolbar_text_width(ref);
-                        let lx=(s_x0+s_x1)/2-tw/2;
-                        puppy_ui_clipped_text(rgb,pw,ph,lx,lbl_y,ref,0,pw,puppy_toolbar_font,238);
-                    }
-                }
             }
             idx=idx+1;
         }
@@ -3575,6 +4190,52 @@ fn puppy_pcb_draw(w,h) {
                     }
                 }
                 ti=ti+1;
+            }
+        }
+
+        // 7c. Solved Component Reference Labels (vector stroke font)
+        if puppy_pcb_c_refs_n>0 {
+            let rsegs=m_buffer();let rbox=m_take(32);
+            let ri_s=0;
+            while ri_s<puppy_pcb_c_refs_n {
+                let rrec=puppy_pcb_c_refs+ri_s*64;
+                let is_b=load64(rrec+40);
+                let pl_idx=load64(rrec+48);
+                let is_sel=(pl_idx==puppy_pcb_sel_idx);
+                let is_hov=(pl_idx==puppy_pcb_hover-200);
+                if (!is_b && (lmask&8)) || (is_b && (lmask&16)) || is_sel || is_hov {
+                    let rdx=0;let rdy=0;
+                    if puppy_pcb_dragging && !puppy_pcb_drag_is_text && pl_idx==puppy_pcb_drag_idx {
+                        rdx=puppy_pcb_drag_dx_um;rdy=puppy_pcb_drag_dy_um;
+                    }
+                    let rox=load64(rrec)+rdx;let roy=load64(rrec+8)+rdy;
+                    let rsz=load64(rrec+16);let rth=load64(rrec+24);
+                    let rrot=load64(rrec+32);
+                    let rstr=puppy_pcb_c_strs+load64(rrec+56);
+                    puppy_pcb_silk_bounds(rstr,rox,roy,rsz,rth,rrot,is_b,0,rbox);
+                    let bx0=puppy_pcb_w2s_x(load64(rbox));let by1=puppy_pcb_w2s_y(ph,load64(rbox+8));
+                    let bx1=puppy_pcb_w2s_x(load64(rbox+16));let by0=puppy_pcb_w2s_y(ph,load64(rbox+24));
+                    if bx1>=-40 && bx0<=pw+40 && by1>=cy0-40 && by0<=cy1+40 {
+                        let rr=224;let rg=234;let rb=232;
+                        if is_b {rr=126;rg=174;rb=220;}
+                        if is_sel {rr=143;rg=236;rb=196;}
+                        else if is_hov {rr=248;rg=220;rb=120;}
+                        let px_th=puppy_pcb_scale_px(rth);if px_th<1 {px_th=1;}
+                        store64(rsegs+8,0);
+                        let scnt=puppy_pcb_silk_segments(rstr,rox,roy,rsz,rrot,is_b,0,rsegs);
+                        let sdata=m_data(rsegs);
+                        let sk=0;
+                        while sk<scnt {
+                            let seg=sdata+sk*32;
+                            puppy_sch_line(rgb,pw,ph,0,cy0,pw,cy1,
+                                puppy_pcb_w2s_x(load64(seg)),puppy_pcb_w2s_y(ph,load64(seg+8)),
+                                puppy_pcb_w2s_x(load64(seg+16)),puppy_pcb_w2s_y(ph,load64(seg+24)),
+                                px_th,rr,rg,rb);
+                            sk=sk+1;
+                        }
+                    }
+                }
+                ri_s=ri_s+1;
             }
         }
 
@@ -3647,6 +4308,9 @@ fn puppy_pcb_draw(w,h) {
     puppy_sch_draw_btn(rgb,pw,ph,312,52,"Layers",puppy_pcb_layers_open,puppy_pcb_hover==6);
     if puppy_pcb_layer_mask!=1023 {puppy_ui_rect(rgb,pw,ph,356,11,5,5,240,176,64);}
 
+    if !is_studio && pw>=820 {
+        puppy_sch_draw_btn(rgb,pw,ph,pw-422,56,"Race",0,puppy_pcb_hover==26);
+    }
     if !is_studio && pw>=760 {
         puppy_sch_draw_btn(rgb,pw,ph,pw-362,68,"Sync 3D",0,puppy_pcb_hover==25);
     }
@@ -3939,6 +4603,16 @@ fn puppy_pcb_nth_row(arr,idx) {
 fn puppy_pcb_apply_hover_move(mx,my) {
     let r=m_take(32);if !puppy_pcb_rect(r) {return 0;}
     let px=load64(r);let py=load64(r+8);let pw=load64(r+16);let ph=load64(r+24);
+    if puppy_ar_race_active {
+        let old_hov=puppy_pcb_hover;let old_ht=puppy_ar_race_hover_tile;
+        puppy_pcb_hover=0;puppy_ar_race_hover_tile=-1;
+        if mx>=px && mx<px+pw && my>=py && my<py+ph {
+            let hid=puppy_pcb_race_hit_id(mx-px,my-py,pw,ph);
+            if hid>=91 && hid<=98 {puppy_pcb_hover=hid;}
+            else if hid>=100 && hid<100+puppy_ar_race_count {puppy_ar_race_hover_tile=hid-100;}
+        }
+        return puppy_pcb_hover!=old_hov || puppy_ar_race_hover_tile!=old_ht;
+    }
     if mx>=px && mx<px+pw && my>=py && my<py+ph {
         puppy_pcb_ensure_cache(0);
         let lx=mx-px;let ly=my-py;
@@ -4012,6 +4686,73 @@ fn puppy_pcb_event(event) {
     let px=load64(r);let py=load64(r+8);let pw=load64(r+16);let ph=load64(r+24);
     if puppy_pcb_view_3d {
         return puppy_pcb3d_event(event,0,px,py,pw,ph);
+    }
+
+    if puppy_ar_race_active {
+        if kind==GUI_KEY_DOWN {
+            let code=gui_event_code(event);
+            if code==GUI_KEY_ESCAPE {
+                puppy_ar_race_close();
+                return puppy_title(cad_project_open(puppy_history+24),"Autoroute race cancelled");
+            }
+            if code==40 {
+                return puppy_ar_race_apply(-1);
+            }
+            return 1;
+        }
+        if kind==GUI_MOUSE_DOWN && gui_event_button(event)==1 {
+            let mx=gui_event_x(event);let my=gui_event_y(event);
+            if mx>=px && mx<px+pw && my>=py && my<py+ph {
+                let hid=puppy_pcb_race_hit_id(mx-px,my-py,pw,ph);
+                if hid==91 {puppy_ar_race_finish_all();return 1;}
+                if hid==92 {return puppy_ar_race_apply(-1);}
+                if hid==93 {
+                    let bid="";if puppy_ar_race_board_id {bid=puppy_ar_race_board_id+24;}
+                    let next_seed=puppy_ar_race_base_seed+puppy_ar_race_count;
+                    puppy_ar_race_start_ex(bid,next_seed,puppy_ar_race_preserve,0,puppy_ar_race_count,puppy_ar_race_cols,puppy_ar_race_rows);
+                    return 1;
+                }
+                if hid==95 {
+                    let bid="";if puppy_ar_race_board_id {bid=puppy_ar_race_board_id+24;}
+                    puppy_ar_race_pref_cols=2;puppy_ar_race_pref_rows=2;
+                    puppy_ar_race_start_ex(bid,puppy_ar_race_base_seed,puppy_ar_race_preserve,0,4,2,2);
+                    return 1;
+                }
+                if hid==96 {
+                    let bid="";if puppy_ar_race_board_id {bid=puppy_ar_race_board_id+24;}
+                    puppy_ar_race_pref_cols=3;puppy_ar_race_pref_rows=2;
+                    puppy_ar_race_start_ex(bid,puppy_ar_race_base_seed,puppy_ar_race_preserve,0,6,3,2);
+                    return 1;
+                }
+                if hid==97 {
+                    let bid="";if puppy_ar_race_board_id {bid=puppy_ar_race_board_id+24;}
+                    puppy_ar_race_pref_cols=4;puppy_ar_race_pref_rows=4;
+                    puppy_ar_race_start_ex(bid,puppy_ar_race_base_seed,puppy_ar_race_preserve,0,16,4,4);
+                    return 1;
+                }
+                if hid==98 {
+                    let bid="";if puppy_ar_race_board_id {bid=puppy_ar_race_board_id+24;}
+                    puppy_ar_race_pref_cols=8;puppy_ar_race_pref_rows=8;
+                    puppy_ar_race_start_ex(bid,puppy_ar_race_base_seed,puppy_ar_race_preserve,0,64,8,8);
+                    return 1;
+                }
+                if hid==99 {
+                    let bid="";if puppy_ar_race_board_id {bid=puppy_ar_race_board_id+24;}
+                    puppy_ar_race_pref_cols=12;puppy_ar_race_pref_rows=12;
+                    puppy_ar_race_start_ex(bid,puppy_ar_race_base_seed,puppy_ar_race_preserve,0,144,12,12);
+                    return 1;
+                }
+                if hid==94 {
+                    puppy_ar_race_close();
+                    return puppy_title(cad_project_open(puppy_history+24),"Autoroute race cancelled");
+                }
+                if hid>=100 && hid<100+puppy_ar_race_count {
+                    return puppy_ar_race_apply(hid-100);
+                }
+            }
+            return 1;
+        }
+        return 0;
     }
 
     if puppy_pcb_panning {
@@ -4350,6 +5091,13 @@ fn puppy_pcb_event(event) {
         }
         if hid==6 {puppy_pcb_layers_open=!puppy_pcb_layers_open;return 1;}
         if hid>=60 && hid<=83 {return puppy_pcb_layers_click(project,hid);}
+        if hid==26 && !cad_project_is_studio(project) {
+            let board=puppy_pcb_active_board(project);
+            if !board {return 1;}
+            let p_c=puppy_ar_race_pref_cols;let p_r=puppy_ar_race_pref_rows;
+            puppy_ar_race_start_ex(j_string(board,"id"),0,0,0,p_c*p_r,p_c,p_r);
+            return puppy_title(project,m_cat("Auto-route race (",m_cat(m_int(p_c),m_cat("x",m_cat(m_int(p_r),")")))));
+        }
         if hid==25 && !cad_project_is_studio(project) {
             return puppy_pcb_sync_to_3d_ui(project,"");
         }

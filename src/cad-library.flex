@@ -267,7 +267,7 @@ fn puppy_lib_exec_pipe_sweep(doc,op,flags_out) {
     if !jpts || j_kind(jpts)!=3 || cg_j_count(jpts)<2 {cg_fail("add_pipe_sweep needs 'points' array with >= 2 waypoints");return 0;}
     let dia=puppy_lib_num_opt(op,"diameterMm",0);
     if dia<=0 {cg_fail("add_pipe_sweep needs positive 'diameterMm'");return 0;}
-    let segs=j_integer(op,"segments");if segs<=0 {segs=12;}
+    let segs=j_integer(op,"segments");if segs<=0 {segs=32;}
     let bend_r=puppy_lib_num_opt(op,"bendRadiusMm",0);
     let op_str=j_string(op,"operation");if !m_len(op_str) {op_str="newBody";}
 
@@ -327,7 +327,7 @@ fn puppy_lib_exec_add_hardware(doc,op,flags_out) {
     if !m_len(kind) {cg_fail("add_hardware requires 'kind' (screw|shoulder_screw|nut|spacer|standoff|bearing|hub)");return 0;}
     let thread=j_string(op,"thread");if !m_len(thread) {thread="M3";}
     let dims=m_take(40);puppy_lib_thread_dims(thread,dims);
-    let segs=j_integer(op,"segments");if segs<=0 {segs=12;}
+    let segs=j_integer(op,"segments");if segs<=0 {segs=32;}
 
     let pname=j_string(op,"name");
     let color=j_string(op,"color");

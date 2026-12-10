@@ -26,9 +26,10 @@ The same executable exports existing drawings headlessly or renders clean GUI-fr
 workdir/flexscript/puppycad --export tests/fixtures/extruded-rectangle.pcad /tmp/block.stl
 workdir/flexscript/puppycad --render tests/fixtures/assembly.pcad workdir/render.png --studio --grid --dims --no-planes --fit
 workdir/flexscript/puppycad --render tests/fixtures/assembly.pcad workdir/turntable.gif --studio --grid --dims --no-planes --frames 36 --fps 24 --fit
+workdir/flexscript/puppycad --simulate model.pcad --animation PhysicsDrive --duration 3200
 ```
 
-Run `./build.sh test` for the model regressions and the headless Xvfb window suite, and `python3 tests/capture_render.py` for clean 3D render + turntable GIF checks.
+Run `./build.sh test` for the model regressions and the headless Xvfb window suite, `python3 tests/capture_render.py` for clean 3D render + turntable GIF checks, and `python3 tests/physics_sim.py` for rigid-body physics simulation checks.
 
 ## WebAssembly, WebGPU / WebGL2 & FlexDB Server
 

@@ -683,8 +683,46 @@ fn puppy_design_part(rows,parent,part,active_sketch_id) {
         n=load64(n+24);
     }
 }
+fn puppy_design_instances(rows,parent,records) {
+    let node=pc_first(records);
+    while node {
+        let g=j_string(node,"group");
+        if !m_len(g) {
+            puppy_design_row(rows,parent,"instance",node,puppy_design_name(node,"instance"),0);
+        }
+        node=load64(node+24);
+    }
+    let groups=cg_array();
+    node=pc_first(records);
+    while node {
+        let g=j_string(node,"group");
+        if m_len(g) {
+            let gi=0;let found=0;let gc=cg_count(groups);
+            while gi<gc && !found {
+                if m_eq(cg_at(groups,gi),g) {found=1;}
+                gi=gi+1;
+            }
+            if !found {cg_push(groups,g);}
+        }
+        node=load64(node+24);
+    }
+    let gi=0;let gc=cg_count(groups);
+    while gi<gc {
+        let gname=cg_at(groups,gi);
+        let grow=puppy_design_row(rows,parent,"group",0,gname,0);
+        node=pc_first(records);
+        while node {
+            if m_eq(j_string(node,"group"),gname) {
+                puppy_design_row(rows,grow,"instance",node,puppy_design_name(node,"instance"),0);
+            }
+            node=load64(node+24);
+        }
+        gi=gi+1;
+    }
+    return 1;
+}
 fn puppy_design_assembly(rows,parent,data) {
-    puppy_design_list(rows,parent,j_get(data,"instances"),"instance");
+    puppy_design_instances(rows,parent,j_get(data,"instances"));
     puppy_design_group(rows,parent,j_get(data,"mates"),"mate","Mates",0);
     puppy_design_group(rows,parent,j_get(data,"patterns"),"pattern","Patterns",0);
     puppy_design_group(rows,parent,j_get(data,"actuators"),"actuator","Actuators",0);
@@ -765,11 +803,23 @@ fn puppy_design_electrical(rows,project) {
     }
     return 1;
 }
+fn puppy_design_folder_has(items,target) {
+    if !items || !target {return 0;}
+    let item=pc_first(items);
+    while item {
+        if item==target {return 1;}
+        if m_eq(j_string(item,"kind"),"folder") && puppy_design_folder_has(j_get(item,"items"),target) {return 1;}
+        item=load64(item+24);
+    }
+    return 0;
+}
 fn puppy_design_items(rows,parent,items,active,active_sketch_id) {
     let item=pc_first(items);
     while item {
         if m_eq(j_string(item,"kind"),"folder") {
-            let row=puppy_design_row(rows,parent,"folder",item,puppy_design_name(item,"Folder"),1);
+            let f_open=1;
+            if j_get(item,"collapsed") && j_value(j_get(item,"collapsed")) && !puppy_design_folder_has(j_get(item,"items"),active) {f_open=0;}
+            let row=puppy_design_row(rows,parent,"folder",item,puppy_design_name(item,"Folder"),f_open);
             puppy_design_items(rows,row,j_get(item,"items"),active,active_sketch_id);
         }else {
             let kind=j_string(item,"type");

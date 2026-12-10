@@ -308,6 +308,7 @@ fn puppy_cdrag_begin(project,data,parts,mate_id) {
     }
 
     // Mark active moving nodes in topological order
+    let group=puppy_couplings_group(data,mate_id);
     let k=0;
     while k<pcount {
         let ni=load64(topo+k*8);
@@ -318,7 +319,7 @@ fn puppy_cdrag_begin(project,data,parts,mate_id) {
         if par>=0 && load64(nodes+par*424+32) {act=1;}
         if !act && ridx>=0 {
             let rmid=cg_at(rev_id_list,ridx);
-            if m_eq(rmid,mate_id) || puppy_couplings_mate_is_coupled(data,rmid) {act=1;}
+            if puppy_couplings_in_group(group,rmid) {act=1;}
         }
         store64(nd+32,act);
         k=k+1;
@@ -411,11 +412,14 @@ fn puppy_cdrag_fill_draw_entry(dr,d) {
     if f64_lt(fone,cth) {cth=fone;}
     if f64_lt(cth,fneg1) {cth=fneg1;}
 
-    let one_m_c=f64_sub(fone,cth);
-    let eps_rot=f64_div(fone,f64_from_i64(10000000));
-    let eps_tr=f64_div(fone,f64_from_i64(10000000));
+    let sx=f64_sub(r21,r12);
+    let sy=f64_sub(r02,r20);
+    let sz=f64_sub(r10,r01);
+    let snorm=f64_sqrt(f64_add(f64_mul(sx,sx),f64_add(f64_mul(sy,sy),f64_mul(sz,sz))));
+    let eps_sn=f64_div(fone,f64_from_i64(10000));
+    let eps_tr=f64_div(fone,f64_from_i64(1000000));
 
-    if f64_lt(one_m_c,eps_rot) {
+    if f64_lt(snorm,eps_sn) && !f64_lt(cth,fzero) {
         let t2=f64_add(f64_mul(tx_m,tx_m),f64_add(f64_mul(ty_m,ty_m),f64_mul(tz_m,tz_m)));
         if f64_lt(t2,f64_mul(eps_tr,eps_tr)) {
             store64(dr+8,0);
@@ -428,20 +432,9 @@ fn puppy_cdrag_fill_draw_entry(dr,d) {
         return 1;
     }
 
-    let sx=f64_sub(r21,r12);
-    let sy=f64_sub(r02,r20);
-    let sz=f64_sub(r10,r01);
-    let snorm=f64_sqrt(f64_add(f64_mul(sx,sx),f64_add(f64_mul(sy,sy),f64_mul(sz,sz))));
-    let eps_sn=f64_div(fone,f64_from_i64(100000));
-
-    let ax=fzero;let ay=fzero;let az=fzero;let sth=fzero;
-    if !f64_lt(snorm,eps_sn) {
-        ax=f64_div(sx,snorm);
-        ay=f64_div(sy,snorm);
-        az=f64_div(sz,snorm);
-        sth=f64_mul(snorm,fhalf);
-    }else {
-        // Near 180-degree rotation: extract axis from largest column of R + I
+    let ax=fzero;let ay=fzero;let az=fzero;let sth=fzero;let kfac=fzero;
+    if f64_lt(snorm,eps_sn) {
+        // Near 180-degree rotation (cth < 0): extract axis from largest column of R + I
         let m0=f64_add(r00,fone);
         let m1=f64_add(r11,fone);
         let m2=f64_add(r22,fone);
@@ -454,9 +447,25 @@ fn puppy_cdrag_fill_draw_entry(dr,d) {
             vx=r02;vy=r12;vz=m2;
         }
         let vn=f64_sqrt(f64_add(f64_mul(vx,vx),f64_add(f64_mul(vy,vy),f64_mul(vz,vz))));
-        if !f64_lt(eps_sn,vn) {store64(dr+8,0);return 1;}
+        if !f64_lt(eps_tr,vn) {store64(dr+8,0);return 1;}
         ax=f64_div(vx,vn);ay=f64_div(vy,vn);az=f64_div(vz,vn);
-        cth=fneg1;sth=fzero;one_m_c=ftwo;
+        cth=fneg1;sth=fzero;kfac=fzero;
+    }else {
+        ax=f64_div(sx,snorm);
+        ay=f64_div(sy,snorm);
+        az=f64_div(sz,snorm);
+        sth=f64_mul(snorm,fhalf);
+        if f64_lt(fone,sth) {sth=fone;}
+        let c2=f64_sub(fone,f64_mul(sth,sth));
+        if f64_lt(c2,fzero) {c2=fzero;}
+        let cth_mag=f64_sqrt(c2);
+        if !f64_lt(cth,fzero) {
+            cth=cth_mag;
+            kfac=f64_div(f64_add(fone,cth),f64_mul(ftwo,sth));
+        }else {
+            cth=f64_sub(fzero,cth_mag);
+            kfac=f64_div(sth,f64_mul(ftwo,f64_sub(fone,cth)));
+        }
     }
 
     let t_par=f64_add(f64_mul(tx_m,ax),f64_add(f64_mul(ty_m,ay),f64_mul(tz_m,az)));
@@ -471,7 +480,6 @@ fn puppy_cdrag_fill_draw_entry(dr,d) {
     let cx=f64_sub(f64_mul(ay,tpz),f64_mul(az,tpy));
     let cy=f64_sub(f64_mul(az,tpx),f64_mul(ax,tpz));
     let cz=f64_sub(f64_mul(ax,tpy),f64_mul(ay,tpx));
-    let kfac=f64_div(sth,f64_mul(ftwo,one_m_c));
 
     let px=f64_add(f64_mul(fhalf,tpx),f64_mul(kfac,cx));
     let py=f64_add(f64_mul(fhalf,tpy),f64_mul(kfac,cy));
@@ -484,10 +492,9 @@ fn puppy_cdrag_fill_draw_entry(dr,d) {
     return 1;
 }
 
-fn puppy_cdrag_update_gpu(mini) {
+fn puppy_cdrag_compute_poses(mini,poses,write_draw) {
     if !puppy_cdrag_active || !puppy_cdrag_nodes || !puppy_cdrag_draw || !mini {return 0;}
     let pcount=puppy_cdrag_pcount;
-    let poses=m_take(pcount*96);
     let rev_angles=m_take((puppy_cdrag_rcount+1)*8);
     if puppy_cdrag_rev_ids {
         let rarr=j_parse(puppy_cdrag_rev_ids+24);
@@ -505,7 +512,7 @@ fn puppy_cdrag_update_gpu(mini) {
         let dr=puppy_cdrag_draw+ni*48;
         if !load64(nd+32) {
             m_copy(poses+ni*96,nd+40,96);
-            store64(dr+8,0);
+            if write_draw {store64(dr+8,0);}
         }else {
             let par=load64(nd+16);
             let ridx=load64(nd+24);
@@ -524,11 +531,59 @@ fn puppy_cdrag_update_gpu(mini) {
                 else {pnew=nd+40;}
             }
             m_copy(poses+ni*96,pnew,96);
-            let d=ca_product(pnew,nd+136);
-            if !puppy_cdrag_fill_draw_entry(dr,d) {return 0;}
+            if write_draw {
+                let d=ca_product(pnew,nd+136);
+                if !puppy_cdrag_fill_draw_entry(dr,d) {return 0;}
+            }
         }
         k=k+1;
     }
+    return 1;
+}
+
+fn puppy_cdrag_cables_excess_poses(poses,out_blocker_ptr,out_pose_buf_ptr,out_pose_n_ptr,out_frame_obs_ptr) {
+    if !puppy_cables_count || !puppy_cdrag_active || !poses {return 0;}
+    let proj=puppy_project_ro();
+    let n_ptr=m_take(8);
+    let pose_buf=puppy_cables_build_catalog_poses(proj,poses,puppy_cdrag_pcount,n_ptr);
+    if !pose_buf {return 0;}
+    let n=load64(n_ptr);
+    let item=cad_project_item(proj);
+    let instances=0;if item {instances=j_get(j_get(item,"data"),"instances");}
+    let frame_obs=puppy_cables_prep_frame_obs(instances,pose_buf,n,0);
+    if out_pose_buf_ptr {store64(out_pose_buf_ptr,pose_buf);}
+    if out_pose_n_ptr {store64(out_pose_n_ptr,n);}
+    if out_frame_obs_ptr {store64(out_frame_obs_ptr,frame_obs);}
+    return puppy_cables_max_excess_ex(proj,pose_buf,n,frame_obs,out_blocker_ptr,0,0,0,0);
+}
+
+fn puppy_cdrag_apply_gpu_with_poses(mini,poses,pose_buf,pose_n,frame_obs) {
+    if !puppy_cdrag_active || !puppy_cdrag_nodes || !puppy_cdrag_draw || !mini {return 0;}
+    if !poses {
+        poses=m_take(puppy_cdrag_pcount*96);
+        if !puppy_cdrag_compute_poses(mini,poses,1) {return 0;}
+    }
+    if puppy_cables_count && pose_buf {
+        puppy_cables_rebuild_ex(puppy_project_ro(),pose_buf,pose_n,frame_obs);
+    }else if puppy_cables_count {
+        puppy_cables_upload_catalog_poses(puppy_project_ro(),poses,puppy_cdrag_pcount);
+    }
+    return 1;
+}
+
+fn puppy_cdrag_cables_excess(mini,out_blocker_ptr) {
+    if !puppy_cables_count || !puppy_cdrag_active || !mini {return 0;}
+    let poses=m_take(puppy_cdrag_pcount*96);
+    if !puppy_cdrag_compute_poses(mini,poses,0) {return 0;}
+    return puppy_cables_excess_catalog_poses(puppy_project_ro(),poses,puppy_cdrag_pcount,out_blocker_ptr);
+}
+
+fn puppy_cdrag_update_gpu(mini) {
+    if !puppy_cdrag_active || !puppy_cdrag_nodes || !puppy_cdrag_draw || !mini {return 0;}
+    let pcount=puppy_cdrag_pcount;
+    let poses=m_take(pcount*96);
+    if !puppy_cdrag_compute_poses(mini,poses,1) {return 0;}
+    puppy_cables_upload_catalog_poses(puppy_project_ro(),poses,pcount);
     return 1;
 }
 

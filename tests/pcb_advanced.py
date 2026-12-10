@@ -84,7 +84,7 @@ def run() -> None:
         tmp_dir = Path(tmp)
         auth = tmp_dir / "auth"
         auth.touch()
-        number = next(n for n in range(95, 160) if not Path(f"/tmp/.X11-unix/X{n}").exists())
+        number = next(n for n in range(95, 350) if not Path(f"/tmp/.X11-unix/X{n}").exists() and not Path(f"/tmp/.X{n}-lock").exists())
         display = f":{number}"
         subprocess.run(["xauth", "-f", str(auth), "add", display, ".", secrets.token_hex(16)], check=True)
         server = subprocess.Popen([xvfb, display, "-screen", "0", "990x720x24", "-noreset", "-nolisten", "tcp", "-auth", str(auth)],
@@ -204,6 +204,143 @@ def run() -> None:
             ]})
             mcp.call("cad_screenshot", {"out": str(SHOT_3D)})
             assert SHOT_2D.exists() and SHOT_3D.exists()
+
+            # 3. Verify seeded multi-start autorouting and 3x2 autoroute race ops
+            mcp.call("cad_apply", {"ops": [
+                {"op": "add_component", "reference": "R2", "value": "10k", "footprint": "0603",
+                 "pins": [{"number": "1", "name": "A"}, {"number": "2", "name": "B"}]},
+                {"op": "connect_pin", "net": "SIG1", "component": "R1", "pin": "1"},
+                {"op": "connect_pin", "net": "SIG1", "component": "R2", "pin": "1"},
+                {"op": "place_footprint", "component": "R2", "x": 30.0, "y": 60.0, "rotation": 0},
+                {"op": "auto_route_pcb", "seed": 2, "seeds": 2},
+            ]})
+            drc_seeded, _ = drc_codes(mcp)
+            assert drc_seeded["trackCount"] > 0, f"Expected tracks from seeded auto_route_pcb: {drc_seeded}"
+
+            mcp.call("cad_apply", {"ops": [
+                {"op": "start_autoroute_race", "baseSeed": 0, "paused": True, "hideSidebar": True},
+            ]})
+            st, _ = mcp.call("cad_status", {})
+            race = st.get("autorouteRace", {})
+            assert race.get("active") is True, f"Expected active autorouteRace: {st}"
+            assert len(race.get("seeds", [])) == 6, f"Expected 6 race seeds: {race}"
+
+            mcp.call("cad_apply", {"ops": [
+                {"op": "step_autoroute_race", "steps": 3},
+            ]})
+            st, _ = mcp.call("cad_status", {})
+            race = st.get("autorouteRace", {})
+            assert race.get("active") is True, f"Expected active autorouteRace after steps: {st}"
+            assert any(s.get("stage", 0) >= 1 for s in race.get("seeds", [])), f"Expected stage >= 1 after 3 steps: {race}"
+
+            mcp.call("cad_apply", {"ops": [
+                {"op": "step_autoroute_race", "finish": True},
+            ]})
+            st, _ = mcp.call("cad_status", {})
+            race = st.get("autorouteRace", {})
+            assert race.get("done") is True, f"Expected done autorouteRace: {st}"
+            winner = race.get("winner", -1)
+            assert 0 <= winner < 6, f"Expected valid winner index: {race}"
+            assert all(s.get("stage") == 6 and s.get("routed", 0) > 0 for s in race.get("seeds", [])), f"Expected all 6 seeds finished with routed > 0: {race}"
+
+            mcp.call("cad_apply", {"ops": [
+                {"op": "apply_autoroute_race"},
+            ]})
+            st, _ = mcp.call("cad_status", {})
+            assert not st.get("autorouteRace", {}).get("active"), f"Expected autorouteRace cleared after apply: {st}"
+            drc_race, _ = drc_codes(mcp)
+            assert drc_race["trackCount"] > 0, f"Expected tracks after apply_autoroute_race: {drc_race}"
+
+            mcp.call("cad_apply", {"ops": [
+                {"op": "start_autoroute_race", "baseSeed": 10, "paused": True},
+            ]})
+            mcp.call("cad_apply", {"ops": [
+                {"op": "cancel_autoroute_race"},
+            ]})
+            st, _ = mcp.call("cad_status", {})
+            assert not st.get("autorouteRace", {}).get("active"), f"Expected autorouteRace cleared after cancel: {st}"
+
+            # 6. Verify 4-layer fine-pitch (0.40mm pitch) autorouting reaches 100% routed with 0 copper/width/edge/drill DRC errors
+            fp_pads = []
+            for i in range(6):
+                fp_pads.append({"number": str(i + 1), "at": [-1.2, -1.0 + i * 0.4], "size": [0.55, 0.2], "shape": "rect"})
+                fp_pads.append({"number": str(i + 7), "at": [1.2, -1.0 + i * 0.4], "size": [0.55, 0.2], "shape": "rect"})
+            mcp.call("cad_apply", {"ops": [
+                {"op": "add_component", "reference": "U_FP", "value": "FinePitch12", "footprint": "FP_040_12",
+                 "pins": [{"number": str(i + 1), "name": f"P{i+1}"} for i in range(12)]},
+                {"op": "add_land_pattern", "component": "U_FP", "footprint": "FP_040_12", "min": [-1.6, -1.4], "max": [1.6, 1.4], "pads": fp_pads},
+                {"op": "add_component", "reference": "R_FP1", "value": "10k", "footprint": "0603",
+                 "pins": [{"number": "1", "name": "A"}, {"number": "2", "name": "B"}]},
+                {"op": "add_component", "reference": "R_FP2", "value": "10k", "footprint": "0603",
+                 "pins": [{"number": "1", "name": "A"}, {"number": "2", "name": "B"}]},
+                {"op": "add_net", "name": "FP_SIG1"},
+                {"op": "add_net", "name": "FP_SIG2"},
+                {"op": "connect_pin", "net": "FP_SIG1", "component": "U_FP", "pin": "1"},
+                {"op": "connect_pin", "net": "FP_SIG1", "component": "R_FP1", "pin": "1"},
+                {"op": "connect_pin", "net": "FP_SIG2", "component": "U_FP", "pin": "2"},
+                {"op": "connect_pin", "net": "FP_SIG2", "component": "R_FP2", "pin": "1"},
+                {"op": "connect_pin", "net": "GND", "component": "U_FP", "pin": "3"},
+                {"op": "connect_pin", "net": "GND", "component": "R_FP1", "pin": "2"},
+                {"op": "connect_pin", "net": "GND", "component": "R_FP2", "pin": "2"},
+                {"op": "place_footprint", "component": "U_FP", "at": [22.0, 22.0], "rotation": 0, "side": "front"},
+                {"op": "place_footprint", "component": "R_FP1", "at": [15.0, 20.0], "rotation": 0, "side": "front"},
+                {"op": "place_footprint", "component": "R_FP2", "at": [29.0, 24.0], "rotation": 0, "side": "front"},
+                {"op": "auto_route_pcb", "seed": 1, "seeds": 2},
+            ]})
+            drc_fp, fp_codes = drc_codes(mcp)
+            for forbidden in ("copper_clearance", "minimum_track_width", "copper_edge_clearance", "min_drill_violation"):
+                assert forbidden not in fp_codes, f"Unexpected 4-layer fine-pitch DRC issue {forbidden}: {drc_fp['issues']}"
+            q_fp, _ = mcp.call("cad_query", {"include_pcb": True, "include_netlist": True})
+            fp_net_ids = {n["id"] for n in q_fp["netlist"]["nets"] if n["name"] in ("FP_SIG1", "FP_SIG2")}
+            for iss in drc_fp["issues"]:
+                if iss.get("code") == "unrouted_net":
+                    assert iss.get("netId") not in fp_net_ids, f"Fine-pitch net remained unrouted: {iss}"
+            assert drc_fp["trackCount"] > 0, f"Expected tracks after 4-layer fine-pitch autoroute: {drc_fp}"
+
+            # 7. Verify configurable NxM Race View (4x4 = 16 seeds, and auto-grid seeds=9 -> 3x3)
+            mcp.call("cad_apply", {"ops": [
+                {"op": "start_autoroute_race", "baseSeed": 0, "cols": 4, "rows": 4, "paused": True, "hideSidebar": True},
+            ]})
+            st4, _ = mcp.call("cad_status", {})
+            r4 = st4.get("autorouteRace", {})
+            assert r4.get("active") is True and r4.get("count") == 16 and r4.get("cols") == 4 and r4.get("rows") == 4, r4
+            assert len(r4.get("seeds", [])) == 16, r4
+            mcp.call("cad_apply", {"ops": [
+                {"op": "step_autoroute_race", "finish": True},
+                {"op": "apply_autoroute_race", "index": 15},
+            ]})
+            st_after, _ = mcp.call("cad_status", {})
+            assert not st_after.get("autorouteRace", {}).get("active"), st_after
+
+            mcp.call("cad_apply", {"ops": [
+                {"op": "start_autoroute_race", "baseSeed": 5, "seeds": 9, "paused": True},
+            ]})
+            st9, _ = mcp.call("cad_status", {})
+            r9 = st9.get("autorouteRace", {})
+            assert r9.get("count") == 9 and r9.get("cols") == 3 and r9.get("rows") == 3, r9
+            mcp.call("cad_apply", {"ops": [{"op": "cancel_autoroute_race"}]})
+
+            mcp.call("cad_apply", {"ops": [
+                {"op": "start_autoroute_race", "baseSeed": 0, "cols": 12, "rows": 12, "paused": True, "hideSidebar": True},
+            ]})
+            st12, _ = mcp.call("cad_status", {})
+            r12 = st12.get("autorouteRace", {})
+            assert r12.get("count") == 144 and r12.get("cols") == 12 and r12.get("rows") == 12, r12
+            assert len(r12.get("seeds", [])) == 144, len(r12.get("seeds", []))
+            mcp.call("cad_apply", {"ops": [{"op": "cancel_autoroute_race"}]})
+
+            # 8. Verify parallel fork() + MAP_SHARED race (paused=False, 4x4=16 seeds)
+            mcp.call("cad_apply", {"ops": [
+                {"op": "start_autoroute_race", "baseSeed": 0, "cols": 4, "rows": 4, "paused": False, "hideSidebar": True},
+                {"op": "step_autoroute_race", "finish": True},
+                {"op": "apply_autoroute_race"},
+            ]})
+            st_par, _ = mcp.call("cad_status", {})
+            assert not st_par.get("autorouteRace", {}).get("active"), st_par
+            drc_par, par_codes = drc_codes(mcp)
+            for forbidden in ("copper_clearance", "minimum_track_width", "copper_edge_clearance", "min_drill_violation"):
+                assert forbidden not in par_codes, f"Unexpected parallel race DRC issue {forbidden}: {drc_par['issues']}"
+            assert drc_par["trackCount"] > 0, drc_par
             print("ALL ADVANCED PCB TESTS PASSED")
         finally:
             if mcp is not None:

@@ -31,8 +31,8 @@ fn puppy_parse_capture_flags(argc,argv,start,req) {
     let i=start;
     while i<argc {
         let a=load64(argv+i*8);
-        if m_eq(a,"--clean") {j_add(req,"clean",j_new(5,1));}
-        else if m_eq(a,"--with-ui") {j_add(req,"clean",j_new(5,0));}
+        if m_eq(a,"--clean") {cg_j_set(req,"clean",j_new(5,1));}
+        else if m_eq(a,"--with-ui") {cg_j_set(req,"clean",j_new(5,0));}
         else if m_eq(a,"--studio") {j_add(req,"studio",j_new(5,1));}
         else if m_eq(a,"--grid") {j_add(req,"grid",j_new(5,1));}
         else if m_eq(a,"--planes") {j_add(req,"planes",j_new(5,1));}
@@ -43,6 +43,7 @@ fn puppy_parse_capture_flags(argc,argv,start,req) {
         else if m_eq(a,"--ortho") || m_eq(a,"--orthographic") {j_add(req,"orthographic",j_new(5,1));}
         else if m_eq(a,"--fit") {j_add(req,"fit",j_new(5,1));}
         else if m_eq(a,"--record") {j_add(req,"record",j_new(5,1));}
+        else if m_eq(a,"--physics") {j_add(req,"physics",j_new(5,1));}
         else if m_eq(a,"--view") && i+1<argc {i=i+1;cg_j_text(req,"view",load64(argv+i*8));}
         else if m_eq(a,"--animation") && i+1<argc {i=i+1;cg_j_text(req,"animation",load64(argv+i*8));}
         else if m_eq(a,"--frames") && i+1<argc {i=i+1;cg_j_int(req,"frames",m_number(load64(argv+i*8)));}
@@ -271,7 +272,41 @@ fn main(argc,argv) {
         m_print(1,j_encode(res));m_print(1,"\n");
         return 0;
     }
-    if argc!=4 && argc!=6 {return puppy_error("Usage: puppycad FILE.pcad | FILE.json | FILE.step\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]\n       puppycad --live [--socket PATH] status|inspect|query|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--socket PATH]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --pack INPUT.json OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json\n       puppycad --inspect FILE.pcad | --dump FILE.pcad\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]");}
+    if argc>=3 && m_eq(load64(argv+8),"--simulate") {
+        let in_path=load64(argv+16);
+        cg_begin();
+        let source=puppy_load_pcad_source(in_path);
+        if !source {if cg_error {return puppy_error(cg_error);}return puppy_error("Cannot open input file");}
+        let project=cad_project_open(source);
+        if !project {return puppy_error(cg_error);}
+        let anim_name="";let dur_ms=-1;
+        let ai=3;
+        while ai<argc {
+            let arg=load64(argv+ai*8);
+            if m_eq(arg,"--animation") && ai+1<argc {ai=ai+1;anim_name=load64(argv+ai*8);}
+            else if m_eq(arg,"--duration") && ai+1<argc {ai=ai+1;dur_ms=m_number(load64(argv+ai*8));}
+            ai=ai+1;
+        }
+        let item=cad_project_item(project);
+        if !item || !m_eq(j_string(item,"type"),"assembly") {return puppy_error("Expected an assembly project");}
+        let clip=0;
+        if m_len(anim_name) {
+            clip=puppy_motion_find_clip(j_get(item,"data"),anim_name);
+            if !clip {return puppy_error(m_cat("Animation clip not found: ",anim_name));}
+        }
+        if dur_ms<0 {
+            if clip {dur_ms=puppy_motion_num_ms(clip,"durationMs");}
+            if dur_ms<=0 {dur_ms=1000;}
+        }
+        let sim=puppy_phys_create(project,clip);
+        if !sim {return puppy_error("Failed to create physics simulation");}
+        puppy_phys_step_to(sim,dur_ms);
+        let tel=j_encode(puppy_phys_telemetry(sim));
+        puppy_phys_close(sim);
+        m_print(1,tel);m_print(1,"\n");
+        return 0;
+    }
+    if argc!=4 && argc!=6 {return puppy_error("Usage: puppycad FILE.pcad | FILE.json | FILE.step\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --live [--socket PATH] status|inspect|query|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--socket PATH]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --pack INPUT.json OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json\n       puppycad --inspect FILE.pcad | --dump FILE.pcad\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]");}
     let command=load64(argv+8);let in_path=load64(argv+16);let output=load64(argv+24);
     cg_begin();
     if argc==4 && m_eq(command,"--pack") {
