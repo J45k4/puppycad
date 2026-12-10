@@ -39,6 +39,7 @@ global puppy_ar_race_net_cnt=0;
 global puppy_ar_race_max_w=8;
 global puppy_ar_race_running=0;
 global puppy_ar_race_next_launch=0;
+global puppy_ar_race_opt_place=0;
 
 fn puppy_ar_alloc(bytes) {
     if bytes<=0 {bytes=8;}
@@ -4826,6 +4827,8 @@ fn puppy_ar_race_close() {
             puppy_ar_race_free_slot_s1(sl);
             let ctx=load64(sl);
             if ctx {puppy_ar_ctx_free(ctx);store64(sl,0);}
+            let pctx=load64(sl+152);
+            if pctx {puppy_plc_ctx_free(pctx);store64(sl+152,0);}
             k=k+1;
         }
         puppy_ar_free(puppy_ar_race_slots,puppy_ar_race_count*160);
@@ -4840,21 +4843,24 @@ fn puppy_ar_race_close() {
     puppy_ar_race_winner=-1;
     puppy_ar_race_hover_tile=-1;
     puppy_ar_race_tick_rr=0;
+    puppy_ar_race_opt_place=0;
     return 1;
 }
 
 fn puppy_ar_race_update_winner() {
     if !puppy_ar_race_slots {puppy_ar_race_winner=-1;return -1;}
-    let best=-1;let best_stage=-1;let best_sc=0x7fffffffffffffff;
+    let best=-1;let best_stage=-2;let best_sc=0x7fffffffffffffff;
     let k=0;
     while k<puppy_ar_race_count {
         let sl=puppy_ar_race_slots+k*160;
         let stg=load64(sl+16);
         let sc=load64(sl+128);
+        let pctx=load64(sl+152);
+        if pctx {sc=sc+load64(pctx+128)*10000000000;}
         if stg==6 {
             if best_stage<6 || sc<best_sc {best=k;best_stage=6;best_sc=sc;}
         }else if best_stage<6 && stg>=3 {
-            if best<0 || load64(sl+96)>load64(puppy_ar_race_slots+best*160+96)
+            if best<0 || best_stage<3 || load64(sl+96)>load64(puppy_ar_race_slots+best*160+96)
                 || (load64(sl+96)==load64(puppy_ar_race_slots+best*160+96) && sc<best_sc) {
                 best=k;best_stage=stg;best_sc=sc;
             }
@@ -5041,7 +5047,7 @@ fn puppy_ar_race_par_pump() {
     return changed;
 }
 
-fn puppy_ar_race_start_ex(board_wanted,base_seed,preserve_existing,paused,req_seeds,req_cols,req_rows) {
+fn puppy_ar_race_start_full(board_wanted,base_seed,preserve_existing,paused,req_seeds,req_cols,req_rows,opt_place) {
     puppy_ar_race_close();
     if !puppy_history {return 0;}
     let saved=m_state();
@@ -5063,11 +5069,13 @@ fn puppy_ar_race_start_ex(board_wanted,base_seed,preserve_existing,paused,req_se
     if bclr<100 {bclr=100;}
 
     let pads=cg_array();let holes=cg_array();
-    let pl=pc_first(j_get(board,"placements"));
-    while pl {
-        let comp=puppy_netlist_find_component(elec,j_string(pl,"component_id"));
-        if comp {puppy_pcb_placement_world_pads(elec,pl,comp,0,pads,0);}
-        pl=load64(pl+24);
+    if !opt_place {
+        let pl=pc_first(j_get(board,"placements"));
+        while pl {
+            let comp=puppy_netlist_find_component(elec,j_string(pl,"component_id"));
+            if comp {puppy_pcb_placement_world_pads(elec,pl,comp,0,pads,0);}
+            pl=load64(pl+24);
+        }
     }
     let xy=m_take(16);
     let hl=pc_first(j_get(board,"holes"));
@@ -5085,7 +5093,7 @@ fn puppy_ar_race_start_ex(board_wanted,base_seed,preserve_existing,paused,req_se
     puppy_ar_race_resolve_layout(req_seeds,req_cols,req_rows,lay_out,lay_out+8,lay_out+16);
     let n_slots=load64(lay_out);let cols=load64(lay_out+8);let rows=load64(lay_out+16);
 
-    let use_par=(!puppy_web_mode && !paused && n_slots>=2);
+    let use_par=(!puppy_web_mode && !paused && n_slots>=2 && !opt_place);
     if use_par {
         let shm_bytes=n_slots*331776;
         let shm=puppy_ar_shm_alloc(shm_bytes);
@@ -5144,17 +5152,31 @@ fn puppy_ar_race_start_ex(board_wanted,base_seed,preserve_existing,paused,req_se
     while k<n_slots {
         cg_error=0;cg_work=0;cg_deadline=m_now()+120000;
         let sl=slots+k*160;
-        let ctx=puppy_ar_ctx_new(elec,board,bw,bh,bclr,pads,holes);
         let sd=base_seed+k;
-        puppy_ar_set_seed(ctx,sd);
-        puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing);
-        store64(sl,ctx);
-        store64(sl+8,sd);
-        store64(sl+16,0);
-        store64(sl+24,0);
-        store64(sl+32,0);
-        store64(sl+104,load64(ctx+128));
-        puppy_ar_race_update_slot_stats(sl);
+        if opt_place {
+            let b_clone=j_parse(j_encode(board));
+            let pctx=puppy_plc_ctx_new(elec,b_clone,bw,bh);
+            puppy_plc_init_seed(pctx,sd);
+            store64(sl,0);
+            store64(sl+8,sd);
+            store64(sl+16,-1);
+            store64(sl+24,0);
+            store64(sl+32,0);
+            store64(sl+128,load64(pctx+152));
+            store64(sl+144,0);
+            store64(sl+152,pctx);
+        }else {
+            let ctx=puppy_ar_ctx_new(elec,board,bw,bh,bclr,pads,holes);
+            puppy_ar_set_seed(ctx,sd);
+            puppy_ar_seed_fixed_and_decompose(ctx,preserve_existing);
+            store64(sl,ctx);
+            store64(sl+8,sd);
+            store64(sl+16,0);
+            store64(sl+24,0);
+            store64(sl+32,0);
+            store64(sl+104,load64(ctx+128));
+            puppy_ar_race_update_slot_stats(sl);
+        }
         k=k+1;
     }
 
@@ -5171,11 +5193,16 @@ fn puppy_ar_race_start_ex(board_wanted,base_seed,preserve_existing,paused,req_se
     puppy_ar_race_base_seed=base_seed;
     puppy_ar_race_preserve=preserve_existing;
     puppy_ar_race_paused=paused;
+    puppy_ar_race_opt_place=opt_place;
     puppy_ar_race_active=1;
     puppy_ar_race_winner=0;
     puppy_pcb_open=1;
     puppy_pcb_view_3d=0;
     return 1;
+}
+
+fn puppy_ar_race_start_ex(board_wanted,base_seed,preserve_existing,paused,req_seeds,req_cols,req_rows) {
+    return puppy_ar_race_start_full(board_wanted,base_seed,preserve_existing,paused,req_seeds,req_cols,req_rows,0);
 }
 
 fn puppy_ar_race_start(board_wanted,base_seed,preserve_existing,paused) {
@@ -5186,9 +5213,57 @@ fn puppy_ar_race_step_slot(k) {
     if !puppy_ar_race_active || !puppy_ar_race_slots || k<0 || k>=puppy_ar_race_count {return 0;}
     cg_error=0;cg_work=0;cg_deadline=m_now()+120000;
     let sl=puppy_ar_race_slots+k*160;
-    let ctx=load64(sl);
     let stg=load64(sl+16);
     if stg>=6 {return 0;}
+    if stg==-1 {
+        let pctx=load64(sl+152);
+        if !pctx {store64(sl+16,6);store64(sl+144,100);return 1;}
+        let nm=16;if load64(pctx+32)>40 {nm=32;}
+        puppy_plc_step(pctx,nm);
+        let sa_step=load64(pctx+184);let sa_tot=load64(pctx+192);
+        if sa_tot<1 {sa_tot=240;}
+        store64(sl+128,load64(pctx+152));
+        store64(sl+144,(sa_step*24)/sa_tot);
+        if sa_step>=sa_tot {
+            puppy_plc_legalize(pctx);
+            let sa=m_state();m_restore(puppy_ar_race_arena);
+            let elec=load64(pctx);let b_clone=load64(pctx+8);
+            let bw=load64(pctx+16);let bh=load64(pctx+24);
+            puppy_plc_apply_to_board(pctx,b_clone);
+            let bclr=puppy_pcb_mm_to_um(j_get(b_clone,"clearance"),250);
+            if bclr<100 {bclr=100;}
+            let pads_k=cg_array();let holes_k=cg_array();
+            let pl=pc_first(j_get(b_clone,"placements"));
+            while pl {
+                let comp=puppy_netlist_find_component(elec,j_string(pl,"component_id"));
+                if comp {puppy_pcb_placement_world_pads(elec,pl,comp,0,pads_k,0);}
+                pl=load64(pl+24);
+            }
+            let xy=m_take(16);
+            let hl=pc_first(j_get(b_clone,"holes"));
+            while hl {
+                if puppy_pcb_xy_um(j_get(hl,"at"),xy) {
+                    let dr=m_take(24);
+                    store64(dr,load64(xy));store64(dr+8,load64(xy+8));
+                    store64(dr+16,puppy_pcb_mm_to_um(j_get(hl,"diameter"),3000)/2);
+                    cg_push(holes_k,dr);
+                }
+                hl=load64(hl+24);
+            }
+            let ctx=puppy_ar_ctx_new(elec,b_clone,bw,bh,bclr,pads_k,holes_k);
+            puppy_ar_set_seed(ctx,load64(sl+8));
+            puppy_ar_seed_fixed_and_decompose(ctx,0);
+            puppy_ar_race_arena=m_state();m_restore(sa);
+            store64(sl,ctx);
+            store64(sl+16,0);store64(sl+24,0);store64(sl+32,0);
+            store64(sl+104,load64(ctx+128));
+            store64(sl+144,25);
+            puppy_ar_race_update_slot_stats(sl);
+            puppy_ar_race_update_winner();
+        }
+        return 1;
+    }
+    let ctx=load64(sl);
     let cc=load64(ctx+128);
     if cc<=0 {
         store64(sl+16,6);store64(sl+144,100);store64(ctx+384,-1);
@@ -5428,7 +5503,7 @@ fn puppy_ar_race_tick() {
     return stepped>0;
 }
 
-fn puppy_ar_race_apply_to_doc(doc,slot_idx) {
+fn puppy_ar_race_apply_to_doc_ex(doc,slot_idx,keep_open) {
     if !puppy_ar_race_active || !puppy_ar_race_slots || !doc {return 0;}
     if slot_idx<0 || slot_idx>=puppy_ar_race_count {slot_idx=puppy_ar_race_winner;}
     if slot_idx<0 || slot_idx>=puppy_ar_race_count {slot_idx=0;}
@@ -5447,10 +5522,10 @@ fn puppy_ar_race_apply_to_doc(doc,slot_idx) {
         let elec=puppy_netlist_electrical(doc);
         let bw="";if puppy_ar_race_board_id {bw=puppy_ar_race_board_id+24;}
         let board=puppy_pcb_find_board(elec,bw);
-        if !board {puppy_ar_race_close();return 0;}
+        if !board {if !keep_open {puppy_ar_race_close();}return 0;}
         cg_error=0;cg_work=0;cg_deadline=m_now()+120000;
         puppy_ar_serialize_shm(sb,board,puppy_ar_race_net_names,puppy_ar_race_net_cnt);
-        puppy_ar_race_close();
+        if !keep_open {puppy_ar_race_close();}
         puppy_pcb_fit_pending=1;
         return 1;
     }
@@ -5464,10 +5539,16 @@ fn puppy_ar_race_apply_to_doc(doc,slot_idx) {
     let bw="";if puppy_ar_race_board_id {bw=puppy_ar_race_board_id+24;}
     let board=puppy_pcb_find_board(elec,bw);
     if !board {return 0;}
+    let pctx=load64(sl+152);
+    if pctx {puppy_plc_apply_to_board(pctx,board);}
     puppy_ar_serialize_ctx(ctx,board);
-    puppy_ar_race_close();
+    if !keep_open {puppy_ar_race_close();}
     puppy_pcb_fit_pending=1;
     return 1;
+}
+
+fn puppy_ar_race_apply_to_doc(doc,slot_idx) {
+    return puppy_ar_race_apply_to_doc_ex(doc,slot_idx,0);
 }
 
 fn puppy_ar_race_apply(slot_idx) {

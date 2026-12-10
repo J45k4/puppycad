@@ -27,6 +27,7 @@ import "pcb-silk-solver.flex";
 import "pcb-kicad-import.flex";
 import "pcb-pdn.flex";
 import "section.flex";
+import "pcb-placer.flex";
 import "pcb-autorouter.flex";
 import "pcb-3d.flex";
 import "bom.flex";

@@ -229,6 +229,7 @@ fn puppy_live_cmd_status(project) {
         let ar=j_object();
         j_add(ar,"active",j_new(5,1));
         j_add(ar,"done",j_new(5,puppy_ar_race_all_done()!=0));
+        j_add(ar,"optimizePlacement",j_new(5,puppy_ar_race_opt_place!=0));
         cg_j_int(ar,"winner",puppy_ar_race_winner);
         cg_j_int(ar,"count",puppy_ar_race_count);
         cg_j_int(ar,"cols",puppy_ar_race_cols);
@@ -247,6 +248,20 @@ fn puppy_live_cmd_status(project) {
             cg_j_int(s_obj,"segs",load64(sl+136));
             cg_j_int(s_obj,"lengthMm",load64(sl+120));
             cg_j_int(s_obj,"score",load64(sl+128));
+            let pctx=load64(sl+152);
+            if pctx {
+                if load64(sl+16)<0 {
+                    cg_j_int(s_obj,"placeViolations",load64(pctx+160));
+                    cg_j_int(s_obj,"hpwlMm",load64(pctx+168));
+                    cg_j_int(s_obj,"crossings",load64(pctx+176));
+                    cg_j_int(s_obj,"placeScore",load64(pctx+152));
+                }else {
+                    cg_j_int(s_obj,"placeViolations",load64(pctx+128));
+                    cg_j_int(s_obj,"hpwlMm",load64(pctx+136));
+                    cg_j_int(s_obj,"crossings",load64(pctx+144));
+                    cg_j_int(s_obj,"placeScore",load64(pctx+120));
+                }
+            }
             j_add(seeds,0,s_obj);
             k=k+1;
         }
@@ -461,7 +476,7 @@ fn puppy_live_exec_op(doc,op,flags_out) {
         || m_eq(kind,"add_mounting_hole") || m_eq(kind,"add_copper_zone")
         || m_eq(kind,"add_pcb_text") || m_eq(kind,"update_pcb_text") || m_eq(kind,"remove_pcb_text")
         || m_eq(kind,"place_ref_label") || m_eq(kind,"solve_silkscreen")
-        || m_eq(kind,"auto_route_pcb") || m_eq(kind,"start_autoroute_race") || m_eq(kind,"step_autoroute_race")
+        || m_eq(kind,"auto_place_pcb") || m_eq(kind,"auto_route_pcb") || m_eq(kind,"start_autoroute_race") || m_eq(kind,"step_autoroute_race")
         || m_eq(kind,"apply_autoroute_race") || m_eq(kind,"cancel_autoroute_race")
         || m_eq(kind,"sync_pcb_to_3d") || m_eq(kind,"open_pcb") || m_eq(kind,"focus_pcb_item") {
         return puppy_live_exec_pcb_op(doc,op,flags_out);

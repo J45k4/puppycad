@@ -1330,9 +1330,18 @@ fn puppy_live_exec_pcb_op(doc,op,flags_out) {
         if jpa && j_kind(jpa)==5 && !j_value(jpa) {paused=0;}
         let hs=j_get(op,"hideSidebar");if !hs {hs=j_get(op,"hide_sidebar");}
         if hs && j_value(hs) {puppy_design_open=0;}
-        if !puppy_ar_race_start_ex(bw,bsd,pres,paused,nsd,rcols,rrows) {cg_fail("Cannot start autoroute race");return 0;}
+        let opt_p=0;
+        let jop=j_get(op,"optimizePlacement");if !jop {jop=j_get(op,"optimize_placement");}
+        if jop && j_value(jop) {opt_p=1;}
+        if !puppy_ar_race_start_full(bw,bsd,pres,paused,nsd,rcols,rrows,opt_p) {cg_fail("Cannot start autoroute race");return 0;}
         puppy_pcb_sync_pending=1;
         return doc;
+    }
+    if m_eq(kind,"auto_place_pcb") {
+        let sd=0;if j_get(op,"seed") {sd=j_integer(op,"seed");}
+        let nsd=6;if j_get(op,"seeds") {nsd=j_integer(op,"seeds");}
+        if !puppy_pcb_auto_place_seeded(doc,bw,sd,nsd) {return 0;}
+        store64(flags_out,1);return doc;
     }
     if m_eq(kind,"step_autoroute_race") {
         if j_value(j_get(op,"finish")) {puppy_ar_race_finish_all();}
@@ -1346,7 +1355,10 @@ fn puppy_live_exec_pcb_op(doc,op,flags_out) {
     if m_eq(kind,"apply_autoroute_race") {
         let idx=-1;
         if j_get(op,"index") {idx=j_integer(op,"index");}
-        if !puppy_ar_race_apply_to_doc(doc,idx) {cg_fail("Cannot apply autoroute race");return 0;}
+        let ko=0;
+        let jko=j_get(op,"keepOpen");if !jko {jko=j_get(op,"keep_open");}
+        if jko && j_value(jko) {ko=1;}
+        if !puppy_ar_race_apply_to_doc_ex(doc,idx,ko) {cg_fail("Cannot apply autoroute race");return 0;}
         store64(flags_out,1);return doc;
     }
     if m_eq(kind,"cancel_autoroute_race") {

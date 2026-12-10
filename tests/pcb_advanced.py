@@ -341,6 +341,30 @@ def run() -> None:
             for forbidden in ("copper_clearance", "minimum_track_width", "copper_edge_clearance", "min_drill_violation"):
                 assert forbidden not in par_codes, f"Unexpected parallel race DRC issue {forbidden}: {drc_par['issues']}"
             assert drc_par["trackCount"] > 0, drc_par
+
+            # 9. Verify constraint-driven PCB auto_place_pcb + Placement+Autoroute Race + 3D keepOpen preview
+            mcp.call("cad_apply", {"ops": [
+                {"op": "auto_place_pcb", "seed": 0, "seeds": 3},
+                {"op": "start_autoroute_race", "baseSeed": 0, "cols": 2, "rows": 1, "optimizePlacement": True, "paused": True, "hideSidebar": True},
+                {"op": "step_autoroute_race", "finish": True},
+            ]})
+            st_pr, _ = mcp.call("cad_status", {})
+            pr = st_pr.get("autorouteRace", {})
+            assert pr.get("active") is True and pr.get("done") is True and pr.get("optimizePlacement") is True, pr
+            for ps in pr.get("seeds", []):
+                assert ps.get("placeViolations", -1) == 0, ps
+            mcp.call("cad_apply", {"ops": [
+                {"op": "apply_autoroute_race", "index": 0, "keepOpen": True},
+                {"op": "open_pcb", "view": "3d", "preset": "iso"},
+            ]})
+            st_keep, _ = mcp.call("cad_status", {})
+            assert st_keep.get("autorouteRace", {}).get("active") is True, st_keep
+            mcp.call("cad_apply", {"ops": [
+                {"op": "apply_autoroute_race", "keepOpen": False},
+            ]})
+            drc_pr, pr_codes = drc_codes(mcp)
+            for forbidden in ("copper_clearance", "minimum_track_width", "copper_edge_clearance", "min_drill_violation", "courtyard_overlap", "keepout_violation"):
+                assert forbidden not in pr_codes, f"Unexpected Place+Route DRC issue {forbidden}: {drc_pr['issues']}"
             print("ALL ADVANCED PCB TESTS PASSED")
         finally:
             if mcp is not None:
