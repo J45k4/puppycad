@@ -149,6 +149,17 @@ Save writes all of the items and their sketches to the same PCAD file. The
 there are unsaved changes, and dims once all changes are saved.
 The curved arrows in the toolbar undo and redo edits. A dim arrow marks
 an unavailable action. Ctrl+Z and Ctrl+Y are available from the keyboard.
+Click **History** in Row 1 of the toolbar or press **Ctrl+H** to open the
+resizable **History** sidebar (non-destructive branching timeline across both
+3D and PCB edits). Each edit records an auto-labeled node with `You` / `Agent`
+badges, live domain metrics, and relative timestamps; editing after jumping
+back or undoing forks an amber sibling branch instead of discarding redo
+history. Use **+ Checkpoint** or **\* Pin** to save persistent checkpoints
+inside `.pcad` (`editHistory.checkpoints[]`, restored across reopen), filter by
+**All**, **\* Checkpoints**, **PCB**, or **3D**, and click **Compare** to
+view track/via deltas (`dTrk`, `dVia`) against any snapshot. Live/MCP callers
+can also manage history via `create_checkpoint`, `restore_history`, and
+`open_history` in `cad_apply` and inspect `editHistory` in `cad_status`.
 The top-right **Close (`×`)** button closes the window; when unsaved edits exist,
 clicking it once warns and a second click discards and closes.
 

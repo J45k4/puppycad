@@ -1586,6 +1586,8 @@ fn puppy_value_button_hit(project,x) {
     let left=12;
     if puppy_isolated {left=left+96;}
     if !puppy_sketch {left=left+86;}
+    let compact=puppy_workspace_toolbar_compact(project,gui_width(load64(puppy_device)));
+    if !compact && !puppy_sketch && !puppy_empty {left=left+76;}
     return x>=left && x<left+76 && puppy_active_field(project);
 }
 fn puppy_action_bar(rows,rgb,w,click) {
@@ -1797,7 +1799,7 @@ fn puppy_toolbar_build(w) {
         if w<800 {puppy_compact_bar(rgb,w,project,-1);}else {puppy_action_bar(puppy_line_actions(),rgb,w,-1);}
         return puppy_toolbar_finish(rgb,w);
     }
-    let compact=puppy_workspace_toolbar_compact(project,w);
+    let compact=puppy_workspace_toolbar_compact(project,gui_width(load64(puppy_device)));
     let is_part=!puppy_draft && !cad_project_is_studio(project) && cad_project_part(project);
     let title_x=12;
     if puppy_isolated {
@@ -1811,6 +1813,16 @@ fn puppy_toolbar_build(w) {
             puppy_bar_rect(rgb,w,title_x,6,76,28,45,64,67);
             puppy_bar_text(rgb,w,title_x+8,25,"Objects",title_x+76);
             title_x=title_x+86;
+        }
+        if !compact {
+            if puppy_ehist_open {
+                puppy_bar_rect(rgb,w,title_x,6,68,28,118,196,166);
+                puppy_bar_rect(rgb,w,title_x+1,7,66,26,34,72,66);
+            }else {
+                puppy_bar_rect(rgb,w,title_x,6,68,28,45,64,67);
+            }
+            puppy_bar_text(rgb,w,title_x+9,25,"History",title_x+66);
+            title_x=title_x+76;
         }
     }
     if !compact && puppy_draft {

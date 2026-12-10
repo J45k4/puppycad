@@ -268,6 +268,37 @@ fn puppy_live_cmd_status(project) {
         j_add(ar,"seeds",seeds);
         j_add(out,"autorouteRace",ar);
     }
+    let eh=j_object();
+    j_add(eh,"open",j_new(5,puppy_ehist_open!=0));
+    cg_j_int(eh,"activeId",puppy_ehist_active_id);
+    cg_j_int(eh,"compareId",puppy_ehist_compare_id);
+    cg_j_int(eh,"filter",puppy_ehist_filter);
+    cg_j_int(eh,"count",puppy_ehist_count);
+    cg_j_int(eh,"checkpointCount",puppy_ehist_checkpoint_count());
+    let e_nodes=j_array();
+    let ei=0;
+    while ei<puppy_ehist_count {
+        let nd=puppy_ehist_nodes+ei*128;
+        let eo=j_object();
+        cg_j_int(eo,"id",load64(nd));
+        cg_j_int(eo,"parentId",load64(nd+8));
+        cg_j_text(eo,"label",load64(nd+24)+24);
+        cg_j_text(eo,"summary",load64(nd+32)+24);
+        let eauth="You";if load64(nd+40) {eauth="Agent";}
+        cg_j_text(eo,"author",eauth);
+        cg_j_int(eo,"domain",load64(nd+48));
+        j_add(eo,"pinned",j_new(5,load64(nd+64)!=0));
+        cg_j_int(eo,"branchCol",load64(nd+72));
+        cg_j_int(eo,"tracks",load64(nd+80));
+        cg_j_int(eo,"vias",load64(nd+88));
+        cg_j_int(eo,"parts",load64(nd+96));
+        cg_j_int(eo,"items",load64(nd+104));
+        j_add(eo,"saved",j_new(5,load64(nd+112)!=0));
+        j_add(e_nodes,0,eo);
+        ei=ei+1;
+    }
+    j_add(eh,"nodes",e_nodes);
+    j_add(out,"editHistory",eh);
     return out;
 }
 
@@ -498,6 +529,9 @@ fn puppy_live_exec_op(doc,op,flags_out) {
     if m_eq(kind,"add_coupling") || m_eq(kind,"remove_coupling") {
         return puppy_couplings_exec_op(doc,op,flags_out);
     }
+    if m_eq(kind,"create_checkpoint") || m_eq(kind,"restore_history") || m_eq(kind,"open_history") {
+        return puppy_live_exec_history_op(doc,op,flags_out);
+    }
     if m_eq(kind,"import_footprint") {return puppy_pcb_exec_import_footprint(doc,op,flags_out);}
     if m_eq(kind,"add_land_pattern") {return puppy_pcb_exec_add_land_pattern(doc,op,flags_out);}
     if m_eq(kind,"set_board_stackup") {return puppy_pcb_exec_set_stackup(doc,op,flags_out);}
@@ -594,6 +628,9 @@ fn puppy_live_commit_doc(new_doc,reset_cam,status_label) {
     let ok=puppy_refresh(new_doc);
     puppy_keep_camera=0;
     if !ok {return 0;}
+    puppy_ehist_pending_author=1;
+    if puppy_ehist_pending_label {puppy_drop(puppy_ehist_pending_label);puppy_ehist_pending_label=0;}
+    if status_label && m_len(status_label) {puppy_ehist_pending_label=puppy_snapshot(status_label);}
     puppy_push(new_doc);
     if reset_cam {
         let active=cad_project_item(new_doc);
@@ -684,8 +721,10 @@ fn puppy_live_handle(req_text) {
         if !ops || j_kind(ops)!=3 {return puppy_live_err("Missing 'ops' array");}
         let staged=j_parse(j_encode(project));
         let flags=m_take(64);gui__zero(flags,64);
+        let first_kind="";
         let op=pc_first(ops);let idx=0;
         while op {
+            let prev_mut=load64(flags);
             cg_begin();
             let next=puppy_live_exec_op(staged,op,flags);
             if !next {
@@ -693,12 +732,22 @@ fn puppy_live_handle(req_text) {
                 cg_j_int(err,"failedOpIndex",idx);
                 return err;
             }
+            if !m_len(first_kind) && load64(flags) && !prev_mut {first_kind=j_string(op,"op");}
             staged=next;
             op=load64(op+24);idx=idx+1;
         }
         if load64(flags) {
             let want_fit=j_value(j_get(req,"fit"))!=0;
-            if !puppy_live_commit_doc(staged,load64(flags+8)!=0 || want_fit,"Updated by live agent") {
+            let lbl="Updated by live agent";
+            if m_eq(first_kind,"apply_autoroute_race") {lbl="Apply Place+Route";}
+            else if m_eq(first_kind,"auto_route_pcb") {lbl="Auto-route PCB";}
+            else if m_eq(first_kind,"auto_place_pcb") {lbl="Auto-place PCB";}
+            else if m_eq(first_kind,"place_footprint") {lbl="Moved footprint";}
+            else if m_eq(first_kind,"solve_silkscreen") {lbl="Solved silkscreen";}
+            else if m_eq(first_kind,"add_pcb_text") {lbl="Added PCB text";}
+            else if m_eq(first_kind,"add_copper_zone") {lbl="Added copper zone";}
+            else if m_len(first_kind) {lbl=first_kind;}
+            if !puppy_live_commit_doc(staged,load64(flags+8)!=0 || want_fit,lbl) {
                 return puppy_live_err(cg_error);
             }
             puppy_live_dirty=1;

@@ -554,6 +554,7 @@ fn puppy_design_available() {
 fn puppy_design_toggle() {
     if puppy_assembly_choice_kind {return puppy_assembly_choice_cancel(puppy_project_ro());}
     puppy_panel_resize_clear();
+    puppy_ehist_open=0;
     puppy_design_menu_close();puppy_design_eye_clear();puppy_design_drag_clear();puppy_design_click_time=0;
     puppy_design_focus=0;puppy_search_focus(0);puppy_query_set("");puppy_design_open=puppy_tree_open || !puppy_design_open;puppy_tree_open=0;
     puppy_tree_dirty=1;return 1;

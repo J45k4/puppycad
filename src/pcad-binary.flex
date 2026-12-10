@@ -86,6 +86,16 @@ fn puppy_bw_u64(buf,v) {
     while i<8 {store8(p+i,(v>>(i*8))&255);i=i+1;}
     m_append(buf,p,8);
 }
+fn puppy_put_u32(dst,off,v) {
+    store8(dst+off,v&255);store8(dst+off+1,(v>>8)&255);
+    store8(dst+off+2,(v>>16)&255);store8(dst+off+3,(v>>24)&255);
+    return 1;
+}
+fn puppy_put_u64(dst,off,v) {
+    let i=0;
+    while i<8 {store8(dst+off+i,(v>>(i*8))&255);i=i+1;}
+    return 1;
+}
 fn puppy_bw_tag(buf,tag) {
     m_append(buf,tag,4);
 }
@@ -376,7 +386,7 @@ fn puppy_bin_pack(project,include_gpu_cache) {
     let ir=puppy_ir_encode(project);
     let ir_crc=puppy_crc32(load64(ir),load64(ir+8));
     let mesh_chunk=0;
-    if include_gpu_cache && puppy_last_gpu_buf && puppy_last_gpu_verts>0 && puppy_mesh_bounds && puppy_catalog {
+    if include_gpu_cache && puppy_last_gpu_buf && puppy_last_gpu_verts>0 && puppy_last_gpu_bytes<=3145728 && load64(ir+8)+puppy_last_gpu_bytes<=6291456 && puppy_mesh_bounds && puppy_catalog {
         mesh_chunk=puppy_mesh_chunk_encode(ir_crc,puppy_last_gpu_buf,puppy_last_gpu_verts,puppy_mesh_bounds,puppy_catalog+24);
     }
     let chunks=cg_array();
@@ -384,44 +394,50 @@ fn puppy_bin_pack(project,include_gpu_cache) {
     cg_push(chunks,cg_v("IR01",load64(ir),load64(ir+8)));
     if mesh_chunk {cg_push(chunks,cg_v("MESH",load64(mesh_chunk),load64(mesh_chunk+8)));}
     let count=cg_count(chunks);
-    // Build body (chunks) first to know exact TOC offset.
-    let body=m_buffer();
-    let toc=m_buffer();
+    // Compute exact body size and allocate one flat container buffer (up to 16 MB).
+    let body_len=0;
     let i=0;while i<count {
+        let c=cg_at(chunks,i);
+        body_len=body_len+24+load64(c+16);
+        i=i+1;
+    }
+    let toc_offset=32+body_len;
+    let total=toc_offset+count*32;
+    let out=m_take(total);
+    let pos=32;
+    i=0;while i<count {
         let c=cg_at(chunks,i);
         let tag=load64(c);let ptr=load64(c+8);let plen=load64(c+16);
         let crc=puppy_crc32(ptr,plen);
-        let off=32+load64(body+8);
+        let off=pos;
         // Chunk header (24 bytes) + payload
-        puppy_bw_tag(body,tag);
-        puppy_bw_u32(body,1);
-        puppy_bw_u64(body,plen);
-        puppy_bw_u32(body,crc);
-        puppy_bw_u32(body,0);
-        if plen {m_append(body,ptr,plen);}
+        m_copy(out+pos,tag,4);
+        puppy_put_u32(out,pos+4,1);
+        puppy_put_u64(out,pos+8,plen);
+        puppy_put_u32(out,pos+16,crc);
+        puppy_put_u32(out,pos+20,0);
+        if plen {m_copy(out+pos+24,ptr,plen);}
+        pos=pos+24+plen;
         // TOC entry (32 bytes)
-        puppy_bw_tag(toc,tag);
-        puppy_bw_u32(toc,1);
-        puppy_bw_u64(toc,off);
-        puppy_bw_u64(toc,plen);
-        puppy_bw_u32(toc,crc);
-        puppy_bw_u32(toc,0);
+        let te=toc_offset+i*32;
+        m_copy(out+te,tag,4);
+        puppy_put_u32(out,te+4,1);
+        puppy_put_u64(out,te+8,off);
+        puppy_put_u64(out,te+16,plen);
+        puppy_put_u32(out,te+24,crc);
+        puppy_put_u32(out,te+28,0);
         i=i+1;
     }
-    let toc_offset=32+load64(body+8);
-    let body_crc=puppy_crc32(m_data(body),load64(body+8));
-    let out=m_buffer();
+    let body_crc=puppy_crc32(out+32,body_len);
     // 32-byte file header
-    puppy_bw_tag(out,"PCAD");
-    puppy_bw_u32(out,1);
-    puppy_bw_u32(out,0);
-    puppy_bw_u32(out,count);
-    puppy_bw_u64(out,toc_offset);
-    puppy_bw_u32(out,body_crc);
-    puppy_bw_u32(out,0);
-    m_append(out,m_data(body),load64(body+8));
-    m_append(out,m_data(toc),load64(toc+8));
-    let res=m_take(16);store64(res,m_data(out));store64(res+8,load64(out+8));
+    m_copy(out,"PCAD",4);
+    puppy_put_u32(out,4,1);
+    puppy_put_u32(out,8,0);
+    puppy_put_u32(out,12,count);
+    puppy_put_u64(out,16,toc_offset);
+    puppy_put_u32(out,24,body_crc);
+    puppy_put_u32(out,28,0);
+    let res=m_take(16);store64(res,out);store64(res+8,total);
     return res;
 }
 

@@ -1735,3 +1735,41 @@ fn puppy_live_exec_mrc_op(doc,op,flags_out) {
     }
     return 0;
 }
+
+fn puppy_live_exec_history_op(doc,op,flags_out) {
+    let kind=j_string(op,"op");
+    if m_eq(kind,"create_checkpoint") {
+        let nm=j_string(op,"name");
+        puppy_ehist_create_checkpoint(nm,1);
+        puppy_live_dirty=1;
+        return doc;
+    }
+    if m_eq(kind,"restore_history") {
+        let nid=j_integer(op,"id");
+        if nid<=0 {
+            let nm=j_string(op,"name");
+            let nd=puppy_ehist_find_by_label(nm);
+            if nd {nid=load64(nd);}
+        }
+        if nid<=0 || !puppy_ehist_jump(nid) {cg_fail("History entry not found");return 0;}
+        puppy_live_dirty=1;
+        return cad_project_open(puppy_history+24);
+    }
+    if m_eq(kind,"open_history") {
+        let open_flag=1;
+        if j_get(op,"open") && !j_value(j_get(op,"open")) {open_flag=0;}
+        puppy_ehist_open=open_flag;
+        if open_flag {puppy_design_open=0;puppy_tree_open=0;}
+        let fw=j_string(op,"filter");
+        if m_eq(fw,"all") {puppy_ehist_filter=0;}
+        else if m_eq(fw,"checkpoints") || m_eq(fw,"pinned") {puppy_ehist_filter=1;}
+        else if m_eq(fw,"pcb") {puppy_ehist_filter=2;}
+        else if m_eq(fw,"3d") {puppy_ehist_filter=3;}
+        if j_get(op,"compareId") {puppy_ehist_compare_id=j_integer(op,"compareId");}
+        else if j_get(op,"compare_id") {puppy_ehist_compare_id=j_integer(op,"compare_id");}
+        puppy_ehist_scroll=0;
+        puppy_tree_dirty=1;puppy_toolbar_dirty=1;puppy_live_dirty=1;
+        return doc;
+    }
+    return 0;
+}

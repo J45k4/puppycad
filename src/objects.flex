@@ -56,6 +56,7 @@ fn puppy_search_focus(active) {
 }
 fn puppy_objects_toggle() {
     puppy_panel_resize_clear();
+    puppy_ehist_open=0;
     puppy_design_focus=0;puppy_search_focus(0);puppy_query_set("");puppy_tree_open=!puppy_tree_open;
     if !puppy_tree_open {puppy_search_focus(0);}
     puppy_tree_dirty=1;return 1;
@@ -68,7 +69,7 @@ fn puppy_panel_max_width(win_w) {
 fn puppy_panel_clamp_width(kind,target) {
     let win_w=gui_width(load64(puppy_device));
     let max_w=puppy_panel_max_width(win_w);
-    let min_w=150;if kind==2 {min_w=180;}
+    let min_w=150;if kind==2 {min_w=180;}else if kind==3 {min_w=240;}
     if max_w<min_w {min_w=max_w;}
     return puppy_limit(target,min_w,max_w);
 }
@@ -85,6 +86,7 @@ fn puppy_panel_cursor_set(kind) {
 }
 fn puppy_panel_resize_kind() {
     if puppy_reader_report || puppy_step_input || puppy_extrusion_view_active || puppy_extrusion_open || puppy_revolve_open || puppy_shell_open {return 0;}
+    if puppy_ehist_open {return 3;}
     if puppy_design_available() {
         if puppy_design_open {return 1;}
         return 0;
@@ -95,6 +97,7 @@ fn puppy_panel_resize_kind() {
 fn puppy_panel_resize_width(kind) {
     if kind==1 {return puppy_design_width();}
     if kind==2 {return puppy_objects_width();}
+    if kind==3 {return puppy_ehist_width();}
     return 0;
 }
 fn puppy_panel_resize_can_hover() {
@@ -153,6 +156,8 @@ fn puppy_panel_resize_apply(kind,x) {
         if puppy_design_custom_width!=clamped {puppy_design_custom_width=clamped;puppy_tree_dirty=1;}
     }else if kind==2 {
         if puppy_objects_custom_width!=clamped {puppy_objects_custom_width=clamped;puppy_tree_dirty=1;}
+    }else if kind==3 {
+        if puppy_ehist_custom_width!=clamped {puppy_ehist_custom_width=clamped;puppy_tree_dirty=1;}
     }
     return 1;
 }
@@ -181,6 +186,7 @@ fn puppy_panel_resize_event(event) {
                 if puppy_panel_resize_click_time && puppy_panel_resize_click_kind==mode && now-puppy_panel_resize_click_time<=420 {
                     if mode==1 {puppy_design_custom_width=0;}
                     else if mode==2 {puppy_objects_custom_width=0;}
+                    else if mode==3 {puppy_ehist_custom_width=0;}
                     puppy_panel_resize_click_time=0;puppy_panel_resize_click_kind=0;
                 }else {
                     puppy_panel_resize_click_time=now;puppy_panel_resize_click_kind=mode;
@@ -543,14 +549,17 @@ fn puppy_panel_build(w,h) {
 fn puppy_objects_draw(w,h) {
     puppy_panel_resize_sync_hover(puppy_pointer_x,puppy_pointer_y);
     let design=puppy_design_available();
-    if !design && !puppy_history_rows && (!puppy_tree_open || puppy_sketch || puppy_empty || !puppy_catalog) {return 1;}
+    if !puppy_ehist_open && !design && !puppy_history_rows && (!puppy_tree_open || puppy_sketch || puppy_empty || !puppy_catalog) {return 1;}
     let window=load64(puppy_device);let width=puppy_objects_width();let height=gui_height(window)-76;
-    if design {width=puppy_design_width();if !puppy_design_open {width=85;height=28;}}
+    if puppy_ehist_open {width=puppy_ehist_width();}
+    else if design {width=puppy_design_width();if !puppy_design_open {width=85;height=28;}}
     if height<=0 || height>16384 {return 1;}
     if !puppy_tree_texture {
         puppy_tree_texture=render_rgba_texture(puppy_device);if !puppy_tree_texture {return 0;}
     }
-    if puppy_tree_dirty || puppy_tree_width!=width || puppy_tree_height!=height {if design {
+    if puppy_tree_dirty || puppy_tree_width!=width || puppy_tree_height!=height {
+        if puppy_ehist_open {puppy_ehist_panel(width,height);}
+        else if design {
             if puppy_design_open {puppy_design_panel(width,height);}else {
                 let rgb=m_take(width*height*4);puppy_ui_rect(rgb,width,height,0,0,width,height,42,61,64);
                 puppy_ui_text(rgb,width,height,10,19,"Design  ›",width-3);puppy_ui_upload(puppy_tree_texture,rgb,width,height);

@@ -2,6 +2,23 @@ fn puppy_read(path) {return puppy_read_limit(path,0);}
 fn puppy_read_bytes(path) {
     let fd=syscall(2,path,0x80000,0,0,0,0);
     if fd<0 {return 0;}
+    let st=m_take(144);
+    if syscall(5,fd,st,0,0,0,0)==0 {
+        let fsize=load64(st+48);
+        if fsize>0 && fsize<16000000 {
+            let data=m_take(fsize+1);
+            let at=0;let n=1;
+            while at<fsize && (n>0 || n==-4) {
+                n=syscall(0,fd,data+at,fsize-at,0,0,0);
+                if n>0 {at=at+n;}
+            }
+            syscall(3,fd,0,0,0,0,0);
+            if n<0 {return 0;}
+            store8(data+at,0);
+            let out=m_take(16);store64(out,data);store64(out+8,at);
+            return out;
+        }
+    }
     let buffer=m_buffer();let scratch=m_take(4096);let n=1;
     while n>0 || n==-4 {
         n=syscall(0,fd,scratch,4096,0,0,0);
