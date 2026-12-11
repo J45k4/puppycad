@@ -28,7 +28,7 @@ function translateShaderToES300(src) {
     return "#version 300 es\nprecision highp float;\nprecision highp int;\n" + out;
 }
 
-export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, onLog }) {
+export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, onResize, shouldIgnoreKey, onLog }) {
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
 
@@ -325,6 +325,9 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         updateModifiers(e);
         const { x, y } = canvasCoords(e);
         const btn = domButtonToSDL(e.button);
+        if (x !== pointerX || y !== pointerY) {
+            enqueueEvent({ kind: 1024, state: mouseButtonsMask, x, y, dx: x - pointerX, dy: y - pointerY });
+        }
         mouseButtonsMask |= domButtonBit(btn);
         pointerX = x; pointerY = y;
         try { canvas.setPointerCapture(e.pointerId); } catch {}
@@ -357,6 +360,7 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         }
     };
     const onKeyDown = (e) => {
+        if (shouldIgnoreKey && shouldIgnoreKey(e)) return;
         const active = document.activeElement;
         if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT")) {
             return;
@@ -374,6 +378,7 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         }
     };
     const onKeyUp = (e) => {
+        if (shouldIgnoreKey && shouldIgnoreKey(e)) return;
         updateModifiers(e);
         const scancode = HID_SCANCODES[e.code] || 0;
         if (scancode) {
@@ -391,11 +396,15 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         enqueueEvent({ kind: 512, action: 12 });
     };
 
-    const resizeObserver = new ResizeObserver(() => {
+    const handleResize = () => {
         if (updateCanvasPixelSize()) {
             enqueueEvent({ kind: 512, action: 5 });
+            enqueueEvent({ kind: 512, action: 3 });
+            if (onResize) onResize();
         }
-    });
+    };
+
+    const resizeObserver = new ResizeObserver(handleResize);
 
     function attachListeners() {
         canvas.addEventListener("contextmenu", onContextMenu);
@@ -407,6 +416,7 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         canvas.addEventListener("focus", onFocus);
         window.addEventListener("keydown", onKeyDown);
         window.addEventListener("keyup", onKeyUp);
+        window.addEventListener("resize", handleResize);
         resizeObserver.observe(canvas);
         updateCanvasPixelSize();
     }
@@ -421,6 +431,7 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         canvas.removeEventListener("focus", onFocus);
         window.removeEventListener("keydown", onKeyDown);
         window.removeEventListener("keyup", onKeyUp);
+        window.removeEventListener("resize", handleResize);
         resizeObserver.disconnect();
     }
 
@@ -1022,13 +1033,13 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
             return 0n;
         },
         SDL_GL_GetDrawableSize: (_win, wPtr, hPtr) => {
-            updateCanvasPixelSize();
+            if (!webgpu) updateCanvasPixelSize();
             if (wPtr) writeI32(wPtr, canvas.width);
             if (hPtr) writeI32(hPtr, canvas.height);
             return 0n;
         },
         SDL_GetWindowSizeInPixels: (_win, wPtr, hPtr) => {
-            updateCanvasPixelSize();
+            if (!webgpu) updateCanvasPixelSize();
             if (wPtr) writeI32(wPtr, canvas.width);
             if (hPtr) writeI32(hPtr, canvas.height);
             return 0n;
@@ -1058,10 +1069,10 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         SDL_StartTextInput: () => 0n,
         SDL_StopTextInput: () => 0n,
         SDL_SetTextInputRect: () => 0n,
-        SDL_CreateSystemCursor: (id) => id,
-        SDL_GetDefaultCursor: () => 0n,
+        SDL_CreateSystemCursor: (id) => id + 1n,
+        SDL_GetDefaultCursor: () => 1n,
         SDL_SetCursor: (cur) => {
-            const c = Number(cur);
+            const c = Number(cur) - 1;
             canvas.style.cursor = c === 7 ? "ew-resize" : (c === 8 ? "ns-resize" : "default");
             return 0n;
         },

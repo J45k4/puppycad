@@ -49,7 +49,17 @@ fn puppy_part_sketch_upload(project) {
     if !puppy_part_sketch_mesh {puppy_part_sketch_mesh=puppy_colored_mesh();}
     if !render_mesh_upload(puppy_part_sketch_mesh,m_data(lines),line_count+point_count,0x88e4) {return 0;}
     puppy_part_sketch_lines=line_count;puppy_part_sketch_points=point_count;
-    if puppy_empty {puppy_frame_bounds(low,high);puppy_zoom=280;gui__zero(puppy_pan,24);}
+    if puppy_empty {
+        let ph=puppy_planes_half;if ph<=0 {ph=50000000;}
+        let k=0;
+        while k<24 {
+            let a=load64(low+k);let b=load64(high+k);
+            if -ph<a {store64(low+k,-ph);}
+            if ph>b {store64(high+k,ph);}
+            k=k+8;
+        }
+        puppy_frame_bounds(low,high);puppy_zoom=280;gui__zero(puppy_pan,24);
+    }
     return 1;
 }
 fn puppy_part_sketch_fit() {
@@ -59,11 +69,15 @@ fn puppy_part_sketch_fit() {
         return 1;
     }
     let low=m_take(24);let high=m_take(24);let k=0;
+    let ph=puppy_planes_half;if ph<=0 {ph=50000000;}
     while k<24 {
         let a=load64(puppy_part_sketch_bounds+k);let b=load64(puppy_part_sketch_bounds+24+k);
         if !puppy_empty {
             let solid_low=load64(puppy_mesh_bounds+k);let solid_high=load64(puppy_mesh_bounds+24+k);
             if solid_low<a {a=solid_low;}if solid_high>b {b=solid_high;}
+        }else if puppy_planes_available() {
+            if -ph<a {a=-ph;}
+            if ph>b {b=ph;}
         }
         store64(low+k,a);store64(high+k,b);k=k+8;
     }

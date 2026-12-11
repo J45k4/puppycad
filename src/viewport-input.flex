@@ -900,7 +900,8 @@ fn puppy_view_move(x,y) {
             let delta=pc_angle_degrees(rx*end_y-ry*end_x,rx*end_x+ry*end_y)/1000;
             puppy_camera_roll_basis(puppy_cam_basis,puppy_start_basis,delta);
         }else {
-            puppy_camera_rotate(dx*180000/h,dy*180000/h);
+            let span=h;if w<span {span=w;}
+            puppy_camera_rotate(dx*300000/span,dy*240000/span);
         }
         x=puppy_start_x;y=puppy_start_y;
     }
@@ -930,6 +931,8 @@ fn puppy_open_context_menu(x,y,pick) {
                         let entry=pc_find(parts,load64(load64(hit+16)));
                         if entry {
                             puppy_select_entry(entry);
+                            if puppy_sel_face_point {m_copy(puppy_sel_face_point,load64(hit),24);}
+                            if puppy_sel_face_normal {m_copy(puppy_sel_face_normal,load64(hit+8),24);puppy_sel_face_normal_valid=1;}
                             let row=puppy_vmenu_find_instance_row(project,j_string(entry,"id"),0);
                             if row {
                                 puppy_design_select(load64(row+8));

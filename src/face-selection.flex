@@ -15,6 +15,7 @@ global puppy_sel_vert_mesh=0;
 global puppy_sel_vert_count=0;
 global puppy_sel_face_normal=0;
 global puppy_sel_face_normal_valid=0;
+global puppy_sel_face_point=0;
 global puppy_sel_face_key=0;
 global puppy_sel_edge_key=0;
 global puppy_sel_edge_length=0;
@@ -279,6 +280,7 @@ fn puppy_face_select(project,ray,hit) {
                     if planar==2 {
                         let sn=puppy_hover_tris+tri*72+24;
                         if puppy_sel_face_normal {m_copy(puppy_sel_face_normal,sn,24);puppy_sel_face_normal_valid=1;}
+                        if puppy_sel_face_point {m_copy(puppy_sel_face_point,load64(thit+16),24);}
                         if cad_project_part(project) {
                             let face=cad_project_pick_face_in(project,origin,load64(ray+8),puppy_visible_id());
                             if face {puppy_selected_face=puppy_snapshot(j_encode(face));}
@@ -379,6 +381,7 @@ fn puppy_face_select(project,ray,hit) {
     puppy_face_fill_count=fill_verts;
     puppy_sel_face_key=puppy_sel_mesh_key(m_data(fill_buf),fill_verts,28);
     if puppy_sel_face_normal {m_copy(puppy_sel_face_normal,normal,24);puppy_sel_face_normal_valid=1;}
+    if puppy_sel_face_point {m_copy(puppy_sel_face_point,point,24);}
     if edge_verts {
         if !puppy_face_edge_mesh {puppy_face_edge_mesh=puppy_colored_mesh();}
         if render_mesh_upload(puppy_face_edge_mesh,m_data(edge_buf),edge_verts,0x88e4) {
@@ -1284,7 +1287,7 @@ fn puppy_hover_tri_hit(origin,dir) {
                                     if turn< -4*(cg_abs(ex)+cg_abs(ey)) {inside=0;}
                                     e=e+1;
                                 }
-                                if inside {
+                                if inside && !puppy_sec3d_point_clipped(px,py,pz) {
                                     nearest=dist;best=i;
                                     store64(hit_p,px);store64(hit_p+8,py);store64(hit_p+16,pz);
                                 }
@@ -1327,7 +1330,7 @@ fn puppy_hover_tri_hit(origin,dir) {
                     if turn< -4*(cg_abs(ex)+cg_abs(ey)) {inside=0;}
                     e=e+1;
                 }
-                if inside {
+                if inside && !puppy_sec3d_point_clipped(px,py,pz) {
                     nearest=dist;best=i;
                     store64(hit_p,px);store64(hit_p+8,py);store64(hit_p+16,pz);
                 }

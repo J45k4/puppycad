@@ -9,6 +9,7 @@ import "src/files.flex";
 import "src/editor.flex";
 import "src/web-entry.flex";
 import "src/mcp-server.flex";
+import "src/remote-mcp.flex";
 
 fn puppy_error(message) {m_print(2,m_cat("PuppyCAD: ",m_cat(message,"\n")));return 1;}
 
@@ -59,14 +60,20 @@ fn puppy_parse_capture_flags(argc,argv,start,req) {
 
 fn puppy_live_cli(argc,argv) {
     cg_begin();
-    let idx=2;let sock="";
-    if idx+1<argc && m_eq(load64(argv+idx*8),"--socket") {
-        sock=load64(argv+(idx+1)*8);idx=idx+2;
+    let idx=2;let sock="";let srv="";let proj="";let auth="";let parsing=1;
+    while parsing && idx+1<argc {
+        let f=load64(argv+idx*8);
+        if m_eq(f,"--socket") {sock=load64(argv+(idx+1)*8);idx=idx+2;}
+        else if m_eq(f,"--server") {srv=load64(argv+(idx+1)*8);idx=idx+2;}
+        else if m_eq(f,"--project") {proj=load64(argv+(idx+1)*8);idx=idx+2;}
+        else if m_eq(f,"--author") {auth=load64(argv+(idx+1)*8);idx=idx+2;}
+        else {parsing=0;}
     }
     if idx>=argc {
         return puppy_error("Usage: puppycad --live [--socket PATH] status|inspect|query|measure [A] [B]|camera JSON_OR_FILE|save|undo|redo|view PRESET|screenshot OUT.png [VIEW] [--clean|--studio|--grid|--planes|--no-planes|--dims]|record OUT [--animation NAME] [--frames N] [--fps N]|apply JSON_OR_FILE|set-doc JSON_OR_FILE|rpc JSON_OR_FILE");
     }
     let sub=load64(argv+idx*8);
+    if m_len(srv) {return puppy_remote_live_cli(srv,proj,auth,sub,argc,argv,idx);}
     let req=0;
     if m_eq(sub,"status") || m_eq(sub,"inspect") || m_eq(sub,"query")
         || m_eq(sub,"save") || m_eq(sub,"undo") || m_eq(sub,"redo") {

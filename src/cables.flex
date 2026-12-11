@@ -22,6 +22,7 @@ global puppy_cables_cache_cap=16;
 global puppy_cables_slot_bytes=11264;
 global puppy_cables_cache_clamp_sig=0;
 global puppy_cables_rec_contacts=0;
+global puppy_cables_push_scratch=0;
 
 fn puppy_cables_ensure_cache() {
     if puppy_cables_cache {return puppy_cables_cache;}
@@ -332,8 +333,9 @@ fn puppy_cables_point_hits_solids(pt_f3,pad_mm,frame_obs,act_idx,n_act) {
     let mil=f64_from_i64(1000000);
     let inv_mil=f64_div(f64_from_i64(1),mil);
     let pad_nm=f64_to_i64_round(f64_mul(pad_mm,mil));
-    let q_nm=m_take(24);
-    let c_pt=m_take(24);let c_n=m_take(24);
+    if !puppy_cables_push_scratch {puppy_cables_push_scratch=alloc(1024);}
+    let q_nm=puppy_cables_push_scratch+512;
+    let c_pt=puppy_cables_push_scratch+536;let c_n=puppy_cables_push_scratch+560;
     let px_w=load64(pt_f3);let py_w=load64(pt_f3+8);let pz_w=load64(pt_f3+16);
     let ai=0;
     while ai<n_act {
@@ -388,9 +390,10 @@ fn puppy_cables_push_single_pass(pt_f3,pad_mm,frame_obs,act_idx,n_act,out_n1_f3,
     let fzero=f64_from_i64(0);
     let neg_thresh=f64_div(f64_from_i64(-35),f64_from_i64(100));
     let pad_nm=f64_to_i64_round(f64_mul(pad_mm,mil));
-    let q_nm=m_take(24);
-    let c_pt=m_take(24);let c_n=m_take(24);let dir=m_take(24);
-    let prev_w=m_take(24);let tmp_n=m_take(24);
+    if !puppy_cables_push_scratch {puppy_cables_push_scratch=alloc(1024);}
+    let q_nm=puppy_cables_push_scratch;
+    let c_pt=puppy_cables_push_scratch+24;let c_n=puppy_cables_push_scratch+48;let dir=puppy_cables_push_scratch+72;
+    let prev_w=puppy_cables_push_scratch+96;let tmp_n=puppy_cables_push_scratch+120;
     let hit_cnt=0;
     let oppose=0;
     let ai=0;
@@ -468,7 +471,7 @@ fn puppy_cables_push_single_pass(pt_f3,pad_mm,frame_obs,act_idx,n_act,out_n1_f3,
                         if act==1 {
                             store64(pt_f3,nx_mm);store64(pt_f3+8,ny_mm);store64(pt_f3+16,nz_mm);
                         }else {
-                            let tmp_f=m_take(24);let out_nm=m_take(24);
+                            let tmp_f=puppy_cables_push_scratch+144;let out_nm=puppy_cables_push_scratch+168;
                             store64(tmp_f,nx_mm);store64(tmp_f+8,ny_mm);store64(tmp_f+16,nz_mm);
                             puppy_cables_xform_pt_mm(xf+104,tmp_f,out_nm);
                             store64(pt_f3,f64_mul(f64_from_i64(load64(out_nm)),inv_mil));
@@ -636,14 +639,15 @@ fn puppy_cables_escape_pinch(pt_f3,orig_f3,n1_f3,pad_mm,frame_obs,act_idx,n_act,
 
 fn puppy_cables_push_point_solids_ex(pt_f3,pad_mm,frame_obs,act_idx,n_act,ref_f3) {
     if n_act<=0 || !frame_obs || !act_idx {return 0;}
-    let orig_f3=m_take(24);
+    if !puppy_cables_push_scratch {puppy_cables_push_scratch=alloc(1024);}
+    let orig_f3=puppy_cables_push_scratch+256;
     m_copy(orig_f3,pt_f3,24);
-    let n1_buf=m_take(24);let opp_ptr=m_take(8);
+    let n1_buf=puppy_cables_push_scratch+280;let opp_ptr=puppy_cables_push_scratch+304;
     let h1=puppy_cables_push_single_pass(pt_f3,pad_mm,frame_obs,act_idx,n_act,n1_buf,opp_ptr);
     if h1==0 {return 0;}
     if h1==1 {return 1;}
     if !load64(opp_ptr) {
-        let n2_buf=m_take(24);let opp2_ptr=m_take(8);
+        let n2_buf=puppy_cables_push_scratch+312;let opp2_ptr=puppy_cables_push_scratch+336;
         let h2=puppy_cables_push_single_pass(pt_f3,pad_mm,frame_obs,act_idx,n_act,n2_buf,opp2_ptr);
         if h2==0 {return 1;}
     }
@@ -884,7 +888,8 @@ fn puppy_cables_proj_dist_1hop(pts,n,pin_lo,pin_hi,ds,rev,eps) {
 fn puppy_cables_proj_bend_3pt(pts,n,pin_lo,pin_hi,r_min_mm,rev,eps) {
     let one=f64_from_i64(1);let two=f64_from_i64(2);let zero=f64_from_i64(0);
     let relax=f64_div(f64_from_i64(85),f64_from_i64(100));
-    let u=m_take(24);let v=m_take(24);let cr=m_take(24);let vec=m_take(24);
+    if !puppy_cables_push_scratch {puppy_cables_push_scratch=alloc(1024);}
+    let u=puppy_cables_push_scratch+384;let v=puppy_cables_push_scratch+408;let cr=puppy_cables_push_scratch+432;let vec=puppy_cables_push_scratch+456;
     let istart=pin_lo-1;let iend=n-pin_hi;
     let i=istart;if rev {i=iend;}
     while (!rev && i<=iend) || (rev && i>=istart) {
@@ -2433,9 +2438,7 @@ fn puppy_cables_rebuild_ex(project,pose_buf,pose_n,frame_obs_in) {
                             if cache && ci<puppy_cables_cache_cap {slot=cache+ci*puppy_cables_slot_bytes;}
                             let smart=0;
                             if slot {
-                                let mk_sm=m_mark();
                                 smart=puppy_cables_try_smart_cache(slot,c,pa,pb,instances,pose_buf,pose_n,poses,frame_obs,is_live,pts,tans,stats,smart_npts_ptr,smart_guides,smart_ng_ptr,smart_phash_ptr);
-                                m_reset(mk_sm);
                             }
                             if smart==1 {
                                 let snpts=load64(smart_npts_ptr);
@@ -2464,23 +2467,19 @@ fn puppy_cables_rebuild_ex(project,pose_buf,pose_n,frame_obs_in) {
                                 if !is_live {
                                     puppy_cables_store_base_slot(slot,snpts,load64(smart_phash_ptr),pa,pb,smart_guides,load64(smart_ng_ptr),pts,tans,stats);
                                     if load64(slot+4672)==21 {
-                                        let mk_rs=m_mark();
                                         puppy_cables_resample_poly(pts,snpts,slot+4728,21);
                                         let oa_w=puppy_mrc_world_pt(pa,cg_number(j_get(j_get(if_a,"origin"),"x")),cg_number(j_get(j_get(if_a,"origin"),"y")),cg_number(j_get(j_get(if_a,"origin"),"z")));
                                         let ob_w=puppy_mrc_world_pt(pb,cg_number(j_get(j_get(if_b,"origin"),"x")),cg_number(j_get(j_get(if_b,"origin"),"y")),cg_number(j_get(j_get(if_b,"origin"),"z")));
                                         cg_error=0;
                                         puppy_cables_write_f3_from_pt(slot+4680,oa_w);
                                         puppy_cables_write_f3_from_pt(slot+4704,ob_w);
-                                        m_reset(mk_rs);
                                     }
                                 }
                             }else {
                                 let sig=0;
                                 let hit=0;
                                 if slot {
-                                    let mk_s=m_mark();
                                     sig=puppy_cables_cable_sig(c,if_a,if_b,pa,pb,instances,pose_buf,pose_n,poses,frame_obs);
-                                    m_reset(mk_s);
                                     if load64(slot) && load64(slot+8)==sig && (is_live || !load64(slot+16)) {
                                         hit=1;
                                     }
@@ -2499,12 +2498,10 @@ fn puppy_cables_rebuild_ex(project,pose_buf,pose_n,frame_obs_in) {
                                         m_copy(slot+64,pts,npts*24);
                                         m_copy(slot+2368,tans,npts*24);
                                         if !is_live {
-                                            let mk_b=m_mark();
                                             let b_ng_ptr=m_take(8);
                                             let b_guides=m_take(8*96);
                                             let b_phash=puppy_cables_ports_hash(c,pa,pb,instances,pose_buf,pose_n,poses,b_guides,b_ng_ptr);
                                             puppy_cables_store_base_slot(slot,npts,b_phash,pa,pb,b_guides,load64(b_ng_ptr),pts,tans,stats);
-                                            m_reset(mk_b);
                                         }
                                     }else if slot {
                                         store64(slot,0);
@@ -2518,6 +2515,15 @@ fn puppy_cables_rebuild_ex(project,pose_buf,pose_n,frame_obs_in) {
             }
         }
         c=load64(c+24);
+    }
+
+    if !is_live && puppy_cables_inst_map && puppy_cables_inst_count>0 && poses {
+        let inst_s=pc_first(instances);let ii_s=0;
+        while inst_s && ii_s<puppy_cables_inst_count {
+            let p_n=puppy_mrc_pose_for(poses,j_string(inst_s,"id"));
+            if p_n {m_copy(puppy_cables_inst_map+ii_s*112,p_n,96);}
+            inst_s=load64(inst_s+24);ii_s=ii_s+1;
+        }
     }
 
     if is_live && !any_dirty {return 1;}
@@ -2810,16 +2816,12 @@ fn puppy_cables_max_excess_ex(project,pose_buf,pose_n,frame_obs_in,out_blocker_p
                                 let hit_cache=0;
                                 if cache && ci<puppy_cables_cache_cap {
                                     let slot=cache+ci*puppy_cables_slot_bytes;
-                                    let mk_sm=m_mark();
                                     let smart=puppy_cables_try_smart_cache(slot,c,pa,pb,instances,pose_buf,pose_n,poses,frame_obs,1,pts_ex,tans_ex,stats_ex,npts_ex_ptr,0,0,0);
-                                    m_reset(mk_sm);
                                     if smart {
                                         taut_nm=load64(stats_ex+16);
                                         hit_cache=1;
                                     }else {
-                                        let mk_s=m_mark();
                                         let sig=puppy_cables_cable_sig(c,if_a,if_b,pa,pb,instances,pose_buf,pose_n,poses,frame_obs);
-                                        m_reset(mk_s);
                                         if load64(slot) && load64(slot+8)==sig {
                                             taut_nm=load64(slot+48);
                                             hit_cache=1;

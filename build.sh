@@ -21,7 +21,7 @@ if [[ -z ${FLEXSCRIPT_LIB:-} || -z ${FLEX_COMPILER:-} ]]; then
             exit 1
         fi
         mkdir -p "$output/sdk" "$stage/sdk"
-        git -C "$checkout" archive "$rev" compiler vm lib libs extensions platform scripts | tar -x -C "$stage/sdk"
+        git -C "$checkout" archive "$rev" compiler vm lib libs extensions platform scripts tools | tar -x -C "$stage/sdk"
         mv -T "$stage/sdk" "$sdk" 2>/dev/null || [[ -d "$sdk" ]]
     fi
     FLEXSCRIPT_LIB=${FLEXSCRIPT_LIB:-"$sdk/libs"}
@@ -95,6 +95,10 @@ PY
         fi
     fi
     export FLEXSCRIPT_LIB FLEX_COMPILER
+    if [[ -f "$sdk/tools/flextest.flex" && ! -x "$output/flextest" ]]; then
+        "$FLEX_COMPILER" --native-pipeline direct "$sdk/tools/flextest.flex" -o "$stage/flextest"
+        mv "$stage/flextest" "$output/flextest"
+    fi
 fi
 if [[ ${1:-build} == web ]]; then
     sdk_root=$(cd "$FLEXSCRIPT_LIB/.." && pwd)

@@ -2,6 +2,11 @@
 import "db/flexdb.flex";
 import "http/model.flex";
 
+global srv_sse=0;
+global srv_peers=0;
+global srv_activity=0;
+global srv_activity_head=0;
+
 fn srv_len(s) {let n=0;while load8(s+n) {n=n+1;}return n;}
 
 fn srv_eq(a,b) {
@@ -195,7 +200,7 @@ fn srv_send_response(fd,status,ctype,extra_headers,body,body_len,deadline) {
     srv_buf_text(hdr,ctype);
     srv_buf_text(hdr,"\r\nContent-Length: ");
     srv_buf_int(hdr,body_len);
-    srv_buf_text(hdr,"\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, PUT, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, X-Project-Name\r\nCache-Control: no-store\r\nConnection: close\r\n");
+    srv_buf_text(hdr,"\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, PUT, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, X-Project-Name, X-Author, X-Edit-Label, X-Client-Id, X-Project-Domain, X-Project-Summary, X-Project-Description, X-Project-Tags, X-Base-Rev\r\nAccess-Control-Expose-Headers: X-Project-Name, X-Project-Revision, X-Project-Author, X-Edit-Label, X-Project-Domain, X-Project-Summary\r\nCache-Control: no-store\r\nConnection: close\r\n");
     if extra_headers {srv_buf_text(hdr,extra_headers);}
     srv_buf_text(hdr,"\r\n");
     let ok=tcp_write(fd,load64(hdr),load64(hdr+8),deadline);
@@ -220,6 +225,279 @@ fn srv_send_error(fd,status,msg,deadline) {
     return ok;
 }
 
+fn srv_zero(ptr,n) {
+    let i=0;while i<n {store8(ptr+i,0);i=i+1;}
+    return ptr;
+}
+
+fn srv_set_cstr(dst,cap,src,slen) {
+    if !dst || cap<=0 {return 0;}
+    let n=slen;
+    if n>=cap {n=cap-1;}
+    if n>0 && src {srv_copy(dst,src,n);}
+    store8(dst+n,0);
+    return n;
+}
+
+fn srv_ci_contains(hay,hay_len,needle,needle_len) {
+    if needle_len<=0 {return 1;}
+    if hay_len<needle_len {return 0;}
+    let i=0;
+    while i<=hay_len-needle_len {
+        let j=0;let ok=1;
+        while j<needle_len && ok {
+            if srv_lower(load8(hay+i+j))!=srv_lower(load8(needle+j)) {ok=0;}
+            j=j+1;
+        }
+        if ok {return 1;}
+        i=i+1;
+    }
+    return 0;
+}
+
+fn srv_send_nonblock(fd,ptr,len) {
+    let sent=0;let tries=0;
+    while sent<len {
+        let n=syscall(44,fd,ptr+sent,len-sent,0x4000,0,0); // MSG_NOSIGNAL
+        if n>0 {sent=sent+n;tries=0;}
+        else if n==-4 || n==-11 {
+            tries=tries+1;
+            if tries>32 {return 0;}
+        }else {return 0;}
+    }
+    return 1;
+}
+
+// --- In-memory Multiplayer Hub (64 SSE clients, 64 peers, 64 recent edits) ---
+
+fn srv_hub_init() {
+    srv_sse=alloc(64*256);if srv_sse<=0 {return 0;}
+    srv_zero(srv_sse,64*256);
+    srv_peers=alloc(64*320);if srv_peers<=0 {return 0;}
+    srv_zero(srv_peers,64*320);
+    srv_activity=alloc(64*256);if srv_activity<=0 {return 0;}
+    srv_zero(srv_activity,64*256);
+    srv_activity_head=0;
+    return 1;
+}
+
+fn srv_peer_upsert(slug,cid,name,kind,color,view,action,sse_fd) {
+    if !srv_peers || !slug || !load8(slug) {return 0;}
+    let now=srv_now_ms();
+    let match_idx=-1;let free_idx=-1;let i=0;
+    while i<64 {
+        let p=srv_peers+i*320;
+        if load64(p) {
+            if srv_eq(p+24,slug) && ((cid && load8(cid) && srv_eq(p+120,cid)) || (sse_fd>=0 && load64(p+8)==sse_fd)) {
+                match_idx=i;
+            }
+        }else if free_idx<0 {free_idx=i;}
+        i=i+1;
+    }
+    let idx=match_idx;if idx<0 {idx=free_idx;}
+    if idx<0 {idx=0;}
+    let p=srv_peers+idx*320;
+    if match_idx<0 {srv_zero(p,320);}
+    store64(p,1);
+    if sse_fd>=0 {store64(p+8,sse_fd);}else if match_idx<0 {store64(p+8,-1);}
+    store64(p+16,now);
+    srv_set_cstr(p+24,96,slug,srv_len(slug));
+    if cid && load8(cid) {srv_set_cstr(p+120,48,cid,srv_len(cid));}
+    else if !load8(p+120) {srv_set_cstr(p+120,48,"peer",4);}
+    if name && load8(name) {srv_set_cstr(p+168,48,name,srv_len(name));}
+    else if !load8(p+168) {srv_set_cstr(p+168,48,"Guest",5);}
+    if kind && load8(kind) {srv_set_cstr(p+216,16,kind,srv_len(kind));}
+    else if !load8(p+216) {srv_set_cstr(p+216,16,"browser",7);}
+    if color && load8(color) {srv_set_cstr(p+232,16,color,srv_len(color));}
+    else if !load8(p+232) {srv_set_cstr(p+232,16,"#4cd98c",7);}
+    if view && load8(view) {srv_set_cstr(p+248,24,view,srv_len(view));}
+    else if !load8(p+248) {srv_set_cstr(p+248,24,"3d",2);}
+    if action && load8(action) {srv_set_cstr(p+272,48,action,srv_len(action));}
+    return 1;
+}
+
+fn srv_peer_count_slug(slug,out_agents) {
+    let tot=0;let ag=0;let i=0;
+    while i<64 {
+        let p=srv_peers+i*320;
+        if load64(p) && (!slug || srv_eq(p+24,slug)) {
+            tot=tot+1;
+            if srv_eq(p+216,"agent") {ag=ag+1;}
+        }
+        i=i+1;
+    }
+    if out_agents {store64(out_agents,ag);}
+    return tot;
+}
+
+fn srv_append_peers_json(b,slug) {
+    srv_buf_text(b,"[");
+    let first=1;let i=0;
+    while i<64 {
+        let p=srv_peers+i*320;
+        if load64(p) && srv_eq(p+24,slug) {
+            if !first {srv_buf_text(b,",");}
+            first=0;
+            srv_buf_text(b,"{\"clientId\":");srv_buf_json_str(b,p+120,srv_len(p+120));
+            srv_buf_text(b,",\"name\":");srv_buf_json_str(b,p+168,srv_len(p+168));
+            srv_buf_text(b,",\"kind\":");srv_buf_json_str(b,p+216,srv_len(p+216));
+            srv_buf_text(b,",\"color\":");srv_buf_json_str(b,p+232,srv_len(p+232));
+            srv_buf_text(b,",\"view\":");srv_buf_json_str(b,p+248,srv_len(p+248));
+            srv_buf_text(b,",\"action\":");srv_buf_json_str(b,p+272,srv_len(p+272));
+            srv_buf_text(b,",\"lastSeen\":");srv_buf_int(b,load64(p+16));
+            srv_buf_text(b,"}");
+        }
+        i=i+1;
+    }
+    srv_buf_text(b,"]");
+    return 1;
+}
+
+fn srv_activity_push(slug,rev,ts,author,label,cid) {
+    if !srv_activity {return 0;}
+    let slot=srv_activity_head%64;
+    srv_activity_head=srv_activity_head+1;
+    let a=srv_activity+slot*256;
+    srv_zero(a,256);
+    store64(a,rev);
+    store64(a+8,ts);
+    srv_set_cstr(a+16,96,slug,srv_len(slug));
+    if author && load8(author) {srv_set_cstr(a+112,48,author,srv_len(author));}
+    else {srv_set_cstr(a+112,48,"You",3);}
+    if label && load8(label) {srv_set_cstr(a+160,64,label,srv_len(label));}
+    else {srv_set_cstr(a+160,64,"Updated",7);}
+    if cid && load8(cid) {srv_set_cstr(a+224,32,cid,srv_len(cid));}
+    return 1;
+}
+
+fn srv_append_activity_json(b,slug) {
+    srv_buf_text(b,"[");
+    let count=srv_activity_head;if count>64 {count=64;}
+    let shown=0;let k=0;
+    while k<count && shown<12 {
+        let idx=(srv_activity_head-1-k)%64;
+        let a=srv_activity+idx*256;
+        if srv_eq(a+16,slug) {
+            if shown>0 {srv_buf_text(b,",");}
+            shown=shown+1;
+            srv_buf_text(b,"{\"revision\":");srv_buf_int(b,load64(a));
+            srv_buf_text(b,",\"updatedAt\":");srv_buf_int(b,load64(a+8));
+            srv_buf_text(b,",\"author\":");srv_buf_json_str(b,a+112,srv_len(a+112));
+            srv_buf_text(b,",\"label\":");srv_buf_json_str(b,a+160,srv_len(a+160));
+            srv_buf_text(b,",\"clientId\":");srv_buf_json_str(b,a+224,srv_len(a+224));
+            srv_buf_text(b,"}");
+        }
+        k=k+1;
+    }
+    srv_buf_text(b,"]");
+    return 1;
+}
+
+fn srv_sse_add(fd,is_catalog,slug,cid,name,kind,color) {
+    if !srv_sse {return 0;}
+    let i=0;
+    while i<64 {
+        let s=srv_sse+i*256;
+        if !load64(s) {
+            srv_zero(s,256);
+            store64(s,1);
+            store64(s+8,fd);
+            store64(s+16,is_catalog);
+            store64(s+24,srv_now_ms());
+            if slug {srv_set_cstr(s+32,96,slug,srv_len(slug));}
+            if cid {srv_set_cstr(s+128,48,cid,srv_len(cid));}
+            if name {srv_set_cstr(s+176,48,name,srv_len(name));}
+            if kind {srv_set_cstr(s+224,16,kind,srv_len(kind));}
+            if color {srv_set_cstr(s+240,16,color,srv_len(color));}
+            return 1;
+        }
+        i=i+1;
+    }
+    return 0;
+}
+
+fn srv_sse_broadcast_raw(slug,is_cat_target,event_name,json_ptr,json_len) {
+    if !srv_sse {return 0;}
+    let msg=srv_buf_new(json_len+64);if !msg {return 0;}
+    srv_buf_text(msg,"event: ");
+    srv_buf_text(msg,event_name);
+    srv_buf_text(msg,"\ndata: ");
+    srv_buf_append(msg,json_ptr,json_len);
+    srv_buf_text(msg,"\n\n");
+    let mptr=load64(msg);let mlen=load64(msg+8);
+    let i=0;
+    while i<64 {
+        let s=srv_sse+i*256;
+        if load64(s) {
+            let match=0;
+            if is_cat_target {if load64(s+16) {match=1;}}
+            else if !load64(s+16) && srv_eq(s+32,slug) {match=1;}
+            if match {
+                if !srv_send_nonblock(load64(s+8),mptr,mlen) {
+                    tcp_close(load64(s+8));
+                    store64(s,0);
+                }
+            }
+        }
+        i=i+1;
+    }
+    srv_buf_free(msg);
+    return 1;
+}
+
+fn srv_broadcast_presence(slug) {
+    let b=srv_buf_new(1024);if !b {return 0;}
+    srv_buf_text(b,"{\"id\":");srv_buf_json_str(b,slug,srv_len(slug));
+    srv_buf_text(b,",\"peers\":");srv_append_peers_json(b,slug);
+    srv_buf_text(b,"}");
+    srv_sse_broadcast_raw(slug,0,"presence",load64(b),load64(b+8));
+    srv_buf_free(b);
+    let cb=srv_buf_new(128);
+    srv_buf_text(cb,"{\"id\":");srv_buf_json_str(cb,slug,srv_len(slug));srv_buf_text(cb,"}");
+    srv_sse_broadcast_raw(0,1,"catalog_update",load64(cb),load64(cb+8));
+    srv_buf_free(cb);
+    return 1;
+}
+
+fn srv_peer_remove_fd(fd) {
+    if !srv_peers {return 0;}
+    let removed_slug=srv_buf_new(128);
+    let i=0;
+    while i<64 {
+        let p=srv_peers+i*320;
+        if load64(p) && load64(p+8)==fd {
+            if load64(removed_slug+8)==0 {srv_buf_text(removed_slug,p+24);}
+            store64(p,0);
+        }
+        i=i+1;
+    }
+    if load64(removed_slug+8)>0 {
+        srv_broadcast_presence(load64(removed_slug));
+    }
+    srv_buf_free(removed_slug);
+    return 1;
+}
+
+fn srv_peer_expire(now_ms) {
+    if !srv_peers {return 0;}
+    let expired_slug=srv_buf_new(128);
+    let i=0;
+    while i<64 {
+        let p=srv_peers+i*320;
+        if load64(p) && load64(p+8)<0 && (now_ms-load64(p+16))>25000 {
+            if load64(expired_slug+8)==0 {srv_buf_text(expired_slug,p+24);}
+            store64(p,0);
+        }
+        i=i+1;
+    }
+    if load64(expired_slug+8)>0 {
+        srv_broadcast_presence(load64(expired_slug));
+    }
+    srv_buf_free(expired_slug);
+    return 1;
+}
+
+// --- FlexDB tables: `projects` + companion `project_meta` ---
 fn srv_ensure_projects_table(db) {
     let t=flexdb_table(db,"projects");
     if t {return t;}
@@ -235,6 +513,25 @@ fn srv_ensure_projects_table(db) {
     return t;
 }
 
+fn srv_ensure_meta_table(db) {
+    let t=flexdb_table(db,"project_meta");
+    if t {return t;}
+    if !flexdb_begin(db) {return 0;}
+    let schema=flexdb_schema(db);
+    flexdb_column(db,schema,"slug",2,0);
+    flexdb_column(db,schema,"description",2,0);
+    flexdb_column(db,schema,"tags",2,0);
+    flexdb_column(db,schema,"domain",2,0);
+    flexdb_column(db,schema,"summary",2,0);
+    flexdb_column(db,schema,"revision",1,0);
+    flexdb_column(db,schema,"author",2,0);
+    flexdb_column(db,schema,"last_label",2,0);
+    flexdb_column(db,schema,"thumb",3,0);
+    t=flexdb_create(db,"project_meta",schema);
+    if !t || !flexdb_commit(db) {flexdb_rollback(db);return 0;}
+    return t;
+}
+
 fn srv_find_rowid(db,table,slug) {
     let q=flexdb_query(db);if !q {return 0;}
     let res=flexdb_where(q,flexdb_scan(q,table),0,flexdb_eq(),flexdb_text(q,slug));
@@ -244,6 +541,107 @@ fn srv_find_rowid(db,table,slug) {
     }
     flexdb_query_close(q);
     return rowid;
+}
+
+fn srv_read_meta_fields(db,meta_table,slug,out_desc,out_tags,out_dom,out_sum,out_rev,out_auth,out_lbl,out_has_thumb) {
+    let rev=0;let has_th=0;
+    let q=flexdb_query(db);if !q {store64(out_rev,0);store64(out_has_thumb,0);return 0;}
+    let res=flexdb_where(q,flexdb_scan(q,meta_table),0,flexdb_eq(),flexdb_text(q,slug));
+    if res && flexdb_count(res)>0 {
+        let row=flexdb_at(res,0);
+        let c1=flexdb_cell(row,1);if out_desc && flexdb_bytes(c1)>0 {srv_buf_append(out_desc,load64(c1+8),flexdb_bytes(c1));}
+        let c2=flexdb_cell(row,2);if out_tags && flexdb_bytes(c2)>0 {srv_buf_append(out_tags,load64(c2+8),flexdb_bytes(c2));}
+        let c3=flexdb_cell(row,3);if out_dom && flexdb_bytes(c3)>0 {srv_buf_append(out_dom,load64(c3+8),flexdb_bytes(c3));}
+        let c4=flexdb_cell(row,4);if out_sum && flexdb_bytes(c4)>0 {srv_buf_append(out_sum,load64(c4+8),flexdb_bytes(c4));}
+        rev=flexdb_word(flexdb_cell(row,5));
+        let c6=flexdb_cell(row,6);if out_auth && flexdb_bytes(c6)>0 {srv_buf_append(out_auth,load64(c6+8),flexdb_bytes(c6));}
+        let c7=flexdb_cell(row,7);if out_lbl && flexdb_bytes(c7)>0 {srv_buf_append(out_lbl,load64(c7+8),flexdb_bytes(c7));}
+        let c8=flexdb_cell(row,8);if flexdb_bytes(c8)>=8 {has_th=1;}
+    }
+    flexdb_query_close(q);
+    store64(out_rev,rev);
+    store64(out_has_thumb,has_th);
+    return 1;
+}
+
+fn srv_upsert_meta(db,meta_table,slug,desc,tags,dom,sum,author,label,bump_rev,thumb_ptr,thumb_len) {
+    let old_desc=srv_buf_new(256);let old_tags=srv_buf_new(128);
+    let old_dom=srv_buf_new(32);let old_sum=srv_buf_new(128);
+    let old_auth=srv_buf_new(64);let old_lbl=srv_buf_new(128);
+    let old_thumb=0;let old_thumb_len=0;
+    let rev=0;let existing=0;
+
+    let q=flexdb_query(db);
+    if q {
+        let res=flexdb_where(q,flexdb_scan(q,meta_table),0,flexdb_eq(),flexdb_text(q,slug));
+        if res && flexdb_count(res)>0 {
+            let row=flexdb_at(res,0);
+            existing=flexdb_rowid(row);
+            let c1=flexdb_cell(row,1);srv_buf_append(old_desc,load64(c1+8),flexdb_bytes(c1));
+            let c2=flexdb_cell(row,2);srv_buf_append(old_tags,load64(c2+8),flexdb_bytes(c2));
+            let c3=flexdb_cell(row,3);srv_buf_append(old_dom,load64(c3+8),flexdb_bytes(c3));
+            let c4=flexdb_cell(row,4);srv_buf_append(old_sum,load64(c4+8),flexdb_bytes(c4));
+            rev=flexdb_word(flexdb_cell(row,5));
+            let c6=flexdb_cell(row,6);srv_buf_append(old_auth,load64(c6+8),flexdb_bytes(c6));
+            let c7=flexdb_cell(row,7);srv_buf_append(old_lbl,load64(c7+8),flexdb_bytes(c7));
+            if !thumb_ptr {
+                let c8=flexdb_cell(row,8);
+                let sz=flexdb_bytes(c8);
+                if sz>0 {
+                    old_thumb=alloc(sz+1);
+                    if old_thumb>0 && flexdb_blob_read(c8,0,old_thumb,sz)==sz {old_thumb_len=sz;}
+                }
+            }
+        }
+        flexdb_query_close(q);
+    }
+
+    if bump_rev {rev=rev+1;}
+    else if rev<=0 {rev=1;}
+
+    let f_desc=load64(old_desc);if desc && load8(desc) {f_desc=desc;}
+    let f_tags=load64(old_tags);if tags && load8(tags) {f_tags=tags;}
+    let f_dom=load64(old_dom);if dom && load8(dom) {f_dom=dom;}
+    if !load8(f_dom) {f_dom="3d";}
+    let f_sum=load64(old_sum);if sum && load8(sum) {f_sum=sum;}
+    let f_auth=load64(old_auth);if author && load8(author) {f_auth=author;}
+    if !load8(f_auth) {f_auth="You";}
+    let f_lbl=load64(old_lbl);if label && load8(label) {f_lbl=label;}
+    if !load8(f_lbl) {f_lbl="Saved";}
+
+    let f_th=thumb_ptr;let f_th_len=thumb_len;
+    if !f_th || f_th_len<=0 {
+        if old_thumb && old_thumb_len>0 {f_th=old_thumb;f_th_len=old_thumb_len;}
+        else {f_th="-";f_th_len=1;}
+    }
+
+    let ok=0;
+    if flexdb_begin(db) {
+        let v=flexdb_values(db);
+        flexdb_add(db,v,flexdb_text(db,slug));
+        flexdb_add(db,v,flexdb_text(db,f_desc));
+        flexdb_add(db,v,flexdb_text(db,f_tags));
+        flexdb_add(db,v,flexdb_text(db,f_dom));
+        flexdb_add(db,v,flexdb_text(db,f_sum));
+        flexdb_add(db,v,flexdb_int(db,rev));
+        flexdb_add(db,v,flexdb_text(db,f_auth));
+        flexdb_add(db,v,flexdb_text(db,f_lbl));
+        let blob=flexdb_blob(db,f_th,f_th_len);
+        if blob {
+            flexdb_add(db,v,blob);
+            if existing>0 {ok=flexdb_update(meta_table,existing,v);}
+            else {ok=flexdb_insert(meta_table,v)!=0;}
+        }
+        if ok && !flexdb_commit(db) {flexdb_rollback(db);ok=0;}
+        else if !ok {flexdb_rollback(db);}
+    }
+
+    if old_thumb>0 {syscall(11,old_thumb,old_thumb_len+1,0,0,0,0);}
+    srv_buf_free(old_desc);srv_buf_free(old_tags);
+    srv_buf_free(old_dom);srv_buf_free(old_sum);
+    srv_buf_free(old_auth);srv_buf_free(old_lbl);
+    if !ok {return 0;}
+    return rev;
 }
 
 fn srv_upsert_project(db,table,slug,name,data_ptr,data_len) {
@@ -265,47 +663,120 @@ fn srv_upsert_project(db,table,slug,name,data_ptr,data_len) {
     return now;
 }
 
-fn srv_delete_project(db,table,slug) {
+fn srv_delete_project(db,table,meta_table,slug) {
     let existing=srv_find_rowid(db,table,slug);
     if existing<=0 {return 0;}
     if !flexdb_begin(db) {return -1;}
     if !flexdb_delete(table,existing) || !flexdb_commit(db) {flexdb_rollback(db);return -1;}
+    let mrow=srv_find_rowid(db,meta_table,slug);
+    if mrow>0 {
+        if flexdb_begin(db) {
+            if !flexdb_delete(meta_table,mrow) || !flexdb_commit(db) {flexdb_rollback(db);}
+        }
+    }
     return 1;
 }
 
-fn srv_handle_list_projects(fd,db,table,deadline) {
-    let q=flexdb_query(db);if !q {return srv_send_error(fd,"500 Internal Server Error","Query init failed",deadline);}
+fn srv_handle_list_projects(fd,db,table,meta_table,query_ptr,query_len,deadline) {
+    let q_filter=srv_buf_new(128);
+    let dom_filter=srv_buf_new(32);
+    let live_filter=srv_buf_new(16);
+    let sort_mode=srv_buf_new(32);
+    srv_extract_query_param(query_ptr,query_len,"q=",q_filter);
+    srv_extract_query_param(query_ptr,query_len,"domain=",dom_filter);
+    srv_extract_query_param(query_ptr,query_len,"live=",live_filter);
+    srv_extract_query_param(query_ptr,query_len,"sort=",sort_mode);
+    let q_ptr=load64(q_filter);let q_len=load64(q_filter+8);
+    let dom_ptr=load64(dom_filter);let dom_len=load64(dom_filter+8);
+    let want_live=(load64(live_filter+8)>0 && srv_eq(load64(live_filter),"1"));
+
+    let q=flexdb_query(db);if !q {
+        srv_buf_free(q_filter);srv_buf_free(dom_filter);srv_buf_free(live_filter);srv_buf_free(sort_mode);
+        return srv_send_error(fd,"500 Internal Server Error","Query init failed",deadline);
+    }
     let res=flexdb_scan(q,table);
-    if !res {flexdb_query_close(q);return srv_send_error(fd,"500 Internal Server Error","Scan failed",deadline);}
-    let b=srv_buf_new(1024);
+    if !res {
+        flexdb_query_close(q);
+        srv_buf_free(q_filter);srv_buf_free(dom_filter);srv_buf_free(live_filter);srv_buf_free(sort_mode);
+        return srv_send_error(fd,"500 Internal Server Error","Scan failed",deadline);
+    }
+
+    let b=srv_buf_new(4096);
     srv_buf_text(b,"[");
-    let count=flexdb_count(res);let i=0;
+    let count=flexdb_count(res);let i=0;let emitted=0;
+    let st_buf=alloc(16);
     while i<count {
         let row=flexdb_at(res,i);
         let slug=flexdb_cell(row,0);
         let name=flexdb_cell(row,1);
         let updated=flexdb_cell(row,2);
         let sz=flexdb_cell(row,3);
-        if i>0 {srv_buf_text(b,",");}
-        srv_buf_text(b,"{\"id\":");
-        srv_buf_json_str(b,load64(slug+8),flexdb_bytes(slug));
-        srv_buf_text(b,",\"name\":");
-        srv_buf_json_str(b,load64(name+8),flexdb_bytes(name));
-        srv_buf_text(b,",\"updatedAt\":");
-        srv_buf_int(b,flexdb_word(updated));
-        srv_buf_text(b,",\"sizeBytes\":");
-        srv_buf_int(b,flexdb_word(sz));
-        srv_buf_text(b,"}");
+        let slug_ptr=load64(slug+8);let slug_len=flexdb_bytes(slug);
+        let name_ptr=load64(name+8);let name_len=flexdb_bytes(name);
+        let slug_c=srv_buf_new(128);srv_buf_append(slug_c,slug_ptr,slug_len);
+
+        let desc=srv_buf_new(256);let tags=srv_buf_new(128);
+        let dom=srv_buf_new(32);let sum=srv_buf_new(128);
+        let auth=srv_buf_new(64);let lbl=srv_buf_new(128);
+        srv_read_meta_fields(db,meta_table,load64(slug_c),desc,tags,dom,sum,st_buf,auth,lbl,st_buf+8);
+        let rev=load64(st_buf);if rev<=0 {rev=1;}
+        let has_th=load64(st_buf+8);
+        let ag_cnt=0;
+        let peers_cnt=srv_peer_count_slug(load64(slug_c),st_buf);
+        ag_cnt=load64(st_buf);
+
+        let keep=1;
+        if q_len>0 {
+            let m=srv_ci_contains(name_ptr,name_len,q_ptr,q_len)
+                || srv_ci_contains(slug_ptr,slug_len,q_ptr,q_len)
+                || srv_ci_contains(load64(desc),load64(desc+8),q_ptr,q_len)
+                || srv_ci_contains(load64(tags),load64(tags+8),q_ptr,q_len)
+                || srv_ci_contains(load64(sum),load64(sum+8),q_ptr,q_len);
+            if !m {keep=0;}
+        }
+        if keep && dom_len>0 && !srv_eq(dom_ptr,"all") {
+            let dp=load64(dom);let dl=load64(dom+8);
+            if !dl {dp="3d";dl=2;}
+            if !srv_ci_contains(dp,dl,dom_ptr,dom_len) {keep=0;}
+        }
+        if keep && want_live && peers_cnt<=0 {keep=0;}
+
+        if keep {
+            if emitted>0 {srv_buf_text(b,",");}
+            emitted=emitted+1;
+            srv_buf_text(b,"{\"id\":");srv_buf_json_str(b,slug_ptr,slug_len);
+            srv_buf_text(b,",\"name\":");srv_buf_json_str(b,name_ptr,name_len);
+            srv_buf_text(b,",\"updatedAt\":");srv_buf_int(b,flexdb_word(updated));
+            srv_buf_text(b,",\"sizeBytes\":");srv_buf_int(b,flexdb_word(sz));
+            srv_buf_text(b,",\"revision\":");srv_buf_int(b,rev);
+            srv_buf_text(b,",\"description\":");srv_buf_json_str(b,load64(desc),load64(desc+8));
+            srv_buf_text(b,",\"tags\":");srv_buf_json_str(b,load64(tags),load64(tags+8));
+            let dp=load64(dom);let dl=load64(dom+8);if !dl {dp="3d";dl=2;}
+            srv_buf_text(b,",\"domain\":");srv_buf_json_str(b,dp,dl);
+            srv_buf_text(b,",\"summary\":");srv_buf_json_str(b,load64(sum),load64(sum+8));
+            let ap=load64(auth);let al=load64(auth+8);if !al {ap="You";al=3;}
+            srv_buf_text(b,",\"author\":");srv_buf_json_str(b,ap,al);
+            srv_buf_text(b,",\"lastLabel\":");srv_buf_json_str(b,load64(lbl),load64(lbl+8));
+            srv_buf_text(b,",\"hasThumbnail\":");if has_th {srv_buf_text(b,"true");}else {srv_buf_text(b,"false");}
+            srv_buf_text(b,",\"liveCount\":");srv_buf_int(b,peers_cnt);
+            srv_buf_text(b,",\"agentCount\":");srv_buf_int(b,ag_cnt);
+            srv_buf_text(b,"}");
+        }
+
+        srv_buf_free(slug_c);srv_buf_free(desc);srv_buf_free(tags);
+        srv_buf_free(dom);srv_buf_free(sum);srv_buf_free(auth);srv_buf_free(lbl);
         i=i+1;
     }
+    syscall(11,st_buf,16,0,0,0,0);
     srv_buf_text(b,"]");
     flexdb_query_close(q);
     let ok=srv_send_json(fd,"200 OK",load64(b),load64(b+8),deadline);
     srv_buf_free(b);
+    srv_buf_free(q_filter);srv_buf_free(dom_filter);srv_buf_free(live_filter);srv_buf_free(sort_mode);
     return ok;
 }
 
-fn srv_handle_get_project(fd,db,table,slug,deadline) {
+fn srv_handle_get_project(fd,db,table,meta_table,slug,deadline) {
     let q=flexdb_query(db);if !q {return srv_send_error(fd,"500 Internal Server Error","Query init failed",deadline);}
     let res=flexdb_where(q,flexdb_scan(q,table),0,flexdb_eq(),flexdb_text(q,slug));
     if !res || flexdb_count(res)==0 {
@@ -319,15 +790,27 @@ fn srv_handle_get_project(fd,db,table,slug,deadline) {
     let data_buf=alloc(sz+1);
     if data_buf<=0 {flexdb_query_close(q);return srv_send_error(fd,"500 Internal Server Error","Out of memory",deadline);}
     let got=flexdb_blob_read(blob_cell,0,data_buf,sz);
-    let hdr=srv_buf_new(256);
+
+    let dom=srv_buf_new(32);let sum=srv_buf_new(128);let auth=srv_buf_new(64);let lbl=srv_buf_new(128);
+    let st_buf=alloc(16);
+    srv_read_meta_fields(db,meta_table,slug,0,0,dom,sum,st_buf,auth,lbl,st_buf+8);
+    let rev=load64(st_buf);if rev<=0 {rev=1;}
+    syscall(11,st_buf,16,0,0,0,0);
+
+    let hdr=srv_buf_new(512);
     srv_buf_text(hdr,"X-Project-Name: ");
     srv_buf_append(hdr,load64(name_cell+8),flexdb_bytes(name_cell));
+    srv_buf_text(hdr,"\r\nX-Project-Revision: ");srv_buf_int(hdr,rev);
+    if load64(auth+8)>0 {srv_buf_text(hdr,"\r\nX-Project-Author: ");srv_buf_append(hdr,load64(auth),load64(auth+8));}
+    if load64(lbl+8)>0 {srv_buf_text(hdr,"\r\nX-Edit-Label: ");srv_buf_append(hdr,load64(lbl),load64(lbl+8));}
+    if load64(dom+8)>0 {srv_buf_text(hdr,"\r\nX-Project-Domain: ");srv_buf_append(hdr,load64(dom),load64(dom+8));}
+    if load64(sum+8)>0 {srv_buf_text(hdr,"\r\nX-Project-Summary: ");srv_buf_append(hdr,load64(sum),load64(sum+8));}
     srv_buf_text(hdr,"\r\n");
     flexdb_query_close(q);
     let ok=0;
     if got==sz {ok=srv_send_response(fd,"200 OK","application/octet-stream",load64(hdr),data_buf,sz,deadline);}
     else {ok=srv_send_error(fd,"500 Internal Server Error","Blob read failed",deadline);}
-    srv_buf_free(hdr);
+    srv_buf_free(hdr);srv_buf_free(dom);srv_buf_free(sum);srv_buf_free(auth);srv_buf_free(lbl);
     syscall(11,data_buf,sz+1,0,0,0,0);
     return ok;
 }
@@ -399,16 +882,20 @@ fn srv_extract_header(hdr,hdr_len,key,out_buf) {
     return 0;
 }
 
-fn srv_extract_query_name(query,query_len,out_buf) {
+fn srv_extract_query_param(query,query_len,key_eq,out_buf) {
+    let klen=srv_len(key_eq);
     let pos=0;
     while pos<query_len {
         let amp=pos;
         while amp<query_len && load8(query+amp)!=38 {amp=amp+1;}
-        if amp-pos>5 && srv_starts_with(query+pos,"name=") {
-            let decoded=alloc(amp-pos);
-            let dlen=srv_url_decode(query+pos+5,amp-pos-5,decoded);
-            srv_buf_append(out_buf,decoded,dlen);
-            syscall(11,decoded,amp-pos,0,0,0,0);
+        if amp-pos>=klen && srv_starts_with(query+pos,key_eq) {
+            let vlen=amp-pos-klen;
+            if vlen>0 {
+                let decoded=alloc(vlen+1);
+                let dlen=srv_url_decode(query+pos+klen,vlen,decoded);
+                srv_buf_append(out_buf,decoded,dlen);
+                syscall(11,decoded,vlen+1,0,0,0,0);
+            }
             return 1;
         }
         pos=amp+1;
@@ -416,7 +903,182 @@ fn srv_extract_query_name(query,query_len,out_buf) {
     return 0;
 }
 
-fn srv_handle_client(fd,db,table,web_dir) {
+fn srv_extract_query_name(query,query_len,out_buf) {
+    return srv_extract_query_param(query,query_len,"name=",out_buf);
+}
+
+// Minimal JSON string field extractor for flat JSON objects {"key":"value",...}
+fn srv_json_extract_str(json,json_len,key,out_buf) {
+    let klen=srv_len(key);
+    let i=0;
+    while i+klen+3<json_len {
+        if load8(json+i)==34 {
+            let match=1;let j=0;
+            while j<klen && match {
+                if load8(json+i+1+j)!=load8(key+j) {match=0;}
+                j=j+1;
+            }
+            if match && load8(json+i+1+klen)==34 {
+                let p=i+2+klen;
+                while p<json_len && (load8(json+p)==32 || load8(json+p)==9 || load8(json+p)==10 || load8(json+p)==13) {p=p+1;}
+                if p<json_len && load8(json+p)==58 {
+                    p=p+1;
+                    while p<json_len && (load8(json+p)==32 || load8(json+p)==9 || load8(json+p)==10 || load8(json+p)==13) {p=p+1;}
+                    if p<json_len && load8(json+p)==34 {
+                        p=p+1;
+                        while p<json_len && load8(json+p)!=34 {
+                            let c=load8(json+p);
+                            if c==92 && p+1<json_len {
+                                let nx=load8(json+p+1);
+                                if nx==110 {srv_buf_text(out_buf,"\n");}
+                                else if nx==114 {srv_buf_text(out_buf,"\r");}
+                                else if nx==116 {srv_buf_text(out_buf,"\t");}
+                                else {srv_buf_append(out_buf,json+p+1,1);}
+                                p=p+2;
+                            }else {
+                                srv_buf_append(out_buf,json+p,1);
+                                p=p+1;
+                            }
+                        }
+                        return 1;
+                    }
+                }
+            }
+        }
+        i=i+1;
+    }
+    return 0;
+}
+
+fn srv_handle_get_thumbnail(fd,db,meta_table,slug,deadline) {
+    let q=flexdb_query(db);if !q {return srv_send_error(fd,"500 Internal Server Error","Query init failed",deadline);}
+    let res=flexdb_where(q,flexdb_scan(q,meta_table),0,flexdb_eq(),flexdb_text(q,slug));
+    if !res || flexdb_count(res)==0 {
+        flexdb_query_close(q);
+        return srv_send_error(fd,"404 Not Found","No thumbnail",deadline);
+    }
+    let row=flexdb_at(res,0);
+    let th=flexdb_cell(row,8);
+    let sz=flexdb_bytes(th);
+    if sz<8 {
+        flexdb_query_close(q);
+        return srv_send_error(fd,"404 Not Found","No thumbnail",deadline);
+    }
+    let buf=alloc(sz+1);
+    if buf<=0 {flexdb_query_close(q);return srv_send_error(fd,"500 Internal Server Error","Out of memory",deadline);}
+    let got=flexdb_blob_read(th,0,buf,sz);
+    flexdb_query_close(q);
+    let ok=0;
+    if got==sz {ok=srv_send_response(fd,"200 OK","image/png",0,buf,sz,deadline);}
+    else {ok=srv_send_error(fd,"500 Internal Server Error","Thumbnail read failed",deadline);}
+    syscall(11,buf,sz+1,0,0,0,0);
+    return ok;
+}
+
+fn srv_handle_get_meta(fd,db,table,meta_table,slug,deadline) {
+    let q=flexdb_query(db);if !q {return srv_send_error(fd,"500 Internal Server Error","Query init failed",deadline);}
+    let res=flexdb_where(q,flexdb_scan(q,table),0,flexdb_eq(),flexdb_text(q,slug));
+    if !res || flexdb_count(res)==0 {
+        flexdb_query_close(q);
+        return srv_send_error(fd,"404 Not Found","Project not found",deadline);
+    }
+    let row=flexdb_at(res,0);
+    let name_c=flexdb_cell(row,1);
+    let updated_c=flexdb_cell(row,2);
+    let sz_c=flexdb_cell(row,3);
+
+    let desc=srv_buf_new(256);let tags=srv_buf_new(128);
+    let dom=srv_buf_new(32);let sum=srv_buf_new(128);
+    let auth=srv_buf_new(64);let lbl=srv_buf_new(128);
+    let st_buf=alloc(16);
+    srv_read_meta_fields(db,meta_table,slug,desc,tags,dom,sum,st_buf,auth,lbl,st_buf+8);
+    let rev=load64(st_buf);if rev<=0 {rev=1;}
+    let has_th=load64(st_buf+8);
+    syscall(11,st_buf,16,0,0,0,0);
+
+    let b=srv_buf_new(1024);
+    srv_buf_text(b,"{\"ok\":true,\"id\":");srv_buf_json_str(b,slug,srv_len(slug));
+    srv_buf_text(b,",\"name\":");srv_buf_json_str(b,load64(name_c+8),flexdb_bytes(name_c));
+    srv_buf_text(b,",\"updatedAt\":");srv_buf_int(b,flexdb_word(updated_c));
+    srv_buf_text(b,",\"sizeBytes\":");srv_buf_int(b,flexdb_word(sz_c));
+    srv_buf_text(b,",\"revision\":");srv_buf_int(b,rev);
+    srv_buf_text(b,",\"description\":");srv_buf_json_str(b,load64(desc),load64(desc+8));
+    srv_buf_text(b,",\"tags\":");srv_buf_json_str(b,load64(tags),load64(tags+8));
+    let dp=load64(dom);let dl=load64(dom+8);if !dl {dp="3d";dl=2;}
+    srv_buf_text(b,",\"domain\":");srv_buf_json_str(b,dp,dl);
+    srv_buf_text(b,",\"summary\":");srv_buf_json_str(b,load64(sum),load64(sum+8));
+    let ap=load64(auth);let al=load64(auth+8);if !al {ap="You";al=3;}
+    srv_buf_text(b,",\"author\":");srv_buf_json_str(b,ap,al);
+    srv_buf_text(b,",\"lastLabel\":");srv_buf_json_str(b,load64(lbl),load64(lbl+8));
+    srv_buf_text(b,",\"hasThumbnail\":");if has_th {srv_buf_text(b,"true");}else {srv_buf_text(b,"false");}
+    srv_buf_text(b,",\"peers\":");srv_append_peers_json(b,slug);
+    srv_buf_text(b,",\"activity\":");srv_append_activity_json(b,slug);
+    srv_buf_text(b,"}");
+    flexdb_query_close(q);
+    let ok=srv_send_json(fd,"200 OK",load64(b),load64(b+8),deadline);
+    srv_buf_free(b);srv_buf_free(desc);srv_buf_free(tags);srv_buf_free(dom);srv_buf_free(sum);srv_buf_free(auth);srv_buf_free(lbl);
+    return ok;
+}
+
+fn srv_handle_duplicate(fd,db,table,meta_table,slug,query_ptr,query_len,deadline) {
+    let to_buf=srv_buf_new(128);
+    let name_buf=srv_buf_new(128);
+    srv_extract_query_param(query_ptr,query_len,"to=",to_buf);
+    srv_extract_query_param(query_ptr,query_len,"name=",name_buf);
+    let to_slug=load64(to_buf);let to_len=load64(to_buf+8);
+    if !srv_slug_valid(to_slug,to_len) {
+        srv_buf_free(to_buf);srv_buf_free(name_buf);
+        return srv_send_error(fd,"400 Bad Request","Invalid target slug",deadline);
+    }
+    let q=flexdb_query(db);if !q {srv_buf_free(to_buf);srv_buf_free(name_buf);return srv_send_error(fd,"500 Internal Server Error","Query failed",deadline);}
+    let res=flexdb_where(q,flexdb_scan(q,table),0,flexdb_eq(),flexdb_text(q,slug));
+    if !res || flexdb_count(res)==0 {
+        flexdb_query_close(q);srv_buf_free(to_buf);srv_buf_free(name_buf);
+        return srv_send_error(fd,"404 Not Found","Source project not found",deadline);
+    }
+    let row=flexdb_at(res,0);
+    let blob_c=flexdb_cell(row,4);
+    let sz=flexdb_bytes(blob_c);
+    let data_buf=alloc(sz+1);
+    let got=0;
+    if data_buf>0 {got=flexdb_blob_read(blob_c,0,data_buf,sz);}
+    flexdb_query_close(q);
+    if got!=sz {
+        if data_buf>0 {syscall(11,data_buf,sz+1,0,0,0,0);}
+        srv_buf_free(to_buf);srv_buf_free(name_buf);
+        return srv_send_error(fd,"500 Internal Server Error","Read failed",deadline);
+    }
+    if load64(name_buf+8)==0 {srv_buf_append(name_buf,to_slug,to_len);srv_buf_text(name_buf,".pcad");}
+    let desc=srv_buf_new(256);let tags=srv_buf_new(128);let dom=srv_buf_new(32);let sum=srv_buf_new(128);
+    let st_buf=alloc(16);
+    srv_read_meta_fields(db,meta_table,slug,desc,tags,dom,sum,st_buf,0,0,st_buf+8);
+    syscall(11,st_buf,16,0,0,0,0);
+
+    let updated=srv_upsert_project(db,table,to_slug,load64(name_buf),data_buf,sz);
+    syscall(11,data_buf,sz+1,0,0,0,0);
+    if updated {
+        srv_upsert_meta(db,meta_table,to_slug,load64(desc),load64(tags),load64(dom),load64(sum),"You","Duplicated",0,0,0);
+        let cb=srv_buf_new(128);srv_buf_text(cb,"{\"id\":");srv_buf_json_str(cb,to_slug,to_len);srv_buf_text(cb,"}");
+        srv_sse_broadcast_raw(0,1,"catalog_update",load64(cb),load64(cb+8));
+        srv_buf_free(cb);
+    }
+    srv_buf_free(desc);srv_buf_free(tags);srv_buf_free(dom);srv_buf_free(sum);
+    let ok=0;
+    if updated {
+        let resp=srv_buf_new(256);
+        srv_buf_text(resp,"{\"ok\":true,\"id\":");srv_buf_json_str(resp,to_slug,to_len);
+        srv_buf_text(resp,",\"name\":");srv_buf_json_str(resp,load64(name_buf),load64(name_buf+8));
+        srv_buf_text(resp,"}");
+        ok=srv_send_json(fd,"200 OK",load64(resp),load64(resp+8),deadline);
+        srv_buf_free(resp);
+    }else {
+        ok=srv_send_error(fd,"500 Internal Server Error","Duplicate failed",deadline);
+    }
+    srv_buf_free(to_buf);srv_buf_free(name_buf);
+    return ok;
+}
+
+fn srv_handle_client(fd,db,table,meta_table,web_dir) {
     let deadline=net_now()+30000;
     let req=srv_buf_new(8192);
     let scratch=alloc(65536);
@@ -485,20 +1147,154 @@ fn srv_handle_client(fd,db,table,web_dir) {
     let query_len=0;if qmark<target_len {query_len=target_len-qmark-1;}
 
     let m_str=load64(method);let p_str=load64(path);let p_len=load64(path+8);
+    let ret_code=1;
 
     if srv_eq(m_str,"OPTIONS") {
         srv_send_response(fd,"204 No Content","text/plain",0,"",0,deadline);
     }else if srv_eq(m_str,"GET") && srv_eq(p_str,"/api/health") {
-        let msg="{\"ok\":true,\"storage\":\"flexdb\"}";
-        srv_send_json(fd,"200 OK",msg,srv_len(msg),deadline);
+        let pcnt=0;
+        let q=flexdb_query(db);
+        if q {
+            let res=flexdb_scan(q,table);
+            if res {pcnt=flexdb_count(res);}
+            flexdb_query_close(q);
+        }
+        let acnt=srv_peer_count_slug(0,0);
+        let hb=srv_buf_new(256);
+        srv_buf_text(hb,"{\"ok\":true,\"storage\":\"flexdb\",\"multiplayer\":true,\"projects\":");
+        srv_buf_int(hb,pcnt);
+        srv_buf_text(hb,",\"activePeers\":");srv_buf_int(hb,acnt);
+        srv_buf_text(hb,"}");
+        srv_send_json(fd,"200 OK",load64(hb),load64(hb+8),deadline);
+        srv_buf_free(hb);
+    }else if srv_eq(m_str,"GET") && srv_eq(p_str,"/api/events") {
+        let sse_hdr="HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\nevent: hello\ndata: {\"ok\":true}\n\n";
+        if srv_send_nonblock(fd,sse_hdr,srv_len(sse_hdr)) && srv_sse_add(fd,1,"","","","","") {
+            ret_code=2;
+        }
     }else if srv_eq(m_str,"GET") && srv_eq(p_str,"/api/projects") {
-        srv_handle_list_projects(fd,db,table,deadline);
+        srv_handle_list_projects(fd,db,table,meta_table,query_ptr,query_len,deadline);
     }else if srv_starts_with(p_str,"/api/projects/") {
-        let slug=p_str+14;let slug_len=p_len-14;
+        let rest=p_str+14;let rest_len=p_len-14;
+        let slash=0;
+        while slash<rest_len && load8(rest+slash)!=47 {slash=slash+1;}
+        let slug_buf=srv_buf_new(128);srv_buf_append(slug_buf,rest,slash);
+        let slug=load64(slug_buf);let slug_len=load64(slug_buf+8);
+        let sub="";if slash<rest_len {sub=rest+slash;}
+
         if !srv_slug_valid(slug,slug_len) {
             srv_send_error(fd,"400 Bad Request","Invalid project id",deadline);
+        }else if srv_eq(sub,"/events") && srv_eq(m_str,"GET") {
+            let cid=srv_buf_new(64);let pnm=srv_buf_new(64);let pkd=srv_buf_new(32);let pcol=srv_buf_new(32);
+            srv_extract_query_param(query_ptr,query_len,"clientId=",cid);
+            srv_extract_query_param(query_ptr,query_len,"name=",pnm);
+            srv_extract_query_param(query_ptr,query_len,"kind=",pkd);
+            srv_extract_query_param(query_ptr,query_len,"color=",pcol);
+            if load64(cid+8)==0 {srv_buf_text(cid,"peer");}
+            if load64(pnm+8)==0 {srv_buf_text(pnm,"Guest");}
+            if load64(pkd+8)==0 {srv_buf_text(pkd,"browser");}
+            if load64(pcol+8)==0 {srv_buf_text(pcol,"#4cd98c");}
+
+            let st_buf=alloc(16);
+            srv_read_meta_fields(db,meta_table,slug,0,0,0,0,st_buf,0,0,st_buf+8);
+            let rev=load64(st_buf);if rev<=0 {rev=1;}
+            syscall(11,st_buf,16,0,0,0,0);
+
+            let sse_hdr="HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\n";
+            if srv_send_nonblock(fd,sse_hdr,srv_len(sse_hdr))
+                && srv_sse_add(fd,0,slug,load64(cid),load64(pnm),load64(pkd),load64(pcol)) {
+                srv_peer_upsert(slug,load64(cid),load64(pnm),load64(pkd),load64(pcol),"3d","Joined",fd);
+                let hb=srv_buf_new(1024);
+                srv_buf_text(hb,"event: hello\ndata: {\"ok\":true,\"id\":");
+                srv_buf_json_str(hb,slug,slug_len);
+                srv_buf_text(hb,",\"revision\":");srv_buf_int(hb,rev);
+                srv_buf_text(hb,",\"peers\":");srv_append_peers_json(hb,slug);
+                srv_buf_text(hb,",\"activity\":");srv_append_activity_json(hb,slug);
+                srv_buf_text(hb,"}\n\n");
+                srv_send_nonblock(fd,load64(hb),load64(hb+8));
+                srv_buf_free(hb);
+                srv_broadcast_presence(slug);
+                ret_code=2;
+            }
+            srv_buf_free(cid);srv_buf_free(pnm);srv_buf_free(pkd);srv_buf_free(pcol);
+        }else if srv_eq(sub,"/presence") && srv_eq(m_str,"POST") {
+            let cid=srv_buf_new(64);let pnm=srv_buf_new(64);let pkd=srv_buf_new(32);
+            let pcol=srv_buf_new(32);let pvw=srv_buf_new(32);let pact=srv_buf_new(64);
+            srv_json_extract_str(body_ptr,content_len,"clientId",cid);
+            srv_json_extract_str(body_ptr,content_len,"name",pnm);
+            srv_json_extract_str(body_ptr,content_len,"kind",pkd);
+            srv_json_extract_str(body_ptr,content_len,"color",pcol);
+            srv_json_extract_str(body_ptr,content_len,"view",pvw);
+            srv_json_extract_str(body_ptr,content_len,"action",pact);
+            srv_peer_upsert(slug,load64(cid),load64(pnm),load64(pkd),load64(pcol),load64(pvw),load64(pact),-1);
+            srv_broadcast_presence(slug);
+            let pb=srv_buf_new(512);
+            srv_buf_text(pb,"{\"ok\":true,\"peers\":");srv_append_peers_json(pb,slug);srv_buf_text(pb,"}");
+            srv_send_json(fd,"200 OK",load64(pb),load64(pb+8),deadline);
+            srv_buf_free(pb);
+            srv_buf_free(cid);srv_buf_free(pnm);srv_buf_free(pkd);srv_buf_free(pcol);srv_buf_free(pvw);srv_buf_free(pact);
+        }else if srv_eq(sub,"/meta") && srv_eq(m_str,"GET") {
+            srv_handle_get_meta(fd,db,table,meta_table,slug,deadline);
+        }else if srv_eq(sub,"/meta") && (srv_eq(m_str,"POST") || srv_eq(m_str,"PUT")) {
+            let mdesc=srv_buf_new(256);let mtags=srv_buf_new(128);
+            let mdom=srv_buf_new(32);let msum=srv_buf_new(128);
+            let mname=srv_buf_new(128);
+            srv_json_extract_str(body_ptr,content_len,"description",mdesc);
+            srv_json_extract_str(body_ptr,content_len,"tags",mtags);
+            srv_json_extract_str(body_ptr,content_len,"domain",mdom);
+            srv_json_extract_str(body_ptr,content_len,"summary",msum);
+            srv_json_extract_str(body_ptr,content_len,"name",mname);
+            let rev=srv_upsert_meta(db,meta_table,slug,load64(mdesc),load64(mtags),load64(mdom),load64(msum),0,0,0,0,0);
+            if load64(mname+8)>0 {
+                // Rename in `projects` table if requested
+                let q=flexdb_query(db);
+                if q {
+                    let res=flexdb_where(q,flexdb_scan(q,table),0,flexdb_eq(),flexdb_text(q,slug));
+                    if res && flexdb_count(res)>0 {
+                        let row=flexdb_at(res,0);
+                        let rowid=flexdb_rowid(row);
+                        let bc=flexdb_cell(row,4);
+                        let sz=flexdb_bytes(bc);
+                        let dbuf=alloc(sz+1);
+                        if dbuf>0 && flexdb_blob_read(bc,0,dbuf,sz)==sz {
+                            flexdb_query_close(q);q=0;
+                            srv_upsert_project(db,table,slug,load64(mname),dbuf,sz);
+                        }
+                        if dbuf>0 {syscall(11,dbuf,sz+1,0,0,0,0);}
+                    }
+                    if q {flexdb_query_close(q);}
+                }
+            }
+            let cb=srv_buf_new(128);srv_buf_text(cb,"{\"id\":");srv_buf_json_str(cb,slug,slug_len);srv_buf_text(cb,"}");
+            srv_sse_broadcast_raw(0,1,"catalog_update",load64(cb),load64(cb+8));
+            srv_buf_free(cb);
+            let rb=srv_buf_new(128);srv_buf_text(rb,"{\"ok\":true,\"revision\":");srv_buf_int(rb,rev);srv_buf_text(rb,"}");
+            srv_send_json(fd,"200 OK",load64(rb),load64(rb+8),deadline);
+            srv_buf_free(rb);srv_buf_free(mdesc);srv_buf_free(mtags);srv_buf_free(mdom);srv_buf_free(msum);srv_buf_free(mname);
+        }else if srv_eq(sub,"/thumbnail") && srv_eq(m_str,"GET") {
+            srv_handle_get_thumbnail(fd,db,meta_table,slug,deadline);
+        }else if srv_eq(sub,"/thumbnail") && (srv_eq(m_str,"PUT") || srv_eq(m_str,"POST")) {
+            if content_len<8 || content_len>524288 {
+                srv_send_error(fd,"400 Bad Request","Invalid thumbnail size",deadline);
+            }else {
+                let rev=srv_upsert_meta(db,meta_table,slug,0,0,0,0,0,0,0,body_ptr,content_len);
+                if rev {
+                    let cb=srv_buf_new(128);srv_buf_text(cb,"{\"id\":");srv_buf_json_str(cb,slug,slug_len);srv_buf_text(cb,"}");
+                    srv_sse_broadcast_raw(0,1,"catalog_update",load64(cb),load64(cb+8));
+                    srv_buf_free(cb);
+                    let rb=srv_buf_new(64);srv_buf_text(rb,"{\"ok\":true}");
+                    srv_send_json(fd,"200 OK",load64(rb),load64(rb+8),deadline);
+                    srv_buf_free(rb);
+                }else {
+                    srv_send_error(fd,"500 Internal Server Error","Thumbnail save failed",deadline);
+                }
+            }
+        }else if srv_eq(sub,"/duplicate") && srv_eq(m_str,"POST") {
+            srv_handle_duplicate(fd,db,table,meta_table,slug,query_ptr,query_len,deadline);
+        }else if load8(sub) {
+            srv_send_error(fd,"404 Not Found","Unknown project endpoint",deadline);
         }else if srv_eq(m_str,"GET") {
-            srv_handle_get_project(fd,db,table,slug,deadline);
+            srv_handle_get_project(fd,db,table,meta_table,slug,deadline);
         }else if srv_eq(m_str,"PUT") || srv_eq(m_str,"POST") {
             let name_buf=srv_buf_new(128);
             if !srv_extract_query_name(query_ptr,query_len,name_buf) {
@@ -508,32 +1304,82 @@ fn srv_handle_client(fd,db,table,web_dir) {
                 srv_buf_append(name_buf,slug,slug_len);
                 srv_buf_text(name_buf,".pcad");
             }
+            let auth_b=srv_buf_new(64);let lbl_b=srv_buf_new(128);let cid_b=srv_buf_new(64);
+            let dom_b=srv_buf_new(32);let sum_b=srv_buf_new(128);
+            let desc_b=srv_buf_new(256);let tags_b=srv_buf_new(128);
+            srv_extract_header(hdr_ptr,hdr_end,"X-Author",auth_b);
+            srv_extract_header(hdr_ptr,hdr_end,"X-Edit-Label",lbl_b);
+            srv_extract_header(hdr_ptr,hdr_end,"X-Client-Id",cid_b);
+            srv_extract_header(hdr_ptr,hdr_end,"X-Project-Domain",dom_b);
+            srv_extract_header(hdr_ptr,hdr_end,"X-Project-Summary",sum_b);
+            srv_extract_header(hdr_ptr,hdr_end,"X-Project-Description",desc_b);
+            srv_extract_header(hdr_ptr,hdr_end,"X-Project-Tags",tags_b);
+
             let updated=srv_upsert_project(db,table,slug,load64(name_buf),body_ptr,content_len);
             if !updated {
                 srv_send_error(fd,"500 Internal Server Error",flexdb_error(db),deadline);
             }else {
-                let resp=srv_buf_new(256);
+                let rev=srv_upsert_meta(db,meta_table,slug,load64(desc_b),load64(tags_b),load64(dom_b),load64(sum_b),load64(auth_b),load64(lbl_b),1,0,0);
+                if rev<=0 {rev=1;}
+                srv_activity_push(slug,rev,updated,load64(auth_b),load64(lbl_b),load64(cid_b));
+
+                // Broadcast live doc_update to room SSE subscribers + catalog_update globally
+                let ev=srv_buf_new(512);
+                srv_buf_text(ev,"{\"id\":");srv_buf_json_str(ev,slug,slug_len);
+                srv_buf_text(ev,",\"name\":");srv_buf_json_str(ev,load64(name_buf),load64(name_buf+8));
+                srv_buf_text(ev,",\"revision\":");srv_buf_int(ev,rev);
+                srv_buf_text(ev,",\"updatedAt\":");srv_buf_int(ev,updated);
+                srv_buf_text(ev,",\"sizeBytes\":");srv_buf_int(ev,content_len);
+                let ap=load64(auth_b);if !load8(ap) {ap="You";}
+                let lp=load64(lbl_b);if !load8(lp) {lp="Updated";}
+                srv_buf_text(ev,",\"author\":");srv_buf_json_str(ev,ap,srv_len(ap));
+                srv_buf_text(ev,",\"label\":");srv_buf_json_str(ev,lp,srv_len(lp));
+                srv_buf_text(ev,",\"clientId\":");srv_buf_json_str(ev,load64(cid_b),load64(cid_b+8));
+                srv_buf_text(ev,",\"activity\":");srv_append_activity_json(ev,slug);
+                srv_buf_text(ev,"}");
+                srv_sse_broadcast_raw(slug,0,"doc_update",load64(ev),load64(ev+8));
+                srv_sse_broadcast_raw(0,1,"catalog_update",load64(ev),load64(ev+8));
+                srv_buf_free(ev);
+
+                let resp=srv_buf_new(512);
                 srv_buf_text(resp,"{\"ok\":true,\"id\":");
                 srv_buf_json_str(resp,slug,slug_len);
                 srv_buf_text(resp,",\"name\":");
                 srv_buf_json_str(resp,load64(name_buf),load64(name_buf+8));
+                srv_buf_text(resp,",\"revision\":");srv_buf_int(resp,rev);
                 srv_buf_text(resp,",\"updatedAt\":");srv_buf_int(resp,updated);
                 srv_buf_text(resp,",\"sizeBytes\":");srv_buf_int(resp,content_len);
+                srv_buf_text(resp,",\"author\":");srv_buf_json_str(resp,ap,srv_len(ap));
+                srv_buf_text(resp,",\"lastLabel\":");srv_buf_json_str(resp,lp,srv_len(lp));
                 srv_buf_text(resp,"}");
                 srv_send_json(fd,"200 OK",load64(resp),load64(resp+8),deadline);
                 srv_buf_free(resp);
             }
-            srv_buf_free(name_buf);
+            srv_buf_free(name_buf);srv_buf_free(auth_b);srv_buf_free(lbl_b);srv_buf_free(cid_b);
+            srv_buf_free(dom_b);srv_buf_free(sum_b);srv_buf_free(desc_b);srv_buf_free(tags_b);
         }else if srv_eq(m_str,"DELETE") {
-            let del=srv_delete_project(db,table,slug);
+            let del=srv_delete_project(db,table,meta_table,slug);
             if del==0 {srv_send_error(fd,"404 Not Found","Project not found",deadline);}
             else if del<0 {srv_send_error(fd,"500 Internal Server Error",flexdb_error(db),deadline);}
             else {
+                let cb=srv_buf_new(128);srv_buf_text(cb,"{\"id\":");srv_buf_json_str(cb,slug,slug_len);srv_buf_text(cb,"}");
+                srv_sse_broadcast_raw(0,1,"catalog_update",load64(cb),load64(cb+8));
+                srv_buf_free(cb);
                 let msg="{\"ok\":true}";
                 srv_send_json(fd,"200 OK",msg,srv_len(msg),deadline);
             }
         }else {
             srv_send_error(fd,"405 Method Not Allowed","Method not allowed",deadline);
+        }
+        srv_buf_free(slug_buf);
+    }else if srv_eq(m_str,"GET") && (srv_eq(p_str,"/project") || srv_eq(p_str,"/project/") || srv_starts_with(p_str,"/project/")) {
+        let rest=p_str+9;let rest_len=0;
+        if p_len>9 {rest_len=p_len-9;}
+        if rest_len>0 && load8(rest+rest_len-1)==47 {rest_len=rest_len-1;}
+        if rest_len==0 || srv_slug_valid(rest,rest_len) {
+            srv_handle_static(fd,web_dir,"/index.html",deadline);
+        }else {
+            srv_send_error(fd,"404 Not Found","Not found",deadline);
         }
     }else if srv_eq(m_str,"GET") {
         srv_handle_static(fd,web_dir,p_str,deadline);
@@ -544,10 +1390,10 @@ fn srv_handle_client(fd,db,table,web_dir) {
     srv_buf_free(method);
     srv_buf_free(path);
     srv_buf_free(req);
-    return 1;
+    return ret_code;
 }
 
-fn srv_seed_file(db,table,seed_path) {
+fn srv_seed_file(db,table,meta_table,seed_path) {
     let fd=syscall(2,seed_path,0x80000,0,0,0,0);
     if fd<0 {return 0;}
     let st=alloc(144);let size=0;
@@ -576,6 +1422,9 @@ fn srv_seed_file(db,table,seed_path) {
     if load64(slug_buf+8)==0 {srv_buf_text(slug_buf,"starter");}
     if !srv_find_rowid(db,table,load64(slug_buf)) {
         srv_upsert_project(db,table,load64(slug_buf),base,buf,at);
+        let dom="3d";
+        if srv_ci_contains(load64(slug_buf),load64(slug_buf+8),"puppybot",8) {dom="3d+pcb";}
+        srv_upsert_meta(db,meta_table,load64(slug_buf),"", "",dom,"Seeded project","Seed","Initial seed",0,0,0);
     }
     srv_buf_free(slug_buf);
     syscall(11,buf,size,0,0,0,0);
@@ -587,7 +1436,6 @@ fn main(argc,argv) {
     let port="8080";
     let db_path="workdir/puppycad.flexdb";
     let web_dir="workdir/flexscript/web";
-    let seed_path=0;
 
     let i=1;
     while i+1<argc {
@@ -596,8 +1444,12 @@ fn main(argc,argv) {
         else if srv_eq(flag,"--port") {port=val;}
         else if srv_eq(flag,"--db") {db_path=val;}
         else if srv_eq(flag,"--web") {web_dir=val;}
-        else if srv_eq(flag,"--seed") {seed_path=val;}
         i=i+2;
+    }
+
+    if !srv_hub_init() {
+        syscall(1,2,"Multiplayer hub init failed\n",28,0,0,0);
+        return 1;
     }
 
     let db=open_flexdb(db_path);
@@ -609,12 +1461,19 @@ fn main(argc,argv) {
         return 1;
     }
     let table=srv_ensure_projects_table(db);
-    if !table {
-        syscall(1,2,"Failed to initialize FlexDB projects table\n",43,0,0,0);
+    let meta_table=srv_ensure_meta_table(db);
+    if !table || !meta_table {
+        syscall(1,2,"Failed to initialize FlexDB projects tables\n",44,0,0,0);
         close_flexdb(db);
         return 1;
     }
-    if seed_path {srv_seed_file(db,table,seed_path);}
+
+    i=1;
+    while i+1<argc {
+        let flag=load64(argv+i*8);let val=load64(argv+(i+1)*8);
+        if srv_eq(flag,"--seed") {srv_seed_file(db,table,meta_table,val);}
+        i=i+2;
+    }
 
     let listener=tcp_listen(host,port,64);
     if listener<0 {
@@ -630,15 +1489,82 @@ fn main(argc,argv) {
     srv_buf_text(banner,port);
     srv_buf_text(banner," (db=");
     srv_buf_text(banner,db_path);
-    srv_buf_text(banner,")\n");
+    srv_buf_text(banner,", multiplayer=sse)\n");
     syscall(1,1,load64(banner),load64(banner+8),0,0,0);
     srv_buf_free(banner);
 
+    let pfds=alloc(70*8);
+    let sse_slot_map=alloc(70*8);
+    let tmp_probe=alloc(64);
+    let last_housekeep=srv_now_ms();
+
     while 1 {
-        let client=tcp_accept(listener,net_now()+60000);
-        if client>=0 {
-            srv_handle_client(client,db,table,web_dir);
-            tcp_close(client);
+        let nfds=1;
+        store64(pfds,(listener&0xffffffff)|(1<<32));
+        store64(sse_slot_map,-1);
+        let si=0;
+        while si<64 {
+            let s=srv_sse+si*256;
+            if load64(s) {
+                let sfd=load64(s+8);
+                store64(pfds+nfds*8,(sfd&0xffffffff)|(1<<32));
+                store64(sse_slot_map+nfds*8,si);
+                nfds=nfds+1;
+            }
+            si=si+1;
+        }
+        let pr=syscall(7,pfds,nfds,250,0,0,0);
+        if pr>0 {
+            let lrev=(load64(pfds)>>48)&0xffff;
+            if lrev&1 {
+                let acc_more=1;
+                while acc_more {
+                    let client=syscall(288,listener,0,0,0x80800,0,0);
+                    if client>=0 {
+                        let rc=srv_handle_client(client,db,table,meta_table,web_dir);
+                        if rc!=2 {tcp_close(client);}
+                    }else {acc_more=0;}
+                }
+            }
+            let k=1;
+            while k<nfds {
+                let rev=(load64(pfds+k*8)>>48)&0xffff;
+                if rev {
+                    let slot=load64(sse_slot_map+k*8);
+                    let s=srv_sse+slot*256;
+                    let sfd=load64(s+8);
+                    let n=syscall(45,sfd,tmp_probe,64,0x40,0,0);
+                    if n<=0 && n!=-11 && n!=-4 {
+                        store64(s,0);
+                        tcp_close(sfd);
+                        srv_peer_remove_fd(sfd);
+                    }else if rev&24 {
+                        store64(s,0);
+                        tcp_close(sfd);
+                        srv_peer_remove_fd(sfd);
+                    }
+                }
+                k=k+1;
+            }
+        }
+        let now=srv_now_ms();
+        if now-last_housekeep>=5000 {
+            last_housekeep=now;
+            srv_peer_expire(now);
+            let pi=0;
+            while pi<64 {
+                let s=srv_sse+pi*256;
+                if load64(s) && now-load64(s+24)>=15000 {
+                    store64(s+24,now);
+                    if !srv_send_nonblock(load64(s+8),": ping\n\n",8) {
+                        let sfd=load64(s+8);
+                        store64(s,0);
+                        tcp_close(sfd);
+                        srv_peer_remove_fd(sfd);
+                    }
+                }
+                pi=pi+1;
+            }
         }
     }
     close_flexdb(db);

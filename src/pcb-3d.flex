@@ -2225,8 +2225,8 @@ fn puppy_pcb3d_event(event,project,px,py,pw,ph) {
         }
         if code==GUI_KEY_UP_ARROW {return puppy_camera_rotate(0,8000);}
         if code==GUI_KEY_DOWN_ARROW {return puppy_camera_rotate(0,-8000);}
-        if code==GUI_KEY_LEFT {return puppy_camera_rotate(-8000,0);}
-        if code==GUI_KEY_RIGHT {return puppy_camera_rotate(8000,0);}
+        if code==GUI_KEY_LEFT {return puppy_camera_rotate(-15000,0);}
+        if code==GUI_KEY_RIGHT {return puppy_camera_rotate(15000,0);}
         return 1;
     }
 

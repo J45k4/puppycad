@@ -1581,15 +1581,6 @@ fn puppy_bar_chamfer(rgb,w,x,width,label,active) {
     if active {puppy_bar_rect(rgb,w,x,66,width,2,143,217,184);}
     return puppy_bar_text(rgb,w,x+23,60,label,x+width-3);
 }
-fn puppy_value_button_hit(project,x) {
-    if puppy_draft || puppy_empty {return 0;}
-    let left=12;
-    if puppy_isolated {left=left+96;}
-    if !puppy_sketch {left=left+86;}
-    let compact=puppy_workspace_toolbar_compact(project,gui_width(load64(puppy_device)));
-    if !compact && !puppy_sketch && !puppy_empty {left=left+76;}
-    return x>=left && x<left+76 && puppy_active_field(project);
-}
 fn puppy_action_bar(rows,rgb,w,click) {
     let count=cg_count(rows);if !count {return 1;}let width=puppy_limit((w-16)/count-8,1,112);
     let x=12;let i=0;
@@ -1827,10 +1818,6 @@ fn puppy_toolbar_build(w) {
     }
     if !compact && puppy_draft {
         puppy_bar_rect(rgb,w,12,6,76,28,45,64,67);puppy_bar_text(rgb,w,20,25,"Revolve",88);title_x=98;
-    }
-    if !compact && !is_part && puppy_active_field(project) {
-        puppy_bar_rect(rgb,w,title_x,6,76,28,45,64,67);puppy_bar_text(rgb,w,title_x+8,25,"Set value",title_x+76);
-        title_x=title_x+86;
     }
     let status_edge=w-54;
     if cad_project_is_studio(project) {

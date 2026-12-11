@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PUPPYCAD = ROOT / "workdir/flexscript/puppycad"
 PRETTY = ROOT / "workdir/puppybot-designs/cm5-stack/PuppyBot.pretty"
 SHOT_2D = ROOT / "workdir/pcb-4layer-2d.png"
+SHOT_2D_ZOOM = ROOT / "workdir/pcb-2d-closeup-zoom.png"
 SHOT_3D = ROOT / "workdir/pcb-4layer-3d.png"
 
 
@@ -66,6 +67,33 @@ def wait_for_x11(server: subprocess.Popen[bytes], display: str, auth: Path) -> N
             raise RuntimeError("Xvfb exited early")
         time.sleep(0.05)
     raise RuntimeError("Xvfb timeout")
+
+
+def scroll_wheel(x: int, y: int, button: int, count: int) -> None:
+    xlib = C.CDLL("libX11.so.6")
+    xtest = C.CDLL("libXtst.so.6")
+    xlib.XOpenDisplay.argtypes = [C.c_char_p]
+    xlib.XOpenDisplay.restype = C.c_void_p
+    xlib.XDefaultRootWindow.argtypes = [C.c_void_p]
+    xlib.XDefaultRootWindow.restype = C.c_ulong
+    xlib.XWarpPointer.argtypes = [C.c_void_p, C.c_ulong, C.c_ulong, C.c_int, C.c_int, C.c_uint, C.c_uint, C.c_int, C.c_int]
+    xlib.XSync.argtypes = [C.c_void_p, C.c_int]
+    xlib.XCloseDisplay.argtypes = [C.c_void_p]
+    xtest.XTestFakeButtonEvent.argtypes = [C.c_void_p, C.c_uint, C.c_int, C.c_ulong]
+    conn = xlib.XOpenDisplay(None)
+    assert conn, "Failed to open X11 display for wheel test"
+    try:
+        root = xlib.XDefaultRootWindow(conn)
+        xlib.XWarpPointer(conn, 0, root, 0, 0, 0, 0, x, y)
+        xlib.XSync(conn, 0)
+        for _ in range(count):
+            xtest.XTestFakeButtonEvent(conn, button, 1, 0)
+            xtest.XTestFakeButtonEvent(conn, button, 0, 0)
+            xlib.XSync(conn, 0)
+            time.sleep(0.02)
+        time.sleep(0.2)
+    finally:
+        xlib.XCloseDisplay(conn)
 
 
 def drc_codes(mcp: McpClient) -> tuple[dict, set[str]]:
@@ -199,6 +227,22 @@ def run() -> None:
                 {"op": "open_pcb", "open": True, "view": "2d", "fit": True},
             ]})
             mcp.call("cad_screenshot", {"out": str(SHOT_2D)})
+
+            # Verify 2D PCB wheel scroll-in goes well past the old 355% cap (up to 5000%) and zooms back out cleanly
+            st_2d_0, _ = mcp.call("cad_status", {})
+            z0 = st_2d_0.get("pcb2d", {}).get("zoomPercent", 0)
+            assert 10 <= z0 <= 1333, f"Expected initial fitted 2D PCB zoomPercent, got: {st_2d_0}"
+            scroll_wheel(625, 410, 4, 28)
+            st_2d_1, _ = mcp.call("cad_status", {})
+            z1 = st_2d_1.get("pcb2d", {}).get("zoomPercent", 0)
+            assert z1 > 1500 and z1 <= 5000, f"Expected deep 2D PCB scroll-in zoom >1500%..5000%, got: {st_2d_1}"
+            mcp.call("cad_screenshot", {"out": str(SHOT_2D_ZOOM)})
+            assert SHOT_2D_ZOOM.exists() and SHOT_2D_ZOOM.stat().st_size > 0
+            scroll_wheel(625, 410, 5, 10)
+            st_2d_2, _ = mcp.call("cad_status", {})
+            z2 = st_2d_2.get("pcb2d", {}).get("zoomPercent", 0)
+            assert z2 < z1, f"Expected 2D PCB scroll-out to decrease zoom ({z1} -> {z2})"
+
             mcp.call("cad_apply", {"ops": [
                 {"op": "open_pcb", "open": True, "view": "3d", "preset": "iso"},
             ]})

@@ -249,7 +249,7 @@ fn puppy_design_drag_try_arm(x,y) {
     if puppy_assembly_choice_kind || !puppy_design_open {return 0;}
     let w=puppy_design_width();let h=gui_height(load64(puppy_device))-76;
     if y<72 || (y>=h-36 && y<h-9) {return 0;}
-    let project=cad_project_open(puppy_history+24);
+    let project=puppy_project_ro();
     if cad_project_is_studio(project) {return 0;}
     let has_asm=puppy_design_has_assembly(project);
     let has_folder=puppy_design_has_folder(project);

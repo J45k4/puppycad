@@ -726,7 +726,30 @@ fn puppy_sch_open_or_generate(project) {
 }
 
 // --- 2D Graphics Primitives ---
+fn puppy_sch_isqrt(n) {
+    if n<=0 {return 0;}
+    let x=n;
+    let y=(x+1)/2;
+    let k=0;
+    while y<x && k<48 {
+        x=y;
+        y=(x+n/x)/2;
+        k=k+1;
+    }
+    return x;
+}
+
+fn puppy_sch_outcode(x,y,xmin,ymin,xmax,ymax) {
+    let c=0;
+    if x<xmin {c=c|1;}
+    else if x>xmax {c=c|2;}
+    if y<ymin {c=c|4;}
+    else if y>ymax {c=c|8;}
+    return c;
+}
+
 fn puppy_sch_line(rgb,w,h,clip_x0,clip_y0,clip_x1,clip_y1,x0,y0,x1,y1,th,r,g,b) {
+    if clip_x1<=clip_x0 || clip_y1<=clip_y0 {return 0;}
     if y0==y1 {
         if x1<x0 {let t=x0;x0=x1;x1=t;}
         if y0+th<clip_y0 || y0-th>=clip_y1 || x1<clip_x0 || x0>=clip_x1 {return 0;}
@@ -741,6 +764,102 @@ fn puppy_sch_line(rgb,w,h,clip_x0,clip_y0,clip_x1,clip_y1,x0,y0,x1,y1,th,r,g,b) 
         let lx=puppy_limit(x0-th/2,clip_x0,clip_x1);let rx=puppy_limit(x0-th/2+th,clip_x0,clip_x1);
         return puppy_ui_rect(rgb,w,h,lx,ty,rx-lx,by-ty,r,g,b);
     }
+    let pad=th/2+2;
+    let lx0=x0;let lx1=x1;if x1<x0 {lx0=x1;lx1=x0;}
+    let ly0=y0;let ly1=y1;if y1<y0 {ly0=y1;ly1=y0;}
+    if lx1+pad<clip_x0 || lx0-pad>=clip_x1 || ly1+pad<clip_y0 || ly0-pad>=clip_y1 {return 0;}
+
+    if th>=3 {
+        let dx=x1-x0;let dy=y1-y0;
+        let len=puppy_sch_isqrt(dx*dx+dy*dy);
+        if len<=0 {
+            let rx=puppy_limit(x0-th/2,clip_x0,clip_x1);let rx1=puppy_limit(x0-th/2+th,clip_x0,clip_x1);
+            let ry=puppy_limit(y0-th/2,clip_y0,clip_y1);let ry1=puppy_limit(y0-th/2+th,clip_y0,clip_y1);
+            if rx1>rx && ry1>ry {return puppy_ui_rect(rgb,w,h,rx,ry,rx1-rx,ry1-ry,r,g,b);}
+            return 0;
+        }
+        let r16=th*8;
+        let nx16=(-dy*r16)/len;
+        let ny16=(dx*r16)/len;
+        let ax=x0*16+8-nx16;let ay=y0*16+8-ny16;
+        let bx=x0*16+8+nx16;let by=y0*16+8+ny16;
+        let cx=x1*16+8+nx16;let cy=y1*16+8+ny16;
+        let ex=x1*16+8-nx16;let ey=y1*16+8-ny16;
+        let sy0=ly0-pad;if sy0<clip_y0 {sy0=clip_y0;}
+        let sy1=ly1+pad;if sy1>=clip_y1 {sy1=clip_y1-1;}
+        let px32=(r&255)|((g&255)<<8)|((b&255)<<16)|(255<<24);
+        let px64=px32|(px32<<32);
+        let clip_x0_16=clip_x0*16;
+        let clip_x1_16=clip_x1*16;
+        let clip_xm_16=(clip_x1-1)*16;
+        let py=sy0;
+        while py<=sy1 {
+            let y16=py*16+8;
+            let have=0;let xmin16=0;let xmax16=0;
+            let ei=0;
+            while ei<4 {
+                let ux=ax;let uy=ay;let vx=bx;let vy=by;
+                if ei==1 {ux=bx;uy=by;vx=cx;vy=cy;}
+                else if ei==2 {ux=cx;uy=cy;vx=ex;vy=ey;}
+                else if ei==3 {ux=ex;uy=ey;vx=ax;vy=ay;}
+                if (uy<=y16 && y16<=vy) || (vy<=y16 && y16<=uy) {
+                    if uy==vy {
+                        if !have {xmin16=ux;xmax16=ux;have=1;}
+                        if ux<xmin16 {xmin16=ux;}if ux>xmax16 {xmax16=ux;}
+                        if vx<xmin16 {xmin16=vx;}if vx>xmax16 {xmax16=vx;}
+                    }else {
+                        let ix=ux+((vx-ux)*(y16-uy))/(vy-uy);
+                        if !have {xmin16=ix;xmax16=ix;have=1;}
+                        else {if ix<xmin16 {xmin16=ix;}if ix>xmax16 {xmax16=ix;}}
+                    }
+                }
+                ei=ei+1;
+            }
+            if have && xmax16>=clip_x0_16 && xmin16<clip_x1_16 {
+                let sx0=clip_x0;
+                if xmin16>clip_x0_16 {sx0=xmin16/16;}
+                let sx1=clip_x1-1;
+                if xmax16<clip_xm_16 {sx1=xmax16/16;}
+                if sx1>=sx0 {
+                    let p=rgb+(py*w+sx0)*4;
+                    let end=rgb+(py*w+sx1+1)*4;
+                    let end8=end-7;
+                    while p<end8 {store64(p,px64);p=p+8;}
+                    if p<end {store8(p,r);store8(p+1,g);store8(p+2,b);store8(p+3,255);}
+                }
+            }
+            py=py+1;
+        }
+        return 1;
+    }
+
+    let cxmin=clip_x0-pad;let cxmax=clip_x1-1+pad;
+    let cymin=clip_y0-pad;let cymax=clip_y1-1+pad;
+    let oc0=puppy_sch_outcode(x0,y0,cxmin,cymin,cxmax,cymax);
+    let oc1=puppy_sch_outcode(x1,y1,cxmin,cymin,cxmax,cymax);
+    let it=0;
+    while (oc0|oc1)!=0 && (oc0&oc1)==0 && it<8 {
+        let oc=oc0;if oc1>oc0 {oc=oc1;}
+        let nx=0;let ny=0;
+        if oc&8 {
+            nx=x0+((x1-x0)*(cymax-y0))/(y1-y0);
+            ny=cymax;
+        }else if oc&4 {
+            nx=x0+((x1-x0)*(cymin-y0))/(y1-y0);
+            ny=cymin;
+        }else if oc&2 {
+            ny=y0+((y1-y0)*(cxmax-x0))/(x1-x0);
+            nx=cxmax;
+        }else {
+            ny=y0+((y1-y0)*(cxmin-x0))/(x1-x0);
+            nx=cxmin;
+        }
+        if oc==oc0 {x0=nx;y0=ny;oc0=puppy_sch_outcode(x0,y0,cxmin,cymin,cxmax,cymax);}
+        else {x1=nx;y1=ny;oc1=puppy_sch_outcode(x1,y1,cxmin,cymin,cxmax,cymax);}
+        it=it+1;
+    }
+    if (oc0&oc1)!=0 {return 0;}
+
     let dx=cg_abs(x1-x0);let sx=1;if x0>x1 {sx=-1;}
     let dy=-cg_abs(y1-y0);let sy=1;if y0>y1 {sy=-1;}
     let err=dx+dy;
@@ -1285,7 +1404,7 @@ fn puppy_sch_str_add(strbuf,s) {
 fn puppy_sch_ensure_cache(project) {
     if puppy_sch_c_gen==puppy_doc_gen && puppy_sch_c_sidx==puppy_sch_sheet_idx {return 1;}
     puppy_sch_cache_free();
-    if !project {project=cad_project_open(puppy_history+24);}
+    if !project {project=puppy_project_ro();}
     if !project {return 0;}
     puppy_sch_c_gen=puppy_doc_gen;
     puppy_sch_c_sidx=puppy_sch_sheet_idx;
@@ -1473,7 +1592,7 @@ fn puppy_sch_ensure_hi(project,insp_on) {
     puppy_sch_hi_gen=puppy_doc_gen;puppy_sch_hi_insp=insp_on;
     puppy_sch_hi_tab=puppy_netlist_tab;puppy_sch_hi_sel=puppy_netlist_sel_idx;
     if !insp_on {return 1;}
-    if !project {project=cad_project_open(puppy_history+24);}
+    if !project {project=puppy_project_ro();}
     if !project {return 1;}
     let elec=puppy_netlist_electrical(project);
     let erc=puppy_netlist_check(project);
@@ -1728,7 +1847,7 @@ fn puppy_sch_draw(w,h) {
         let ch_rgb=puppy_ui_framebuffer(pw*ch_h*4);if !ch_rgb {return 0;}
         if insp_on {
             puppy_ui_rect(ch_rgb,pw,ch_h,0,0,pw,ch_h,18,27,31);
-            let project=cad_project_open(puppy_history+24);
+            let project=puppy_project_ro();
             let elec=puppy_netlist_electrical(project);
             let erc=puppy_netlist_check(project);
             let list_w=puppy_netlist_list_width(pw);

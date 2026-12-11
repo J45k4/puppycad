@@ -117,6 +117,32 @@ fn puppy_write_field(project,field,value) {
         mesh=cad_project_mesh(updated);
     }else if m_eq(j_string(cad_project_item(project),"type"),"assembly") {
         let owner=0;let id=j_string(target,"mateId");let slot=puppy_placement_slot;
+        let ro_doc=puppy_project_ro();
+        if slot<0 && ro_doc && ro_doc==puppy_ro_doc {
+            let orig_item=cad_project_item(ro_doc);
+            if orig_item && m_eq(j_string(orig_item,"type"),"assembly") {
+                let fast_id=id;
+                if puppy_selected_mate {fast_id=j_string(target,"id");}
+                let new_data=puppy_couplings_eval_data_clone(j_get(orig_item,"data"),fast_id,value);
+                if new_data {
+                    let new_poses=pc_assembly_poses(new_data);
+                    if new_poses && !cg_error && puppy_upload_rigid_commit_data(ro_doc,new_data,new_poses) {
+                        let nd_text=j_encode(new_data);
+                        if puppy_commit_assembly_data(nd_text) {
+                            let cur_doc=puppy_project_ro();
+                            puppy_cables_upload(cur_doc);
+                            if puppy_selected_mate && puppy_pick_id {
+                                let owner_name=m_slice(puppy_pick_id+24,m_len(puppy_pick_id+24));
+                                puppy_restore_mate_pick(owner_name,fast_id);
+                            }
+                            puppy_toolbar_dirty=1;
+                            return 1;
+                        }
+                    }
+                    cg_error=0;
+                }
+            }
+        }
         if slot>=0 {
             owner=m_slice(puppy_pick_id+24,m_len(puppy_pick_id+24));id=0;
             updated=cad_project_set_instance_component(project,owner,puppy_placement_group(slot),puppy_placement_axis(slot),value);

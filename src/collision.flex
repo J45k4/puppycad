@@ -28,6 +28,8 @@ global puppy_col_safe_x=0;
 global puppy_col_safe_y=0;
 global puppy_col_safe_z=0;
 global puppy_col_deadline=0;
+global puppy_col_pi_stack=0;
+global puppy_col_ns_buf=0;
 global puppy_col_timed_out=0;
 
 fn puppy_col_free() {
@@ -423,7 +425,8 @@ fn puppy_col_point_inside(px,py,pz,tris,bvh,root,tx,ty,tz) {
     let inv_dx=f64_div(0x3ff0000000000000,dx);
     let inv_dy=f64_div(0x3ff0000000000000,dy);
     let inv_dz=f64_div(0x3ff0000000000000,dz);
-    let stack=m_take(64*8);
+    if !puppy_col_pi_stack {puppy_col_pi_stack=alloc(512);}
+    let stack=puppy_col_pi_stack;
     store64(stack,root);let sp=1;let hits=0;
     while sp>0 {
         sp=sp-1;
@@ -1085,10 +1088,10 @@ fn puppy_col_nearest_surface(px_mm,py_mm,pz_mm,tris,bvh,root,max_dist_mm,out_pt_
     let pz_nm=f64_to_i64_round(f64_mul(pz_mm,mil));
     let r_nm=f64_to_i64_round(f64_mul(max_dist_mm,mil))+1000;
 
-    let mark=m_mark();
-    let p=m_take(24);store64(p,px_mm);store64(p+8,py_mm);store64(p+16,pz_mm);
-    let a=m_take(24);let b=m_take(24);let c=m_take(24);let q=m_take(24);
-    let stack=m_take(64*8);
+    if !puppy_col_ns_buf {puppy_col_ns_buf=alloc(1024);}
+    let p=puppy_col_ns_buf;store64(p,px_mm);store64(p+8,py_mm);store64(p+16,pz_mm);
+    let a=puppy_col_ns_buf+24;let b=puppy_col_ns_buf+48;let c=puppy_col_ns_buf+72;let q=puppy_col_ns_buf+96;
+    let stack=puppy_col_ns_buf+128;
     store64(stack,root);let sp=1;
 
     while sp>0 {
@@ -1153,6 +1156,5 @@ fn puppy_col_nearest_surface(px_mm,py_mm,pz_mm,tris,bvh,root,max_dist_mm,out_pt_
             }
         }
     }
-    m_reset(mark);
     return found;
 }

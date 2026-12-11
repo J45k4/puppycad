@@ -153,6 +153,8 @@ export function createWebGpuBackend({
     let depthTexture = null;
     let depthWidth = 0;
     let depthHeight = 0;
+    let curTexWidth = 0;
+    let curTexHeight = 0;
 
     let frameActive = false;
     let clearColor = { r: 0.94, g: 0.95, b: 0.97, a: 1.0 };
@@ -190,13 +192,16 @@ export function createWebGpuBackend({
 
     function ensurePass() {
         if (pass) return pass;
-        const w = Math.max(1, canvas.width);
-        const h = Math.max(1, canvas.height);
+        const curTex = context.getCurrentTexture();
+        const w = Math.max(1, curTex.width);
+        const h = Math.max(1, curTex.height);
+        curTexWidth = w;
+        curTexHeight = h;
         ensureDepthTexture(w, h);
         if (!encoder) {
             encoder = device.createCommandEncoder();
         }
-        const colorView = context.getCurrentTexture().createView();
+        const colorView = curTex.createView();
         pass = encoder.beginRenderPass({
             colorAttachments: [{
                 view: colorView,
@@ -217,8 +222,8 @@ export function createWebGpuBackend({
 
     function applyViewport() {
         if (!pass) return;
-        const cw = Math.max(1, canvas.width);
-        const ch = Math.max(1, canvas.height);
+        const cw = curTexWidth || Math.max(1, canvas.width);
+        const ch = curTexHeight || Math.max(1, canvas.height);
         const w = vpW > 0 ? vpW : cw;
         const h = vpH > 0 ? vpH : ch;
         const x = Math.max(0, Math.min(cw - 1, vpX));
@@ -228,13 +233,14 @@ export function createWebGpuBackend({
         pass.setViewport(x, yTop, clampedW, clampedH, 0, 1);
     }
 
-    function getPipeline(prog, vao, topology, isPointQuad) {
+    function getPipeline(prog, vao, topology, isPointQuad, isIndexedLoop = false) {
         const layoutKey = vao ? vao.layoutKey : "none";
         const key = [
             prog.id,
             layoutKey,
             topology,
             isPointQuad ? "ptq" : "std",
+            isIndexedLoop ? "loop" : "noloop",
             state.blend,
             state.depthTest,
             state.depthWrite,
@@ -296,6 +302,7 @@ export function createWebGpuBackend({
             },
             primitive: {
                 topology: effectiveTopology,
+                stripIndexFormat: isIndexedLoop ? "uint32" : undefined,
                 frontFace: state.frontCcw ? "ccw" : "cw",
                 cullMode: (state.cull && isTriangle) ? "back" : "none",
             },
@@ -695,7 +702,7 @@ export function createWebGpuBackend({
             }
 
             const p = ensurePass();
-            const pipe = getPipeline(prog, vao, topology, isPointQuad);
+            const pipe = getPipeline(prog, vao, topology, isPointQuad, mode === 2);
             p.setPipeline(pipe);
             const bg = buildBindGroup(prog, isPointQuad, vpOffset);
             if (bg) p.setBindGroup(0, bg);

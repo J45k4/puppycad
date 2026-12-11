@@ -685,7 +685,7 @@ fn puppy_draft_enter_3d(project) {
     if puppy_sketch_ctx_solid_count && puppy_sketch_ctx_radius>puppy_radius {puppy_radius=puppy_sketch_ctx_radius;}
     let h=gui_height(load64(puppy_device));
     let dist=puppy_limit((h-76)*950/puppy_draft_scale,5,2000);
-    puppy_zoom=puppy_limit(dist*100/puppy_radius,12,2000);
+    puppy_zoom=puppy_limit(dist*100/puppy_radius,12,20000);
     puppy_draft_3d=1;puppy_draft_panning=0;puppy_planes_dirty=1;
     return 1;
 }

@@ -956,7 +956,7 @@ fn puppy_bom_filtered_rows(bom,flt) {
 
 fn puppy_bom_ensure_cache(project) {
     if !puppy_bom_cache_json || puppy_bom_cache_gen!=puppy_doc_gen {
-        if !project {project=cad_project_open(puppy_history+24);}
+        if !project {project=puppy_project_ro();}
         if !project {return 0;}
         let bom=puppy_bom_build(project,"");
         if puppy_bom_cache_json {puppy_drop(puppy_bom_cache_json);}

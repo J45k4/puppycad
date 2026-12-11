@@ -218,6 +218,12 @@ fn puppy_live_cmd_status(project) {
         j_add(cam,"panMm",puppy_live_mm_vec(load64(puppy_pan),load64(puppy_pan+8),load64(puppy_pan+16)));
     }
     j_add(out,"camera",cam);
+    if puppy_pcb_open && !puppy_pcb_view_3d {
+        let p2=j_object();
+        cg_j_int(p2,"zoom",puppy_pcb_zoom);
+        cg_j_int(p2,"zoomPercent",(puppy_pcb_zoom*100)/900);
+        j_add(out,"pcb2d",p2);
+    }
     let sel=j_object();
     if puppy_pick_id {cg_j_text(sel,"id",puppy_pick_id+24);}
     if puppy_selected_mate {cg_j_text(sel,"mateId",puppy_selected_mate+24);}
@@ -540,6 +546,49 @@ fn puppy_live_exec_op(doc,op,flags_out) {
     if m_eq(kind,"set_footprint_model") {return puppy_pcb_exec_set_footprint_model(doc,op,flags_out);}
     if m_eq(kind,"export_pcb_fab") {return puppy_pcb_exec_export_fab(doc,op,flags_out);}
     if m_eq(kind,"export_section") {return puppy_section_exec_op(doc,op,flags_out);}
+    if m_eq(kind,"set_section") {
+        let act=j_get(op,"active");
+        if act && !j_value(act) {
+            puppy_sec3d_clear();
+            store64(flags_out+24,1);
+            return doc;
+        }
+        let slot_node=j_get(op,"slot");
+        if slot_node {
+            let sidx=j_integer(op,"slot");
+            if sidx>=0 && sidx<PUPPY_SEC3D_MAX {puppy_sec3d_select_slot(sidx);}
+        }
+        if j_value(j_get(op,"remove")) {
+            puppy_sec3d_remove_slot(puppy_sec3d_sel);
+            store64(flags_out+24,1);
+            return doc;
+        }
+        let orig=j_get(op,"originMm");let norm=j_get(op,"normal");
+        let px=0;let py=0;let pz=0;
+        let nx=0;let ny=0;let nz=1000000;
+        if orig && j_kind(orig)==3 && cg_j_count(orig)>=3 {
+            let c0=pc_first(orig);let c1=load64(c0+24);let c2=load64(c1+24);
+            px=cg_number(c0);py=cg_number(c1);pz=cg_number(c2);
+        }
+        if norm && j_kind(norm)==3 && cg_j_count(norm)>=3 {
+            let n0=pc_first(norm);let n1=load64(n0+24);let n2=load64(n1+24);
+            nx=cg_number(n0);ny=cg_number(n1);nz=cg_number(n2);
+        }
+        let off=0;let has_off=j_get(op,"offsetMm")!=0;
+        if has_off {off=cg_number(j_get(op,"offsetMm"));}
+        if j_value(j_get(op,"add")) {
+            puppy_sec3d_add_plane(px,py,pz,nx,ny,nz,off,!has_off);
+        }else if orig || norm {
+            puppy_sec3d_begin_plane(px,py,pz,nx,ny,nz,off,!has_off);
+        }else if !puppy_sec3d_active {
+            puppy_sec3d_begin_plane(0,0,0,0,0,1000000,off,!has_off);
+        }else if has_off {
+            puppy_sec3d_set_offset(off);
+        }
+        if j_value(j_get(op,"flip")) {puppy_sec3d_flip();}
+        store64(flags_out+24,1);
+        return doc;
+    }
     if m_eq(kind,"set_appearance") {
         let want=j_string(op,"target");
         let target=0;

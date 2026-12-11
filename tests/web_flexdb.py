@@ -164,7 +164,7 @@ def cdp_run(chromium, url, out_path, tmp, backend):
                         "expression": """(() => {
                             const s = document.documentElement.dataset.status || '';
                             const b = document.documentElement.dataset.backend || '';
-                            return { status: s, backend: b };
+                            return { status: s, backend: b, pathname: window.location.pathname, search: window.location.search };
                         })()""",
                         "returnByValue": True,
                     })
@@ -179,12 +179,52 @@ def cdp_run(chromium, url, out_path, tmp, backend):
                 await asyncio.sleep(0.8)
                 shot = await call("Page.captureScreenshot", {"format": "png"})
                 out_path.write_bytes(base64.b64decode(shot["data"]))
+
+                # Verify panel-resize cursor activates on the Design Tree edge and resets inside the tree
+                await call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 254, "y": 260})
+                await asyncio.sleep(0.15)
+                edge_cur = await call("Runtime.evaluate", {
+                    "expression": "document.getElementById('puppycad-canvas').style.cursor",
+                    "returnByValue": True,
+                })
+                assert edge_cur.get("result", {}).get("value") == "ew-resize", f"Expected ew-resize on edge ({backend}): {edge_cur}"
+                await call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 100, "y": 260})
+                await asyncio.sleep(0.15)
+                tree_cur = await call("Runtime.evaluate", {
+                    "expression": "document.getElementById('puppycad-canvas').style.cursor",
+                    "returnByValue": True,
+                })
+                assert tree_cur.get("result", {}).get("value") == "default", f"Expected default in tree ({backend}): {tree_cur}"
+
+                if backend == "webgl2":
+                    # Create a new project from UI and verify it gets a random /project/<id> URL
+                    await call("Runtime.evaluate", {
+                        "expression": """(() => {
+                            document.getElementById('btn-web-menu').click();
+                            document.getElementById('btn-new').click();
+                            document.getElementById('new-project-name').value = 'My Test Robot.pcad';
+                            document.getElementById('new-project-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                        })()""",
+                    })
+                    new_path = ""
+                    for _ in range(40):
+                        await asyncio.sleep(0.2)
+                        p_res = await call("Runtime.evaluate", {
+                            "expression": "window.location.pathname",
+                            "returnByValue": True,
+                        })
+                        new_path = p_res.get("result", {}).get("value") or ""
+                        if new_path != state.get("pathname"):
+                            break
+                    assert re.match(r"^/project/[a-z][a-z0-9]{9}$", new_path), f"Expected random /project/<id>, got {new_path!r}"
+
                 return state, errors
 
         state, errors = asyncio.run(interact())
         assert state and state.get("status"), f"Timed out loading ({backend}): {state}, errors={errors}"
         assert state.get("backend") == backend, f"Expected {backend} active, got {state}, errors={errors}"
         assert not errors, f"Browser errors for {backend}: {errors}"
+        return state
     finally:
         proc.terminate()
         try:
@@ -222,9 +262,13 @@ def main():
             health = wait_for_health(base_url)
             assert health.get("ok") is True and health.get("storage") == "flexdb", health
 
-            # Static files & WASM MIME type
+            # Static files, /project/<id> SPA route & WASM MIME type
             st, hdrs, body = http_req(f"{base_url}/")
             assert st == 200 and b"puppycad-canvas" in body
+            st, hdrs, proj_body = http_req(f"{base_url}/project/qwertsadsf")
+            assert st == 200 and b"puppycad-canvas" in proj_body and b"/style.css" in proj_body and b"/app.js" in proj_body
+            st, _, _ = http_req(f"{base_url}/project/bad/extra")
+            assert st == 404
             st, hdrs, wasm_body = http_req(f"{base_url}/puppycad.wasm")
             assert st == 200 and "application/wasm" in hdrs.get("Content-Type", "")
             assert len(wasm_body) == WASM_FILE.stat().st_size
@@ -305,11 +349,15 @@ def main():
             # Headless Chromium visual + WebGL2 + WebGPU + WASM test
             chromium = shutil.which("chromium") or shutil.which("chromium-browser") or shutil.which("google-chrome")
             if chromium:
-                for backend, out_path in [("webgl2", SCREENSHOT_WEBGL2), ("webgpu", SCREENSHOT_WEBGPU)]:
-                    url = f"{base_url2}/?backend={backend}"
+                for backend, out_path, url in [
+                    ("webgl2", SCREENSHOT_WEBGL2, f"{base_url2}/project/demo?backend=webgl2"),
+                    ("webgpu", SCREENSHOT_WEBGPU, f"{base_url2}/?project=demo&backend=webgpu"),
+                ]:
                     if out_path.exists():
                         out_path.unlink()
-                    cdp_run(chromium, url, out_path, tmp, backend)
+                    state = cdp_run(chromium, url, out_path, tmp, backend)
+                    assert state.get("pathname") == "/project/demo", f"Expected /project/demo, got {state}"
+                    assert "project=" not in (state.get("search") or ""), f"Expected project query param removed, got {state}"
                     assert out_path.is_file() and out_path.stat().st_size > 25000, f"Screenshot missing or blank for {backend}"
                     print(f"Captured headless {backend} screenshot: {out_path} ({out_path.stat().st_size} bytes)")
             else:

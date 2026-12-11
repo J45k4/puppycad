@@ -2768,7 +2768,7 @@ fn puppy_pcb_fit_dims(bw,bh,pw,ph) {
     let zx=(avail_w*100000)/bw;
     let zy=(avail_h*100000)/bh;
     let z=zx;if zy<z {z=zy;}
-    z=puppy_limit(z,200,3200);
+    z=puppy_limit(z,100,12000);
     puppy_pcb_zoom=z;
     let span_w=(pw*100000)/z;
     let span_h=((ph-67)*100000)/z;
@@ -2795,7 +2795,7 @@ fn puppy_pcb_focus_box_um(x0,y0,x1,y1) {
     let zx=(avail_w*100000)/span_w;
     let zy=(avail_h*100000)/span_h;
     let z=zx;if zy<z {z=zy;}
-    z=puppy_limit(z,600,3200);
+    z=puppy_limit(z,600,12000);
     puppy_pcb_zoom=z;
     puppy_pcb_fit_pending=0;
     let vis_w=(pw*100000)/z;
@@ -3208,7 +3208,7 @@ fn puppy_pcb_hit_id(project,lx,ly,pw,ph) {
 fn puppy_pcb_ensure_cache(project) {
     if puppy_pcb_c_gen==puppy_doc_gen && puppy_pcb_c_bidx==puppy_pcb_board_idx {return 1;}
     puppy_pcb_cache_free();
-    if !project {project=cad_project_open(puppy_history+24);}
+    if !project {project=puppy_project_ro();}
     if !project {return 0;}
     puppy_pcb_c_gen=puppy_doc_gen;
     puppy_pcb_c_bidx=puppy_pcb_board_idx;
@@ -3981,12 +3981,15 @@ fn puppy_pcb_draw(w,h) {
     puppy_ui_rect(rgb,pw,ph,0,cy0,pw,cy1-cy0,16,22,25);
 
     let grid_um=5000;
-    if puppy_pcb_scale_px(1000)>=14 {grid_um=1000;}
+    if puppy_pcb_scale_px(100)>=16 {grid_um=100;}
+    else if puppy_pcb_scale_px(250)>=16 {grid_um=250;}
+    else if puppy_pcb_scale_px(500)>=14 {grid_um=500;}
+    else if puppy_pcb_scale_px(1000)>=14 {grid_um=1000;}
     else if puppy_pcb_scale_px(5000)<14 {grid_um=10000;}
     let wx_min=puppy_pcb_s2w_x(0);let wx_max=puppy_pcb_s2w_x(pw);
     let wy_min=puppy_pcb_s2w_y(ph,cy1);let wy_max=puppy_pcb_s2w_y(ph,cy0);
-    let gx0=(wx_min/grid_um)*grid_um;
-    let gy0=(wy_min/grid_um)*grid_um;
+    let gx0=(wx_min/grid_um)*grid_um-grid_um;
+    let gy0=(wy_min/grid_um)*grid_um-grid_um;
     let gx=gx0;
     while gx<=wx_max {
         let sx=puppy_pcb_w2s_x(gx);
@@ -4057,9 +4060,10 @@ fn puppy_pcb_draw(w,h) {
                         let sx1=puppy_pcb_w2s_x(load64(tr+16));let sy1=puppy_pcb_w2s_y(ph,load64(tr+24));
                         let minx=sx0;let maxx=sx1;if sx1<sx0 {minx=sx1;maxx=sx0;}
                         let miny=sy0;let maxy=sy1;if sy1<sy0 {miny=sy1;maxy=sy0;}
-                        if maxx>=-20 && minx<=pw+20 && maxy>=cy0-20 && miny<=cy1+20 {
-                            let th=puppy_pcb_scale_px(load64(tr+32));
-                            if th<2 {th=2;}
+                        let th=puppy_pcb_scale_px(load64(tr+32));
+                        if th<2 {th=2;}
+                        let tpad=th/2+8;
+                        if maxx>=-tpad && minx<=pw+tpad && maxy>=cy0-tpad && miny<=cy1+tpad {
                             let tr_r=224;let tr_g=82;let tr_b=82;
                             if tbit==2 {tr_r=72;tr_g=144;tr_b=232;}
                             else if tbit==4 {tr_r=42;tr_g=168;tr_b=178;}
@@ -4229,22 +4233,27 @@ fn puppy_pcb_draw(w,h) {
                     puppy_pcb_silk_bounds(tstr,tox,toy,tsz,tth,trot,is_b,tal,tbox);
                     let bx0=puppy_pcb_w2s_x(load64(tbox));let by1=puppy_pcb_w2s_y(ph,load64(tbox+8));
                     let bx1=puppy_pcb_w2s_x(load64(tbox+16));let by0=puppy_pcb_w2s_y(ph,load64(tbox+24));
-                    if bx1>=-40 && bx0<=pw+40 && by1>=cy0-40 && by0<=cy1+40 {
+                    let px_th=puppy_pcb_scale_px(tth);if px_th<1 {px_th=1;}
+                    let tpad=px_th+40;
+                    if bx1>=-tpad && bx0<=pw+tpad && by1>=cy0-tpad && by0<=cy1+tpad {
                         let tr=238;let tg=244;let tb=240;
                         if is_b {tr=136;tg=186;tb=232;}
                         if is_sel {tr=143;tg=236;tb=196;}
                         else if is_hov {tr=248;tg=220;tb=120;}
-                        let px_th=puppy_pcb_scale_px(tth);if px_th<1 {px_th=1;}
                         store64(tsegs+8,0);
                         let scnt=puppy_pcb_silk_segments(tstr,tox,toy,tsz,trot,is_b,tal,tsegs);
                         let sdata=m_data(tsegs);
+                        let srad=px_th/2;
                         let sk=0;
                         while sk<scnt {
                             let seg=sdata+sk*32;
-                            puppy_sch_line(rgb,pw,ph,0,cy0,pw,cy1,
-                                puppy_pcb_w2s_x(load64(seg)),puppy_pcb_w2s_y(ph,load64(seg+8)),
-                                puppy_pcb_w2s_x(load64(seg+16)),puppy_pcb_w2s_y(ph,load64(seg+24)),
-                                px_th,tr,tg,tb);
+                            let sx0=puppy_pcb_w2s_x(load64(seg));let sy0=puppy_pcb_w2s_y(ph,load64(seg+8));
+                            let sx1=puppy_pcb_w2s_x(load64(seg+16));let sy1=puppy_pcb_w2s_y(ph,load64(seg+24));
+                            if px_th>=3 && srad>=1 {
+                                puppy_pcb_fill_circle(rgb,pw,ph,0,cy0,pw,cy1,sx0,sy0,srad,tr,tg,tb);
+                                puppy_pcb_fill_circle(rgb,pw,ph,0,cy0,pw,cy1,sx1,sy1,srad,tr,tg,tb);
+                            }
+                            puppy_sch_line(rgb,pw,ph,0,cy0,pw,cy1,sx0,sy0,sx1,sy1,px_th,tr,tg,tb);
                             sk=sk+1;
                         }
                         if is_sel || is_hov {
@@ -4281,22 +4290,27 @@ fn puppy_pcb_draw(w,h) {
                     puppy_pcb_silk_bounds(rstr,rox,roy,rsz,rth,rrot,is_b,0,rbox);
                     let bx0=puppy_pcb_w2s_x(load64(rbox));let by1=puppy_pcb_w2s_y(ph,load64(rbox+8));
                     let bx1=puppy_pcb_w2s_x(load64(rbox+16));let by0=puppy_pcb_w2s_y(ph,load64(rbox+24));
-                    if bx1>=-40 && bx0<=pw+40 && by1>=cy0-40 && by0<=cy1+40 {
+                    let px_th=puppy_pcb_scale_px(rth);if px_th<1 {px_th=1;}
+                    let rpad=px_th+40;
+                    if bx1>=-rpad && bx0<=pw+rpad && by1>=cy0-rpad && by0<=cy1+rpad {
                         let rr=224;let rg=234;let rb=232;
                         if is_b {rr=126;rg=174;rb=220;}
                         if is_sel {rr=143;rg=236;rb=196;}
                         else if is_hov {rr=248;rg=220;rb=120;}
-                        let px_th=puppy_pcb_scale_px(rth);if px_th<1 {px_th=1;}
                         store64(rsegs+8,0);
                         let scnt=puppy_pcb_silk_segments(rstr,rox,roy,rsz,rrot,is_b,0,rsegs);
                         let sdata=m_data(rsegs);
+                        let srad=px_th/2;
                         let sk=0;
                         while sk<scnt {
                             let seg=sdata+sk*32;
-                            puppy_sch_line(rgb,pw,ph,0,cy0,pw,cy1,
-                                puppy_pcb_w2s_x(load64(seg)),puppy_pcb_w2s_y(ph,load64(seg+8)),
-                                puppy_pcb_w2s_x(load64(seg+16)),puppy_pcb_w2s_y(ph,load64(seg+24)),
-                                px_th,rr,rg,rb);
+                            let sx0=puppy_pcb_w2s_x(load64(seg));let sy0=puppy_pcb_w2s_y(ph,load64(seg+8));
+                            let sx1=puppy_pcb_w2s_x(load64(seg+16));let sy1=puppy_pcb_w2s_y(ph,load64(seg+24));
+                            if px_th>=3 && srad>=1 {
+                                puppy_pcb_fill_circle(rgb,pw,ph,0,cy0,pw,cy1,sx0,sy0,srad,rr,rg,rb);
+                                puppy_pcb_fill_circle(rgb,pw,ph,0,cy0,pw,cy1,sx1,sy1,srad,rr,rg,rb);
+                            }
+                            puppy_sch_line(rgb,pw,ph,0,cy0,pw,cy1,sx0,sy0,sx1,sy1,px_th,rr,rg,rb);
                             sk=sk+1;
                         }
                     }
@@ -5130,8 +5144,20 @@ fn puppy_pcb_event(event) {
     if kind==GUI_WHEEL && mx>=px && mx<px+pw && my>=py && my<py+ph {
         let lx=mx-px;let ly=my-py;
         let wx=puppy_pcb_s2w_x(lx);let wy=puppy_pcb_s2w_y(ph,ly);
-        let step=puppy_limit(puppy_pcb_zoom/8,40,400);
-        let nz=puppy_limit(puppy_pcb_zoom+gui_event_dy(event)*step,200,3200);
+        let rem=gui_event_dy(event);
+        if rem>32 {rem=32;}
+        if rem<-32 {rem=-32;}
+        let nz=puppy_pcb_zoom;
+        while rem>0 {
+            let step=puppy_limit(nz/6,40,8000);
+            nz=puppy_limit(nz+step,100,45000);
+            rem=rem-1;
+        }
+        while rem<0 {
+            let step=puppy_limit(nz/7,40,8000);
+            nz=puppy_limit(nz-step,100,45000);
+            rem=rem+1;
+        }
         if nz!=puppy_pcb_zoom {
             puppy_pcb_zoom=nz;
             puppy_pcb_pan_x_um=wx-(lx*100000)/nz;

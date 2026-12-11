@@ -4,20 +4,64 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>PuppyCAD</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="/style.css">
 </head>
 <body>
     <main class="viewport-wrap">
         <canvas id="puppycad-canvas" tabindex="0"></canvas>
     </main>
 
-    <div class="web-menu-wrap">
-        <button id="btn-web-menu" class="web-menu-trigger" type="button" aria-haspopup="true" aria-expanded="false" title="Projects &amp; Storage">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+    <div class="web-hud-cluster">
+        <button id="btn-catalog" class="hud-btn" type="button" title="Browse &amp; search server project catalog (Ctrl+K)">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/>
+                <rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/>
+                <rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/>
+                <rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/>
             </svg>
-            <span id="server-dot" class="status-dot offline"></span>
+            <span>Catalog</span>
         </button>
+
+        <div class="live-wrap">
+            <button id="btn-live-pill" class="hud-btn live-pill" type="button" aria-haspopup="true" aria-expanded="false" title="Multiplayer Live Sync &amp; AI Agent Room">
+                <span id="live-dot" class="status-dot offline"></span>
+                <span id="live-pill-text">Solo</span>
+            </button>
+            <div id="live-popover" class="web-menu-popover live-popover" hidden>
+                <div class="menu-header">
+                    <span class="menu-brand"><span class="brand-dot"></span>Multiplayer Room</span>
+                    <button id="btn-live-toggle" class="seg-btn active" type="button">Live ON</button>
+                </div>
+                <div class="menu-section">
+                    <div class="menu-label">Your Name</div>
+                    <input id="input-peer-name" class="hud-input" type="text" maxlength="32" placeholder="Browser">
+                </div>
+                <div class="menu-section">
+                    <div class="menu-label">Connected Peers (<span id="live-peer-count">0</span>)</div>
+                    <div id="live-peers-list" class="live-list"></div>
+                </div>
+                <div class="menu-section">
+                    <div class="menu-label">Recent Live Edits</div>
+                    <div id="live-activity-list" class="live-list"></div>
+                </div>
+                <div class="menu-section">
+                    <div class="menu-label">Connect AI Agent (MCP)</div>
+                    <code id="agent-mcp-cmd" class="mcp-snippet">puppycad --mcp --server ...</code>
+                    <div class="menu-actions">
+                        <button id="btn-copy-mcp" class="bar-btn primary" type="button">Copy Agent Cmd</button>
+                        <button id="btn-copy-share" class="bar-btn" type="button">Copy Share Link</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="web-menu-wrap">
+            <button id="btn-web-menu" class="web-menu-trigger" type="button" aria-haspopup="true" aria-expanded="false" title="Projects &amp; Storage">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M2.5 4.25h11M2.5 8h11M2.5 11.75h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+                <span id="server-dot" class="status-dot offline"></span>
+            </button>
 
         <div id="web-menu-popover" class="web-menu-popover" hidden>
             <div class="menu-header">
@@ -75,8 +119,93 @@
                 </div>
             </div>
         </div>
+        </div>
     </div>
 
-    <script type="module" src="app.js"></script>
+    <div id="live-toast" class="live-toast" hidden></div>
+
+    <div id="catalog-overlay" class="catalog-overlay" hidden>
+        <div class="catalog-modal" role="dialog" aria-modal="true" aria-label="PuppyCAD Project Catalog">
+            <div class="catalog-header">
+                <div class="catalog-title-wrap">
+                    <span class="brand-dot"></span>
+                    <h2 class="catalog-title">Project Catalog</h2>
+                    <span id="catalog-storage-badge" class="cat-badge">Server FlexDB</span>
+                    <span id="catalog-count-label" class="cat-count">0 designs</span>
+                </div>
+                <div class="catalog-header-actions">
+                    <button id="btn-cat-new" class="bar-btn primary" type="button">+ New Design</button>
+                    <label class="bar-btn file-btn">
+                        Import .pcad
+                        <input id="cat-file-import" type="file" accept=".pcad,.json" hidden>
+                    </label>
+                    <button id="btn-cat-close" class="bar-btn" type="button">Close (Esc)</button>
+                </div>
+            </div>
+
+            <div class="catalog-toolbar">
+                <input id="catalog-search" class="cat-search" type="search" placeholder="Search designs by name, description, tags, parts...">
+                <div class="storage-toggle" role="group" aria-label="Filter designs">
+                    <button class="seg-btn cat-filter active" data-filter="all" type="button">All</button>
+                    <button class="seg-btn cat-filter" data-filter="3d" type="button">3D</button>
+                    <button class="seg-btn cat-filter" data-filter="pcb" type="button">PCB</button>
+                    <button class="seg-btn cat-filter" data-filter="live" type="button">Live Now</button>
+                </div>
+                <select id="catalog-sort" class="cat-sort" aria-label="Sort designs">
+                    <option value="updated">Recently Updated</option>
+                    <option value="name">Name (A-Z)</option>
+                    <option value="size">Size</option>
+                </select>
+            </div>
+
+            <div id="catalog-meta-editor" class="catalog-meta-editor" hidden>
+                <div class="menu-label">Edit Project Details</div>
+                <div class="cat-meta-fields">
+                    <input id="cat-edit-name" class="hud-input" type="text" placeholder="Project name (e.g. PuppyBot.pcad)">
+                    <input id="cat-edit-tags" class="hud-input" type="text" placeholder="Tags (comma-separated, e.g. robotics, cm5, pcb)">
+                    <input id="cat-edit-desc" class="hud-input" type="text" placeholder="Short description">
+                </div>
+                <div class="menu-actions">
+                    <button id="btn-cat-meta-save" class="bar-btn primary" type="button">Save Details</button>
+                    <button id="btn-cat-meta-cancel" class="bar-btn" type="button">Cancel</button>
+                </div>
+            </div>
+
+            <div id="catalog-grid" class="catalog-grid"></div>
+        </div>
+    </div>
+
+    <div id="new-project-overlay" class="dialog-overlay" hidden>
+        <div class="dialog-modal" role="dialog" aria-modal="true" aria-label="Create New Design">
+            <div class="dialog-header">
+                <div class="catalog-title-wrap">
+                    <span class="brand-dot"></span>
+                    <h2 class="catalog-title">New Design</h2>
+                </div>
+                <button id="btn-new-project-close" class="bar-btn" type="button" aria-label="Close">×</button>
+            </div>
+            <form id="new-project-form" class="dialog-form">
+                <label class="dialog-field">
+                    <span class="menu-label">Project Name</span>
+                    <input id="new-project-name" class="hud-input" type="text" value="NewDesign.pcad" placeholder="MyRobot.pcad" autocomplete="off">
+                </label>
+                <label class="dialog-field">
+                    <span class="menu-label">Description (optional)</span>
+                    <input id="new-project-desc" class="hud-input" type="text" placeholder="Short description for the catalog" autocomplete="off">
+                </label>
+                <label class="dialog-field">
+                    <span class="menu-label">Tags (optional)</span>
+                    <input id="new-project-tags" class="hud-input" type="text" placeholder="robotics, enclosure, pcb" autocomplete="off">
+                </label>
+                <div id="new-project-error" class="dialog-error" hidden></div>
+                <div class="dialog-actions">
+                    <button id="btn-new-project-cancel" class="bar-btn" type="button">Cancel</button>
+                    <button id="btn-new-project-create" class="bar-btn primary" type="submit">Create Design</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script type="module" src="/app.js"></script>
 </body>
 </html>

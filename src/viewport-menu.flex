@@ -273,7 +273,19 @@ fn puppy_vmenu_entries(project) {
     }
     if puppy_vmenu_open==3 {
         if puppy_selected_face {cg_push(rows,cg_v("New sketch on face",30,0));}
-        if puppy_sel_face_normal_valid {cg_push(rows,cg_v("Normal to face",31,0));}
+        if puppy_sel_face_normal_valid {
+            cg_push(rows,cg_v("Normal to face",31,0));
+            if !puppy_sec3d_active {
+                cg_push(rows,cg_v("Section view",33,0));
+            }else {
+                if puppy_sec3d_active<PUPPY_SEC3D_MAX {cg_push(rows,cg_v("Add section cut",36,0));}
+                cg_push(rows,cg_v("Replace section",33,0));
+            }
+        }
+        if puppy_sec3d_active {
+            cg_push(rows,cg_v("Flip section",34,0));
+            cg_push(rows,cg_v("Exit section view",35,0));
+        }
         if !puppy_empty {cg_push(rows,cg_v("Properties",32,0));}
         cg_push(rows,cg_v("Fit view",15,0));
         cg_push(rows,cg_v("Clear selection",16,0));
@@ -334,6 +346,18 @@ fn puppy_vmenu_entries(project) {
             cg_push(rows,cg_v("Rename",62,0));
             cg_push(rows,cg_v("Properties",32,0));
             cg_push(rows,cg_v("Mate",13,0));
+            if puppy_sel_face_normal_valid {
+                if !puppy_sec3d_active {
+                    cg_push(rows,cg_v("Section view",33,0));
+                }else {
+                    if puppy_sec3d_active<PUPPY_SEC3D_MAX {cg_push(rows,cg_v("Add section cut",36,0));}
+                    cg_push(rows,cg_v("Replace section",33,0));
+                }
+            }
+            if puppy_sec3d_active {
+                cg_push(rows,cg_v("Flip section",34,0));
+                cg_push(rows,cg_v("Exit section view",35,0));
+            }
             cg_push(rows,cg_v("Fit view",15,0));
             cg_push(rows,cg_v("Clear selection",16,0));
         }
@@ -395,6 +419,24 @@ fn puppy_vmenu_activate(choice) {
         return puppy_title(project,"Normal to face");
     }
     if action==32 {return puppy_props_open_active(project);}
+    if action==33 && puppy_sel_face_normal_valid && puppy_sel_face_point {
+        puppy_sec3d_begin_face(load64(puppy_sel_face_point),load64(puppy_sel_face_point+8),load64(puppy_sel_face_point+16),
+            load64(puppy_sel_face_normal),load64(puppy_sel_face_normal+8),load64(puppy_sel_face_normal+16));
+        return puppy_title(project,"Section view — drag arrow or slider");
+    }
+    if action==34 {
+        puppy_sec3d_flip();
+        return puppy_title(project,"Section flipped");
+    }
+    if action==35 {
+        puppy_sec3d_clear();
+        return puppy_title(project,"Section view closed");
+    }
+    if action==36 && puppy_sel_face_normal_valid && puppy_sel_face_point {
+        puppy_sec3d_add_face(load64(puppy_sel_face_point),load64(puppy_sel_face_point+8),load64(puppy_sel_face_point+16),
+            load64(puppy_sel_face_normal),load64(puppy_sel_face_normal+8),load64(puppy_sel_face_normal+16));
+        return puppy_title(project,"Added section cut — drag arrow or slider");
+    }
     if action==40 || action==41 || action==42 {
         puppy_curves_page=0;puppy_tool=2;
         if action==41 {puppy_tool=1;}if action==42 {puppy_tool=0;}
