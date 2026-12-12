@@ -950,7 +950,9 @@ fn puppy_col_mesh_pair_min_dist_um(ta,ba,ra,ax0,ay0,az0,ax1,ay1,az1,tb,bb,rb,bx0
     let stack=m_take(512*16);
     store64(stack,ra);store64(stack+8,rb);let sp=1;
     let best_d2=f64_from_i64(1000000000000);
-    while sp>0 {
+    let steps=0;
+    while sp>0 && steps<4096 {
+        steps=steps+1;
         sp=sp-1;
         let ia=load64(stack+sp*16);let ib=load64(stack+sp*16+8);
         let na=ba+ia*64;let nb=bb+ib*64;
@@ -991,6 +993,65 @@ fn puppy_col_mesh_pair_min_dist_um(ta,ba,ra,ax0,ay0,az0,ax1,ay1,az1,tb,bb,rb,bx0
     }
     m_reset(mark);
     return f64_to_i64_round(f64_mul(f64_sqrt(best_d2),f64_from_i64(1000)));
+}
+
+fn puppy_col_mesh_pair_within_um(ta,ba,ra,ax0,ay0,az0,ax1,ay1,az1,tb,bb,rb,bx0,by0,bz0,bx1,by1,bz1,max_um) {
+    if !ta || !tb || !ba || !bb {return 0;}
+    let max_nm=max_um*1000;
+    if ax1+max_nm<bx0 || bx1+max_nm<ax0 || ay1+max_nm<by0 || by1+max_nm<ay0 || az1+max_nm<bz0 || bz1+max_nm<az0 {
+        return 0;
+    }
+    if puppy_col_mesh_pair_overlap(ta,ba,ra,ax0,ay0,az0,ax1,ay1,az1,tb,bb,rb,bx0,by0,bz0,bx1,by1,bz1,0) {
+        return 1;
+    }
+    let mark=m_mark();
+    let stack=m_take(512*16);
+    store64(stack,ra);store64(stack+8,rb);let sp=1;
+    let max_mm=f64_div(f64_from_i64(max_um),f64_from_i64(1000));
+    let limit_d2=f64_mul(max_mm,max_mm);
+    let steps=0;
+    while sp>0 && steps<4096 {
+        steps=steps+1;
+        sp=sp-1;
+        let ia=load64(stack+sp*16);let ib=load64(stack+sp*16+8);
+        let na=ba+ia*64;let nb=bb+ib*64;
+        if !f64_lt(limit_d2,puppy_col_box_box_dist2_f64(na,nb)) {
+            let la=load64(na+48);let lb=load64(nb+48);
+            if la<0 && lb<0 {
+                let sa=load64(na+56);let ca=-la;if ca>32 {ca=32;}
+                let sb=load64(nb+56);let cb=-lb;if cb>32 {cb=32;}
+                let a=0;
+                while a<ca {
+                    let mt=ta+(sa+a)*144;
+                    let b=0;
+                    while b<cb {
+                        let ot=tb+(sb+b)*144;
+                        let d2=puppy_col_tri_tri_dist2_f64(mt,ot);
+                        if !f64_lt(limit_d2,d2) {m_reset(mark);return 1;}
+                        b=b+1;
+                    }
+                    a=a+1;
+                }
+            }else if sp<510 {
+                let descend_a=0;
+                if lb<0 {descend_a=1;}
+                else if la>=0 {
+                    let sza=(load64(na+24)-load64(na))+(load64(na+32)-load64(na+8))+(load64(na+40)-load64(na+16));
+                    let szb=(load64(nb+24)-load64(nb))+(load64(nb+32)-load64(nb+8))+(load64(nb+40)-load64(nb+16));
+                    if sza>=szb {descend_a=1;}
+                }
+                if descend_a {
+                    store64(stack+sp*16,la);store64(stack+sp*16+8,ib);sp=sp+1;
+                    store64(stack+sp*16,load64(na+56));store64(stack+sp*16+8,ib);sp=sp+1;
+                }else {
+                    store64(stack+sp*16,ia);store64(stack+sp*16+8,lb);sp=sp+1;
+                    store64(stack+sp*16,ia);store64(stack+sp*16+8,load64(nb+56));sp=sp+1;
+                }
+            }
+        }
+    }
+    m_reset(mark);
+    return 0;
 }
 
 fn puppy_col_closest_pt_tri_f3(p,a,b,c,out_q) {

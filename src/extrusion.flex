@@ -131,7 +131,7 @@ fn puppy_extrusion_apply(project) {
     puppy_push(updated);return puppy_title(updated,"Extrusion edited");
 }
 fn puppy_extrusion_set_depth(project,depth) {
-    if depth<=0 || depth>500000000 {return puppy_title(project,"Enter a positive extrusion depth up to 500 mm");}
+    if depth<=0 || depth>5000000000 {return puppy_title(project,"Enter a positive extrusion depth up to 5000 mm");}
     puppy_extrusion_length=depth;puppy_number_close();return puppy_extrusion_draw_result(project);
 }
 fn puppy_extrusion_actions() {

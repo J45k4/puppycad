@@ -3001,11 +3001,11 @@ with tempfile.TemporaryDirectory() as tmp:
 
         damaged=Path(tmp)/"Recover standalone feature.pcad"
         broken={**history_doc,"nodes":[*history_doc["nodes"][:-1],
-                                       {**history_doc["nodes"][-1],"position":[501,0,0]}]}
+                                       {**history_doc["nodes"][-1],"position":[5001,0,0]}]}
         source=(json.dumps(broken,indent=2)+"\n").encode()
         damaged.write_bytes(source)
         app,window=open_app(damaged,"finish   error",design_tree=True)
-        verify(window,"CAD dimensions and coordinates must be within +/-500 mm")
+        verify(window,"CAD dimensions and coordinates must be within +/-5000 mm")
         key("Control_L+s")
         verify(window,"Apply a repair before saving or exporting")
         key("Control_L+e")

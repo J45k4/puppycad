@@ -24,6 +24,9 @@ global puppy_mrc_graph_dx=0;
 global puppy_mrc_graph_dy=0;
 global puppy_mrc_graph_sel_kind=0; // 0=none, 1=node, 2=edge
 global puppy_mrc_graph_sel_idx=0;
+global puppy_mrc_overlay_on=0;
+global puppy_mrc_overlay_collide=0;
+global puppy_mrc_overlay_float=0;
 
 fn puppy_mrc_reset_ui() {
     puppy_mrc_open=0;
@@ -81,6 +84,8 @@ fn puppy_mrc_default_rules() {
     j_add(r,"alignmentToleranceMm",cg_json_number(350000));
     j_add(r,"minWallMm",cg_json_number(800000));
     j_add(r,"checkSupport",j_new(5,1));
+    j_add(r,"checkPhysicalContact",j_new(5,1));
+    j_add(r,"maxContactGapMm",cg_json_number(2000000));
     j_add(r,"checkBom",j_new(5,1));
     j_add(r,"checkRevoluteJoints",j_new(5,0));
     j_add(r,"requirePhysicalConnections",j_new(5,0));
@@ -290,6 +295,11 @@ fn puppy_mrc_set_rules(doc,op) {
         i=i+1;
     }
     if j_get(op,"checkSupport") {cg_j_set(rules,"checkSupport",j_new(5,j_value(j_get(op,"checkSupport"))!=0));}
+    if j_get(op,"checkPhysicalContact") {cg_j_set(rules,"checkPhysicalContact",j_new(5,j_value(j_get(op,"checkPhysicalContact"))!=0));}
+    if j_get(op,"maxContactGapMm") {
+        let cg=cg_number(j_get(op,"maxContactGapMm"));
+        if !cg_error && cg>=0 {cg_j_set(rules,"maxContactGapMm",cg_json_number(cg));} else {cg_error=0;}
+    }
     if j_get(op,"checkBom") {cg_j_set(rules,"checkBom",j_new(5,j_value(j_get(op,"checkBom"))!=0));}
     if j_get(op,"checkRevoluteJoints") {cg_j_set(rules,"checkRevoluteJoints",j_new(5,j_value(j_get(op,"checkRevoluteJoints"))!=0));}
     if j_get(op,"requirePhysicalConnections") {cg_j_set(rules,"requirePhysicalConnections",j_new(5,j_value(j_get(op,"requirePhysicalConnections"))!=0));}
@@ -1364,6 +1374,187 @@ fn puppy_mrc_check_hole_alignment(ha,hb,tol_nm,issues,cname,ia_name,ib_name) {
     return err;
 }
 
+fn puppy_mrc_aabb_overlap_nm(ba,bb,out_vec) {
+    let min_ov=0;let k=0;
+    while k<3 {
+        let a0=load64(ba+64+k*8);let a1=load64(ba+88+k*8);
+        let b0=load64(bb+64+k*8);let b1=load64(bb+88+k*8);
+        let lo=a0;if b0>lo {lo=b0;}
+        let hi=a1;if b1<hi {hi=b1;}
+        let ov=hi-lo;if ov<0 {ov=0;}
+        if out_vec {store64(out_vec+k*8,ov);}
+        if k==0 || ov<min_ov {min_ov=ov;}
+        k=k+1;
+    }
+    return min_ov;
+}
+
+fn puppy_mrc_aabb_gap_vec_nm(ba,bb,out_vec) {
+    let d2_um=0;let k=0;
+    while k<3 {
+        let a0=load64(ba+64+k*8);let a1=load64(ba+88+k*8);
+        let b0=load64(bb+64+k*8);let b1=load64(bb+88+k*8);
+        let d=0;
+        if a1<b0 {d=b0-a1;}
+        else if b1<a0 {d=b1-a0;}
+        if out_vec {store64(out_vec+k*8,d);}
+        let du=d/1000;if du<0 {du=-du;}
+        d2_um=d2_um+du*du;
+        k=k+1;
+    }
+    return d2_um;
+}
+
+fn puppy_mrc_check_physical_contact(data,bodies,max_gap_nm,issues,floating_rows) {
+    if !bodies {return 0;}
+    let nbod=cg_count(bodies);
+    if nbod<=1 {return 0;}
+    let instances=j_get(data,"instances");
+    let grounded=alloc(nbod);if grounded<=0 {return 0;}
+    let visited=alloc(nbod);if visited<=0 {syscall(11,grounded,nbod,0,0,0,0);return 0;}
+    let queue=alloc(nbod*8);if queue<=0 {syscall(11,grounded,nbod,0,0,0,0);syscall(11,visited,nbod,0,0,0,0);return 0;}
+    gui__zero(grounded,nbod);gui__zero(visited,nbod);
+
+    let g_ids=cg_array();
+    let inst=pc_first(instances);
+    while inst {
+        if j_value(j_get(inst,"grounded")) {cg_push(g_ids,j_string(inst,"id"));}
+        inst=load64(inst+24);
+    }
+    let wm=pc_first(j_get(data,"mates"));
+    while wm {
+        let ia=j_string(j_get(wm,"a"),"instanceId");
+        let ib=j_string(j_get(wm,"b"),"instanceId");
+        if !m_len(ia) && m_len(ib) {cg_push(g_ids,ib);}
+        else if !m_len(ib) && m_len(ia) {cg_push(g_ids,ia);}
+        wm=load64(wm+24);
+    }
+    if cg_count(g_ids)==0 {
+        syscall(11,grounded,nbod,0,0,0,0);
+        syscall(11,visited,nbod,0,0,0,0);syscall(11,queue,nbod*8,0,0,0,0);
+        return 0;
+    }
+
+    let qhead=0;let qtail=0;
+    let bi=0;
+    while bi<nbod {
+        let b=cg_at(bodies,bi);let bid=load64(b);
+        let k=0;let is_g=0;
+        while k<cg_count(g_ids) && !is_g {
+            if m_eq(cg_at(g_ids,k),bid) {is_g=1;}
+            k=k+1;
+        }
+        if is_g {
+            store8(grounded+bi,1);
+            store8(visited+bi,1);
+            store64(queue+qtail*8,bi);qtail=qtail+1;
+        }
+        bi=bi+1;
+    }
+    if qtail==0 {
+        syscall(11,grounded,nbod,0,0,0,0);
+        syscall(11,visited,nbod,0,0,0,0);syscall(11,queue,nbod*8,0,0,0,0);
+        return 0;
+    }
+
+    let max_gap_um=max_gap_nm/1000;
+    while qhead<qtail {
+        let cur=load64(queue+qhead*8);qhead=qhead+1;
+        let ba=cg_at(bodies,cur);
+        if load64(ba+56) {
+            let nxt=0;
+            while nxt<nbod {
+                if !load8(visited+nxt) {
+                    let bb=cg_at(bodies,nxt);
+                    if load64(bb+56) {
+                        let dx=0;if load64(ba+88)<load64(bb+64) {dx=load64(bb+64)-load64(ba+88);}else if load64(bb+88)<load64(ba+64) {dx=load64(ba+64)-load64(bb+88);}
+                        let dy=0;if load64(ba+96)<load64(bb+72) {dy=load64(bb+72)-load64(ba+96);}else if load64(bb+96)<load64(ba+72) {dy=load64(ba+72)-load64(bb+96);}
+                        let dz=0;if load64(ba+104)<load64(bb+80) {dz=load64(bb+80)-load64(ba+104);}else if load64(bb+104)<load64(ba+80) {dz=load64(ba+80)-load64(bb+104);}
+                        if dx<=max_gap_nm && dy<=max_gap_nm && dz<=max_gap_nm {
+                            if puppy_col_mesh_pair_within_um(
+                                load64(ba+16),load64(ba+32),load64(ba+48),load64(ba+64),load64(ba+72),load64(ba+80),load64(ba+88),load64(ba+96),load64(ba+104),
+                                load64(bb+16),load64(bb+32),load64(bb+48),load64(bb+64),load64(bb+72),load64(bb+80),load64(bb+88),load64(bb+96),load64(bb+104),
+                                max_gap_um) {
+                                store8(visited+nxt,1);
+                                store64(queue+qtail*8,nxt);qtail=qtail+1;
+                            }
+                        }
+                    }
+                }
+                nxt=nxt+1;
+            }
+        }
+    }
+
+    let gap_vec=m_take(24);
+    let floating_cnt=0;
+    let cands=m_take(32); // top 2 (idx, d2_um)
+    bi=0;
+    while bi<nbod {
+        let ba=cg_at(bodies,bi);
+        if load64(ba+56) && !load8(visited+bi) {
+            let ck=0;while ck<2 {store64(cands+ck*16,-1);store64(cands+ck*16+8,0x7fffffffffffffff);ck=ck+1;}
+            let bj=0;
+            while bj<nbod {
+                if bj!=bi && load8(visited+bj) && load64(cg_at(bodies,bj)+56) {
+                    let d2=puppy_mrc_aabb_gap_vec_nm(ba,cg_at(bodies,bj),gap_vec);
+                    if d2<load64(cands+24) {
+                        store64(cands+16,bj);store64(cands+24,d2);
+                        if load64(cands+24)<load64(cands+8) {
+                            let ti=load64(cands);let td=load64(cands+8);
+                            store64(cands,load64(cands+16));store64(cands+8,load64(cands+24));
+                            store64(cands+16,ti);store64(cands+24,td);
+                        }
+                    }
+                }
+                bj=bj+1;
+            }
+            let best_bj=-1;let best_um=0x7fffffffffffffff;
+            ck=0;
+            while ck<2 {
+                let cand_j=load64(cands+ck*16);
+                if cand_j>=0 {
+                    let bb=cg_at(bodies,cand_j);
+                    let du=puppy_col_mesh_pair_min_dist_um(
+                        load64(ba+16),load64(ba+32),load64(ba+48),load64(ba+64),load64(ba+72),load64(ba+80),load64(ba+88),load64(ba+96),load64(ba+104),
+                        load64(bb+16),load64(bb+32),load64(bb+48),load64(bb+64),load64(bb+72),load64(bb+80),load64(bb+88),load64(bb+96),load64(bb+104));
+                    if du<best_um {best_um=du;best_bj=cand_j;}
+                }
+                ck=ck+1;
+            }
+            let ina=load64(ba+8);let near_nm="";let gap_nm=0;
+            let darr=j_array();
+            if best_bj>=0 {
+                let bb=cg_at(bodies,best_bj);
+                near_nm=load64(bb+8);
+                gap_nm=best_um*1000;
+                puppy_mrc_aabb_gap_vec_nm(ba,bb,gap_vec);
+                j_add(darr,0,cg_json_number(load64(gap_vec)));
+                j_add(darr,0,cg_json_number(load64(gap_vec+8)));
+                j_add(darr,0,cg_json_number(load64(gap_vec+16)));
+            }else {
+                j_add(darr,0,cg_json_number(0));j_add(darr,0,cg_json_number(0));j_add(darr,0,cg_json_number(0));
+            }
+            let msg=m_cat("Floating / disconnected part: ",m_cat(ina,m_cat(" is ",m_cat(puppy_mrc_fmt_mm(gap_nm),m_cat(" from nearest solid ",m_cat(near_nm," (no physical contact path to chassis)"))))));
+            let iss=puppy_mrc_add_issue(issues,"error","floating_part",msg,"",ina,near_nm);
+            j_add(iss,"gapMm",cg_json_number(gap_nm));
+            j_add(iss,"deltaMm",darr);
+            let fr=j_object();
+            cg_j_text(fr,"instance",ina);
+            cg_j_text(fr,"nearest",near_nm);
+            j_add(fr,"gapMm",cg_json_number(gap_nm));
+            j_add(fr,"deltaMm",j_parse(j_encode(darr)));
+            j_add(floating_rows,0,fr);
+            floating_cnt=floating_cnt+1;
+        }
+        bi=bi+1;
+    }
+
+    syscall(11,grounded,nbod,0,0,0,0);
+    syscall(11,visited,nbod,0,0,0,0);syscall(11,queue,nbod*8,0,0,0,0);
+    return floating_cnt;
+}
+
 fn puppy_mrc_check_support(data,mech,asm_id,require_phys,issues) {
     let instances=j_get(data,"instances");
     let grounded=cg_array();
@@ -1714,11 +1905,21 @@ fn puppy_mrc_sweep_pose_collisions(doc,mech,asm_id,tol_nm,label,issues,col_rows)
                         load64(bb+16),load64(bb+32),load64(bb+48),load64(bb+64),load64(bb+72),load64(bb+80),load64(bb+88),load64(bb+96),load64(bb+104),
                         tol_nm) {
                         let na=load64(ba+8);let nb=load64(bb+8);
-                        puppy_mrc_add_issue(issues,"error","mesh_collision",
-                            m_cat("3D mesh collision (",m_cat(label,m_cat("): ",m_cat(na,m_cat(" intersects ",nb))))),
+                        let ovec=m_take(24);
+                        let ov_nm=puppy_mrc_aabb_overlap_nm(ba,bb,ovec);
+                        let obox=j_array();
+                        j_add(obox,0,cg_json_number(load64(ovec)));
+                        j_add(obox,0,cg_json_number(load64(ovec+8)));
+                        j_add(obox,0,cg_json_number(load64(ovec+16)));
+                        let iss=puppy_mrc_add_issue(issues,"error","mesh_collision",
+                            m_cat("3D mesh collision (",m_cat(label,m_cat("): ",m_cat(na,m_cat(" intersects ",m_cat(nb,m_cat(" (overlap ",m_cat(puppy_mrc_fmt_mm(ov_nm)," mm)")))))))),
                             "",na,nb);
+                        j_add(iss,"overlapMm",cg_json_number(ov_nm));
+                        j_add(iss,"overlapBoxMm",obox);
                         let cr=j_object();
                         cg_j_text(cr,"pose",label);cg_j_text(cr,"instanceA",na);cg_j_text(cr,"instanceB",nb);
+                        j_add(cr,"overlapMm",cg_json_number(ov_nm));
+                        j_add(cr,"overlapBoxMm",j_parse(j_encode(obox)));
                         j_add(col_rows,0,cr);
                         hits=hits+1;
                     }
@@ -2326,6 +2527,8 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
     let align_tol=puppy_mrc_rule_nm(rules,"alignmentToleranceMm",350000);
     let min_wall=puppy_mrc_rule_nm(rules,"minWallMm",800000);
     let chk_sup=puppy_mrc_rule_bool(rules,"checkSupport",1);
+    let chk_phys_contact=puppy_mrc_rule_bool(rules,"checkPhysicalContact",1);
+    let max_contact_gap_nm=puppy_mrc_rule_nm(rules,"maxContactGapMm",2000000);
     let chk_bom=puppy_mrc_rule_bool(rules,"checkBom",1);
     let chk_rev=puppy_mrc_rule_bool(rules,"checkRevoluteJoints",0);
     let req_phys=puppy_mrc_rule_bool(rules,"requirePhysicalConnections",0);
@@ -2336,7 +2539,8 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
     let issues=j_array();
     let conn_rows=j_array();
     let col_rows=j_array();
-    let checked_conns=0;let passed_conns=0;let err_cnt=0;
+    let floating_rows=j_array();
+    let checked_conns=0;let passed_conns=0;let err_cnt=0;let floating_cnt=0;
     let warn_ptr=m_take(8);store64(warn_ptr,0);
     let col_hits_ptr=m_take(8);store64(col_hits_ptr,0);
 
@@ -2638,10 +2842,20 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
                             load64(bb+16),load64(bb+32),load64(bb+48),load64(bb+64),load64(bb+72),load64(bb+80),load64(bb+88),load64(bb+96),load64(bb+104),
                             tol_col) {
                             let ina=load64(ba+8);let inb=load64(bb+8);
-                            puppy_mrc_add_issue(issues,"error","mesh_collision",
-                                m_cat("3D mesh collision (static): ",m_cat(ina,m_cat(" intersects ",inb))),"",ina,inb);
+                            let ovec=m_take(24);
+                            let ov_nm=puppy_mrc_aabb_overlap_nm(ba,bb,ovec);
+                            let obox=j_array();
+                            j_add(obox,0,cg_json_number(load64(ovec)));
+                            j_add(obox,0,cg_json_number(load64(ovec+8)));
+                            j_add(obox,0,cg_json_number(load64(ovec+16)));
+                            let iss=puppy_mrc_add_issue(issues,"error","mesh_collision",
+                                m_cat("3D mesh collision (static): ",m_cat(ina,m_cat(" intersects ",m_cat(inb,m_cat(" (overlap ",m_cat(puppy_mrc_fmt_mm(ov_nm)," mm)")))))),"",ina,inb);
+                            j_add(iss,"overlapMm",cg_json_number(ov_nm));
+                            j_add(iss,"overlapBoxMm",obox);
                             let cr=j_object();
                             cg_j_text(cr,"pose","static");cg_j_text(cr,"instanceA",ina);cg_j_text(cr,"instanceB",inb);
+                            j_add(cr,"overlapMm",cg_json_number(ov_nm));
+                            j_add(cr,"overlapBoxMm",j_parse(j_encode(obox)));
                             j_add(col_rows,0,cr);
                             col_hits=col_hits+1;err_cnt=err_cnt+1;
                         }
@@ -2650,6 +2864,10 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
                 }
             }
             bi=bi+1;
+        }
+        if chk_sup && chk_phys_contact {
+            floating_cnt=puppy_mrc_check_physical_contact(data,bodies,max_contact_gap_nm,issues,floating_rows);
+            err_cnt=err_cnt+floating_cnt;
         }
         puppy_mrc_free_bodies(bodies);
     }
@@ -2673,7 +2891,9 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
                     sdoc=puppy_drive_mate_coupled(sdoc,mid,ang);
                     if sdoc {sdoc=cad_project_solve_assembly(sdoc);}
                     if sdoc {
-                        let lbl=m_cat(mname,m_cat("@",m_int(ang/1000000)));
+                        let deg=ang/1000000;
+                        let dstr="";if deg<0 {dstr=m_cat("-",m_int(-deg));}else {dstr=m_int(deg);}
+                        let lbl=m_cat(mname,m_cat("@",dstr));
                         let sh=puppy_mrc_sweep_pose_collisions(sdoc,mech,asm_id,tol_col,lbl,issues,col_rows);
                         col_hits=col_hits+sh;err_cnt=err_cnt+sh;
                         err_cnt=err_cnt+puppy_mrc_sweep_cable_reach(sdoc,mech,asm_id,lbl,issues);
@@ -2718,9 +2938,11 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
     cg_j_int(res,"passedConnections",passed_conns);
     cg_j_int(res,"checkedPairs",checked_pairs);
     cg_j_int(res,"collisionCount",col_hits);
+    cg_j_int(res,"floatingCount",floating_cnt);
     j_add(res,"issues",issues);
     j_add(res,"connections",conn_rows);
     j_add(res,"collisions",col_rows);
+    j_add(res,"floating",floating_rows);
     j_add(res,"rules",j_parse(j_encode(rules)));
     j_add(res,"jointTypes",puppy_mrc_collect_joint_types(mech));
     j_add(res,"graph",puppy_mrc_build_graph(data,mech,asm_id,conn_rows,issues,chk_rev,req_phys));
@@ -2761,4 +2983,51 @@ fn puppy_mrc_toggle(project) {
         return puppy_title(project,"MRC closed");
     }
     return puppy_mrc_open_view(project,puppy_mrc_filter,0);
+}
+
+fn puppy_mrc_overlay_clear() {
+    puppy_mrc_overlay_on=0;
+    if puppy_mrc_overlay_collide {puppy_drop(puppy_mrc_overlay_collide);puppy_mrc_overlay_collide=0;}
+    if puppy_mrc_overlay_float {puppy_drop(puppy_mrc_overlay_float);puppy_mrc_overlay_float=0;}
+    return 1;
+}
+
+fn puppy_mrc_overlay_apply(project) {
+    puppy_mrc_overlay_clear();
+    if !project {return 0;}
+    let rep=puppy_mrc_check(project,"",0,"",5);
+    if !rep {return 0;}
+    let cols=j_array();
+    let cr=pc_first(j_get(rep,"collisions"));
+    while cr {
+        j_add(cols,0,j_new(2,j_string(cr,"instanceA")));
+        j_add(cols,0,j_new(2,j_string(cr,"instanceB")));
+        cr=load64(cr+24);
+    }
+    let flts=j_array();
+    let fr=pc_first(j_get(rep,"floating"));
+    while fr {
+        j_add(flts,0,j_new(2,j_string(fr,"instance")));
+        fr=load64(fr+24);
+    }
+    puppy_mrc_overlay_collide=puppy_snapshot(j_encode(cols));
+    puppy_mrc_overlay_float=puppy_snapshot(j_encode(flts));
+    puppy_mrc_overlay_on=1;
+    return rep;
+}
+
+fn puppy_mrc_overlay_status(inst_id,inst_name) {
+    if !puppy_mrc_overlay_on {return 0;}
+    let st=0;
+    let qnm=m_cat("\"",m_cat(inst_name,"\""));
+    let qid=m_cat("\"",m_cat(inst_id,"\""));
+    if puppy_mrc_overlay_collide {
+        let hay=puppy_mrc_overlay_collide+24;
+        if (m_len(inst_name) && puppy_mrc_str_has(hay,qnm)) || (m_len(inst_id) && puppy_mrc_str_has(hay,qid)) {st=st|1;}
+    }
+    if puppy_mrc_overlay_float {
+        let hay=puppy_mrc_overlay_float+24;
+        if (m_len(inst_name) && puppy_mrc_str_has(hay,qnm)) || (m_len(inst_id) && puppy_mrc_str_has(hay,qid)) {st=st|2;}
+    }
+    return st;
 }

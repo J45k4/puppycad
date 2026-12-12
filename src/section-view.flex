@@ -788,7 +788,7 @@ fn puppy_sec3d_rebuild_slot(idx) {
     let cz=f64_add(f64_from_i64(load64(s+24)),f64_mul(nz,off_f));
 
     let pitch_mm=f64_div(f64_from_i64(puppy_radius),f64_from_i64(55));
-    let pmin=f64_div(f64_from_i64(12),f64_from_i64(10));let pmax=f64_from_i64(4);
+    let pmin=f64_div(f64_from_i64(12),f64_from_i64(10));let pmax=f64_from_i64(40);
     if f64_lt(pitch_mm,pmin) {pitch_mm=pmin;}
     if f64_gt(pitch_mm,pmax) {pitch_mm=pmax;}
     let freq=f64_div(f64_from_i64(1000),pitch_mm);
@@ -989,7 +989,7 @@ fn puppy_sec3d_rebuild_slot(idx) {
         let half=puppy_radius*600000;if half<25000000 {half=25000000;}
         u_all_min=-half;u_all_max=half;v_all_min=-half;v_all_max=half;
     }else {
-        let pad=puppy_limit(puppy_radius*180000,8000000,25000000);
+        let pad=puppy_limit(puppy_radius*180000,8000000,250000000);
         u_all_min=u_all_min-pad;u_all_max=u_all_max+pad;
         v_all_min=v_all_min-pad;v_all_max=v_all_max+pad;
     }
@@ -1018,7 +1018,7 @@ fn puppy_sec3d_rebuild_slot(idx) {
     let acx=cxi+cu*ux_i/1000000+cv*vx_i/1000000;
     let acy=cyi+cu*uy_i/1000000+cv*vy_i/1000000;
     let acz=czi+cu*uz_i/1000000+cv*vz_i/1000000;
-    let alen=puppy_limit(puppy_radius*260000,12000000,36000000);
+    let alen=puppy_limit(puppy_radius*260000,12000000,360000000);
     let head=alen/3;
     let ax0=acx-alen*nx_i/1000000;let ay0=acy-alen*ny_i/1000000;let az0=acz-alen*nz_i/1000000;
     let ax1=acx+alen*nx_i/1000000;let ay1=acy+alen*ny_i/1000000;let az1=acz+alen*nz_i/1000000;

@@ -3,7 +3,7 @@
 The editor opens a single `.pcad` or `.json` file in PuppyCAD v4 or Biscuit standalone schema version 1 per window on Linux, or in the browser via WebAssembly (`--target wasm32`) on **WebGPU** or **WebGL2** (`?backend=webgpu` / `?backend=webgl2`). Its shared 3D viewport primitives, backend-neutral render state/draw APIs, and typed SetaScript (`.seta`) shaders (compiled to GLSL 450, GLSL ES 300, and WGSL) live upstream in Flexscript's `libs/render/`, leaving zero raw OpenGL or inline GLSL in `src/`.
 
 For agents and documentation, PuppyCAD also supports **clean GUI-free 3D capture and animation recording** with toggleable overlays (`--clean`, `--studio`, `--grid`, `--planes` / `--no-planes`, `--sketches` / `--no-sketches`, `--dims`) via:
-- Standalone CLI: `puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]`
+- Standalone CLI: `puppycad --project FILE status|inspect|query|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]` and `puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]` (renders headlessly via `libEGL.so.1` surfaceless pbuffer with no Xvfb/SDL required; pass `--window` to open a visible window or `--width`/`--height` to set dimensions).
 - Live bridge & MCP: `puppycad --live screenshot` / `--live record` and MCP tools `cad_screenshot` / `cad_record` (supporting turntable yaw sweeps and assembly motion clips via `--animation NAME`).
 - Browser menu: **Capture 3D → PNG** and **Turntable (.webm)** in the top-right menu.
 Use `./run.sh drawing.pcad` to build and open a file, or `./run.sh` to open
@@ -745,7 +745,16 @@ for assembly mates are tracked in the [migration plan](flexscript-migration.md).
 
 Every running PuppyCAD GUI opens a local owner-only (`0600`) Unix domain socket at `/tmp/puppycad-live-<pid>.sock` (and publishes `/tmp/puppycad-active.json`, overridable via `PUPPYCAD_LIVE_SOCK` / `PUPPYCAD_LIVE_REGISTRY`) so an AI coding agent (Claude Code, Codex, Antigravity) or script running side-by-side can inspect and edit the open design in real time. Every agent batch commits as a single `Ctrl+Z` Undo step and redraws the 3D viewport immediately. Auto-discovery connects directly to the active Unix socket (so it works across PID namespaces/sandboxes), and `screenshot` renders off the back buffer without waiting on compositor swaps while auto-downsampling HiDPI framebuffers (`<= 1600×1200`).
 
-### Live CLI commands
+### Offline `--project` & Live CLI commands
+
+Use `puppycad --project FILE <subcommand>` to inspect, query, edit, simulate, export, or render a `.pcad`/`.json` file directly on disk without a running GUI or server (with `render` / `screenshot` running headlessly on `libEGL.so.1` — no `DISPLAY` or `Xvfb` needed):
+
+```bash
+puppycad --project model.pcad status
+puppycad --project model.pcad query --bom --pcb
+puppycad --project model.pcad apply '[{"op":"set_appearance","target":"Base","material":"aluminum"}]'
+puppycad --project model.pcad render preview.png --yaw 35 --pitch 22 --zoom 95 --width 1280 --height 800
+```
 
 ```bash
 puppycad --live status                                  # Open file, mode, active item, camera, selection
@@ -1023,7 +1032,8 @@ PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check e
 - **Interactive MRC Visualizer (`MRC` toolbar pill, `src/mrc-viz.flex`)**: Opens a split-pane mechanical diagnostics & netlist workspace with 7 tabs (**All / Err / Conns / Cols / Joints / Graph / Rules**), **Sweep Joints** toggle, **Back to 3D**, live 2D cross-section joint stack-up blueprints in the right-hand inspector (`bearing_pivot`, `clevis_pin`, `bushing_pivot`, `shoulder_bolt`, `servo_direct`, `print_in_place`, `living_hinge`, and rigid joints), an interactive pannable 2D **Machine Netlist Graph** (`Kinematic` / `All Nodes` modes), and clickable live rule toggles & tolerance steppers in **Rules**.
 - **Live Coupled Assembly Dragging (`src/viewport-input.flex`, `src/couplings.flex`, `src/coupled-drag.flex`)**: Dragging any revolute-mated part in the 3D viewport—including passive/slave coupled joints (such as `GripperJawL`) and `four_bar` coupler links (`AckermannTieRod`)—resolves its hinge (redirecting coupler links to their input crank) and live-animates the full `gear` / `four_bar` mechanism in real time on the GPU via per-occurrence finite-pole rigid shader transforms with physical reach, toggle, and actuator `commandRange` stops (5-step bisection), committing a single solved pose on release while blocking free 3D translation of any part constrained to the grounded assembly.
 - **CLI & MCP APIs**:
-  - `cad_query(include_mrc=true, sweep_joints=true|false, optional animation, optional samples)` and `puppycad --live query --mrc` return the structured MRC report (`status`, `errorCount`, `warningCount`, `checkedConnections`, `passedConnections`, `checkedPairs`, `collisionCount`, `issues[]`, `connections[]`, `collisions[]`, `rules`, `jointTypes[]`, `graph`).
+  - `cad_query(include_mrc=true, sweep_joints=true|false, optional animation, optional samples)` and `puppycad --project FILE query --mrc [--sweep] [--samples N]` (or `--live query --mrc`) return the structured MRC report (`status`, `errorCount`, `warningCount`, `checkedConnections`, `passedConnections`, `checkedPairs`, `collisionCount` with per-collision `overlapMm`/`overlapBoxMm`, `floatingCount`, `floating[]` physical-contact BFS gaps for parts > `maxContactGapMm` from grounded chassis, `issues[]`, `connections[]`, `collisions[]`, `rules`, `jointTypes[]`, `graph`).
+  - `puppycad --project FILE render OUT.png --mrc-overlay` renders a visual defect overlay coloring colliding parts red, floating/disconnected parts yellow, both orange, and clean connected parts slate.
   - `cad_measure(mesh=true)` performs an exact BVH triangle-mesh overlap scan across assembly instances (`overlapCount`, `overlaps[]`).
   - `cad_apply` supports `set_mech_rules`, `add_mount_interface`, `remove_mount_interface`, `add_mech_connection`, `remove_mech_connection`, `add_joint_type`, `remove_joint_type`, and `open_mrc` (`filter`: `"all"` | `"errors"` | `"conns"` | `"collisions"` | `"joints"` | `"graph"` | `"rules"`, `graph_mode`: `"kinematic"` | `"all"`, `select`, `sweep_joints`).
 

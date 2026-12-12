@@ -484,9 +484,9 @@ fn puppy_asm_drag_arm(project,ray,hit,entry,toggle) {
 fn puppy_drag_assembly(x,y) {
     let ray=puppy_ray(x,y);if !ray {return 1;}
     let pt=puppy_ray_at(ray,puppy_asm_drag_depth);
-    let nx=puppy_limit(puppy_asm_drag_base_tx+load64(pt)-load64(puppy_asm_drag_start_pt),-500000000,500000000);
-    let ny=puppy_limit(puppy_asm_drag_base_ty+load64(pt+8)-load64(puppy_asm_drag_start_pt+8),-500000000,500000000);
-    let nz=puppy_limit(puppy_asm_drag_base_tz+load64(pt+16)-load64(puppy_asm_drag_start_pt+16),-500000000,500000000);
+    let nx=puppy_limit(puppy_asm_drag_base_tx+load64(pt)-load64(puppy_asm_drag_start_pt),-5000000000,5000000000);
+    let ny=puppy_limit(puppy_asm_drag_base_ty+load64(pt+8)-load64(puppy_asm_drag_start_pt+8),-5000000000,5000000000);
+    let nz=puppy_limit(puppy_asm_drag_base_tz+load64(pt+16)-load64(puppy_asm_drag_start_pt+16),-5000000000,5000000000);
     let want_dx=nx-puppy_asm_drag_base_tx;
     let want_dy=ny-puppy_asm_drag_base_ty;
     let want_dz=nz-puppy_asm_drag_base_tz;
@@ -1074,9 +1074,9 @@ fn puppy_view_end(commit) {
                             if inst {
                                 let tr=j_get(inst,"transform");if !tr {tr=j_object();j_add(inst,"transform",tr);}
                                 let tv=j_get(tr,"translation");if !tv {tv=pc_pose_json(0,0,0);j_add(tr,"translation",tv);}
-                                let gx=puppy_limit(pc_pose_number(j_get(tv,"x"))+dx,-500000000,500000000);
-                                let gy=puppy_limit(pc_pose_number(j_get(tv,"y"))+dy,-500000000,500000000);
-                                let gz=puppy_limit(pc_pose_number(j_get(tv,"z"))+dz,-500000000,500000000);
+                                let gx=puppy_limit(pc_pose_number(j_get(tv,"x"))+dx,-5000000000,5000000000);
+                                let gy=puppy_limit(pc_pose_number(j_get(tv,"y"))+dy,-5000000000,5000000000);
+                                let gz=puppy_limit(pc_pose_number(j_get(tv,"z"))+dz,-5000000000,5000000000);
                                 cg_j_set(tv,"x",cg_json_number(gx));
                                 cg_j_set(tv,"y",cg_json_number(gy));
                                 cg_j_set(tv,"z",cg_json_number(gz));
@@ -1120,9 +1120,9 @@ fn puppy_view_end(commit) {
                     if inst {
                         let tr=j_get(inst,"transform");if !tr {tr=j_object();j_add(inst,"transform",tr);}
                         let tv=j_get(tr,"translation");if !tv {tv=pc_pose_json(0,0,0);j_add(tr,"translation",tv);}
-                        let gx=puppy_limit(pc_pose_number(j_get(tv,"x"))+dx,-500000000,500000000);
-                        let gy=puppy_limit(pc_pose_number(j_get(tv,"y"))+dy,-500000000,500000000);
-                        let gz=puppy_limit(pc_pose_number(j_get(tv,"z"))+dz,-500000000,500000000);
+                        let gx=puppy_limit(pc_pose_number(j_get(tv,"x"))+dx,-5000000000,5000000000);
+                        let gy=puppy_limit(pc_pose_number(j_get(tv,"y"))+dy,-5000000000,5000000000);
+                        let gz=puppy_limit(pc_pose_number(j_get(tv,"z"))+dz,-5000000000,5000000000);
                         cg_j_set(tv,"x",cg_json_number(gx));
                         cg_j_set(tv,"y",cg_json_number(gy));
                         cg_j_set(tv,"z",cg_json_number(gz));

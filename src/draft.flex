@@ -406,8 +406,8 @@ fn puppy_draft_pan_begin(x,y) {
 }
 fn puppy_draft_pan_move(x,y) {
     if !puppy_draft_panning {return 0;}
-    puppy_draft_cx=puppy_limit(puppy_draft_pan_cx-(x-puppy_draft_pan_x)*1000000000/puppy_draft_scale,-500000000,500000000);
-    puppy_draft_cy=puppy_limit(puppy_draft_pan_cy+(y-puppy_draft_pan_y)*1000000000/puppy_draft_scale,-500000000,500000000);
+    puppy_draft_cx=puppy_limit(puppy_draft_pan_cx-(x-puppy_draft_pan_x)*1000000000/puppy_draft_scale,-5000000000,5000000000);
+    puppy_draft_cy=puppy_limit(puppy_draft_pan_cy+(y-puppy_draft_pan_y)*1000000000/puppy_draft_scale,-5000000000,5000000000);
     if puppy_anchor {
         let p=puppy_draft_point(x,y);
         puppy_mx=load64(p);puppy_my=load64(p+8);
@@ -614,7 +614,7 @@ fn puppy_fit_sketch(project,only_outside) {
     let window=load64(puppy_device);let w=gui_width(window)-48;let h=gui_height(window)-76-48;
     if w<1 || h<1 {return 1;}
     let l=load64(low);let r=load64(high);let b=load64(low+8);let t=load64(high+8);
-    let half_w=w*500000000/puppy_draft_scale;let half_h=h*500000000/puppy_draft_scale;
+    let half_w=w*5000000000/puppy_draft_scale;let half_h=h*5000000000/puppy_draft_scale;
     if only_outside && l>=puppy_draft_cx-half_w && r<=puppy_draft_cx+half_w
         && b>=puppy_draft_cy-half_h && t<=puppy_draft_cy+half_h {return 1;}
     let scale=32000;
@@ -726,8 +726,8 @@ fn puppy_draft_point(x,y) {
                 let py=f64_sub(f64_add(f64_from_i64(load64(ro+8)),f64_mul(t,f64_from_i64(load64(rd+8)))),f64_from_i64(load64(o+8)));
                 let pz=f64_sub(f64_add(f64_from_i64(load64(ro+16)),f64_mul(t,f64_from_i64(load64(rd+16)))),f64_from_i64(load64(o+16)));
                 let inv=f64_from_i64(1000000000);
-                let sx=puppy_limit(f64_to_i64_round(f64_div(puppy_f64_dot_pt(px,py,pz,u),inv)),-500000000,500000000);
-                let sy=puppy_limit(f64_to_i64_round(f64_div(puppy_f64_dot_pt(px,py,pz,v),inv)),-500000000,500000000);
+                let sx=puppy_limit(f64_to_i64_round(f64_div(puppy_f64_dot_pt(px,py,pz,u),inv)),-5000000000,5000000000);
+                let sy=puppy_limit(f64_to_i64_round(f64_div(puppy_f64_dot_pt(px,py,pz,v),inv)),-5000000000,5000000000);
                 return cg_v(sx,sy,0);
             }
         }
@@ -738,7 +738,7 @@ fn puppy_draft_point(x,y) {
         puppy_draft_cy+((gui_height(window)+76)/2-y)*1000000000/puppy_draft_scale,0);
 }
 fn puppy_projected_snap(nodes,sketch,point) {
-    let tolerance=puppy_limit(6000000000/puppy_draft_scale,1,500000000);
+    let tolerance=puppy_limit(6000000000/puppy_draft_scale,1,5000000000);
     return cad_sketch_snap_projected_edges(nodes,sketch,point,tolerance);
 }
 fn puppy_tool_name() {
@@ -832,7 +832,7 @@ fn puppy_draft_build_primitive(nodes,sketch_id,kind,a,b) {
     if point {if !a {return cg_fail("Select a sketch point");}b=a;}
     if !a || !b {return cg_fail("Select two sketch points");}
     let k=0;while k<16 {
-        if load64(a+k)< -500000000 || load64(a+k)>500000000 || load64(b+k)< -500000000 || load64(b+k)>500000000 {return cg_fail("Sketch point exceeds coordinate range");}
+        if load64(a+k)< -5000000000 || load64(a+k)>5000000000 || load64(b+k)< -5000000000 || load64(b+k)>5000000000 {return cg_fail("Sketch point exceeds coordinate range");}
         k=k+8;
     }
     let index=pc_free_index(nodes,"native-entity-");let id=m_cat("native-entity-",m_int(index));
@@ -869,7 +869,7 @@ fn puppy_draft_build_curve(nodes,sketch_id,kind,points) {
     let id=m_cat("native-entity-",m_int(pc_free_index(nodes,"native-entity-")));let entity=j_object();
     cg_j_text(entity,"id",id);cg_j_text(entity,"sketchId",sketch_id);
     let coords=j_array();let i=0;while i<count {
-        let p=cg_at(points,i);if cg_abs(load64(p))>500000000 || cg_abs(load64(p+8))>500000000 {return cg_fail("Sketch point exceeds coordinate range");}
+        let p=cg_at(points,i);if cg_abs(load64(p))>5000000000 || cg_abs(load64(p+8))>5000000000 {return cg_fail("Sketch point exceeds coordinate range");}
         j_add(coords,0,pc_json_point(p));i=i+1;
     }
     let picks=pc_profile_tool_count(kind);
@@ -1016,7 +1016,7 @@ fn puppy_split_click(project,p) {
     puppy_split_ellipse_clear();puppy_anchor=0;puppy_push(updated);return puppy_title(updated,"Ellipse split");
 }
 fn puppy_draft_clamp(p) {
-    return cg_v(puppy_limit(load64(p),-500000000,500000000),puppy_limit(load64(p+8),-500000000,500000000),0);
+    return cg_v(puppy_limit(load64(p),-5000000000,5000000000),puppy_limit(load64(p+8),-5000000000,5000000000),0);
 }
 fn puppy_draft_click(x,y) {
     puppy_draft_notice_clear();
@@ -1403,8 +1403,8 @@ fn puppy_draft_stroke(points,mode,w,h,dashed) {
         && render_sketch_draw(puppy_sketch_material,puppy_sketch_mesh,mode,0,count);
 }
 fn puppy_draw_draft_preview(w,h,color,end) {
-    let ax=puppy_limit(puppy_ax,-500000000,500000000);let ay=puppy_limit(puppy_ay,-500000000,500000000);
-    let ex=puppy_limit(load64(end),-500000000,500000000);let ey=puppy_limit(load64(end+8),-500000000,500000000);
+    let ax=puppy_limit(puppy_ax,-5000000000,5000000000);let ay=puppy_limit(puppy_ay,-5000000000,5000000000);
+    let ex=puppy_limit(load64(end),-5000000000,5000000000);let ey=puppy_limit(load64(end+8),-5000000000,5000000000);
     render_sketch_set_guide(puppy_sketch_material,0);
     if puppy_tool==0 {
         if cg_abs(ex-ax)<10000 || cg_abs(ey-ay)<10000 {return 1;}
@@ -1451,7 +1451,7 @@ fn puppy_draw_draft() {
         puppy_draft_sync_scale_3d();
         puppy_draft_bind_3d_uniforms(puppy_draft_cam_ptr,puppy_draft_cam_dist);
         render_depth_test(puppy_device,1);
-        let sk_half=puppy_limit(puppy_planes_half*120/100,60000000,500000000);
+        let sk_half=puppy_limit(puppy_planes_half*120/100,60000000,5000000000);
         let sk_box=cg_array();
         cg_push(sk_box,cg_v(-sk_half,-sk_half,0));cg_push(sk_box,cg_v(sk_half,-sk_half,0));
         cg_push(sk_box,cg_v(sk_half,sk_half,0));cg_push(sk_box,cg_v(-sk_half,sk_half,0));

@@ -1221,7 +1221,7 @@ def check_step_import(editor, directory, libs):
     for old,new,reason in [
         ("#403,#401);","#403,#401);\n#900101=CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#403,#401);","Ambiguous"),
         ("#402=ITEM_DEFINED_TRANSFORMATION('','',#202,#200)","#402=ITEM_DEFINED_TRANSFORMATION('','',#204,#200)","belong"),
-        ("(6.,3.,.5)","(60.,3.,.5)","500 mm"),
+        ("(6.,3.,.5)","(600.,3.,.5)","5000 mm"),
         ("#312,#302,$","#312,#322,$","cycle"),
     ]:
         assert original.count(old)==1
@@ -1633,6 +1633,84 @@ def run(directory):
     subprocess.run([editor, "--export", FIXTURES / "sensor-unit.pcad", studio_pcb], check=True)
     studio_pcb_txt = studio_pcb.read_text()
     assert '(kicad_pcb' in studio_pcb_txt and '(footprint "HEADER_1X02_P2_54"' in studio_pcb_txt and '(segment ' in studio_pcb_txt
+
+    # Offline --project CLI & zero-Xvfb headless EGL render checks
+    cli_pcad = directory / "cli-offline.pcad"
+    subprocess.run([editor, "--pack", FIXTURES / "assembly.pcad", cli_pcad], check=True)
+    headless_env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY")}
+    st_out = json.loads(subprocess.check_output([editor, "--project", cli_pcad, "status"], env=headless_env, text=True))
+    assert st_out["ok"] and st_out["binary"] is True
+    ins_out = json.loads(subprocess.check_output([editor, "--project", cli_pcad, "inspect"], env=headless_env, text=True))
+    assert ins_out["ok"] and "document" in ins_out
+    q_out = json.loads(subprocess.check_output([editor, "--project", cli_pcad, "query", "--bom"], env=headless_env, text=True))
+    assert q_out["ok"] and "bom" in q_out
+    ops_json = json.dumps([
+        {"op": "create_part", "name": "CliTestBlock"},
+        {"op": "add_sketch", "plane": "Top"},
+        {"op": "add_rectangle", "cx": 0.0, "cy": 0.0, "width": 20.0, "height": 10.0},
+        {"op": "extrude", "operation": "newBody", "depth": 8.0},
+    ])
+    app_out = json.loads(subprocess.check_output([editor, "--project", cli_pcad, "apply", ops_json], env=headless_env, text=True))
+    assert app_out["ok"] and app_out["applied"] == 4 and app_out["saved"] is True
+    ins_after = json.loads(subprocess.check_output([editor, "--project", cli_pcad, "inspect"], env=headless_env, text=True))
+    assert any(it.get("name") == "CliTestBlock" for it in ins_after["document"]["items"])
+    cli_png = directory / "cli-headless-egl.png"
+    ren_out = json.loads(subprocess.check_output(
+        [editor, "--project", cli_pcad, "render", cli_png, "--yaw", "35", "--pitch", "22", "--width", "320", "--height", "200"],
+        env=headless_env, text=True
+    ))
+    assert ren_out["ok"] and ren_out["width"] == 320 and ren_out["height"] == 200
+    png_bytes = cli_png.read_bytes()
+    assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n" and len(png_bytes) > 1000
+
+    # Offline --project MRC floating_part + --mrc-overlay test
+    mrc_pcad = directory / "cli-mrc-float.pcad"
+    mrc_ops = [
+        {"op": "create_part", "name": "MrcBase"},
+        {"op": "add_sketch", "plane": "Top"},
+        {"op": "add_rectangle", "cx": 0.0, "cy": 0.0, "width": 40.0, "height": 40.0},
+        {"op": "extrude", "operation": "newBody", "depth": 10.0},
+        {"op": "create_part", "name": "MrcTouch"},
+        {"op": "add_sketch", "plane": "Top"},
+        {"op": "add_rectangle", "cx": 0.0, "cy": 0.0, "width": 20.0, "height": 20.0},
+        {"op": "extrude", "operation": "newBody", "depth": 10.0},
+        {"op": "create_part", "name": "MrcFloater"},
+        {"op": "add_sketch", "plane": "Top"},
+        {"op": "add_rectangle", "cx": 0.0, "cy": 0.0, "width": 20.0, "height": 20.0},
+        {"op": "extrude", "operation": "newBody", "depth": 10.0},
+        {"op": "create_assembly", "name": "MrcFloatAsm"},
+        {"op": "insert_occurrence", "assembly": "MrcFloatAsm", "part": "MrcBase", "name": "Base", "translation": [0.0, 0.0, 0.0]},
+        {"op": "ground_occurrence", "assembly": "MrcFloatAsm", "instance": "Base"},
+        {"op": "set_collision", "assembly": "MrcFloatAsm", "instance": "Base", "enabled": True},
+        {"op": "insert_occurrence", "assembly": "MrcFloatAsm", "part": "MrcTouch", "name": "Touching", "translation": [0.0, 0.0, 10.0]},
+        {"op": "set_collision", "assembly": "MrcFloatAsm", "instance": "Touching", "enabled": True},
+        {"op": "add_mate", "assembly": "MrcFloatAsm", "name": "MateTouch", "type": "fasten",
+         "a": {"instance": "Base", "position": [0.0, 0.0, 10.0]},
+         "b": {"instance": "Touching", "position": [0.0, 0.0, 0.0]}},
+        {"op": "insert_occurrence", "assembly": "MrcFloatAsm", "part": "MrcFloater", "name": "Floater", "translation": [0.0, 0.0, 45.0]},
+        {"op": "set_collision", "assembly": "MrcFloatAsm", "instance": "Floater", "enabled": True},
+    ]
+    mrc_pcad.write_bytes(cli_pcad.read_bytes())
+    subprocess.run([editor, "--project", mrc_pcad, "apply", json.dumps(mrc_ops)], env=headless_env, check=True, stdout=subprocess.DEVNULL)
+    mrc_rep1 = json.loads(subprocess.check_output([editor, "--project", mrc_pcad, "query", "--mrc"], env=headless_env, text=True))["mrc"]
+    assert mrc_rep1["floatingCount"] == 1
+    assert mrc_rep1["floating"][0]["instance"] == "Floater"
+    assert abs(mrc_rep1["floating"][0]["gapMm"] - 25.0) < 0.2
+    assert any(iss.get("code") == "floating_part" for iss in mrc_rep1["issues"])
+    ovl_png = directory / "cli-mrc-overlay.png"
+    ovl_res = json.loads(subprocess.check_output(
+        [editor, "--project", mrc_pcad, "render", ovl_png, "--mrc-overlay", "--yaw", "35", "--pitch", "22", "--width", "320", "--height", "200"],
+        env=headless_env, text=True
+    ))
+    assert ovl_res["ok"] and ovl_png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    subprocess.run([editor, "--project", mrc_pcad, "apply", json.dumps([
+        {"op": "move_occurrence", "assembly": "MrcFloatAsm", "instance": "Floater", "translation": [0.0, 0.0, 20.0]},
+        {"op": "add_mate", "assembly": "MrcFloatAsm", "name": "MateFloatSeated", "type": "fasten",
+         "a": {"instance": "Base", "position": [0.0, 0.0, 20.0]},
+         "b": {"instance": "Floater", "position": [0.0, 0.0, 0.0]}},
+    ])], env=headless_env, check=True, stdout=subprocess.DEVNULL)
+    mrc_rep2 = json.loads(subprocess.check_output([editor, "--project", mrc_pcad, "query", "--mrc"], env=headless_env, text=True))["mrc"]
+    assert mrc_rep2["floatingCount"] == 0 and mrc_rep2["collisionCount"] == 0 and mrc_rep2["status"] == "passed", f"Unexpected mrc_rep2: {mrc_rep2}"
 
     print("v4 round trips, profiles, face attachments, dimension edits, STEP, STL/3MF topology and failed-export preservation passed")
 

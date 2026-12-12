@@ -43,7 +43,7 @@ fn puppy_edge_draw_preview() {
     return render_studio_draw(puppy_device,puppy_material,puppy_edge_preview_mesh,4,0,puppy_edge_preview_count);
 }
 fn puppy_edge_set_size(project,size) {
-    if size<=0 || size>500000000 {return puppy_title(project,"Enter a positive size up to 500 mm");}
+    if size<=0 || size>5000000000 {return puppy_title(project,"Enter a positive size up to 5000 mm");}
     puppy_edge_size=size;puppy_number_close();puppy_edge_preview(project);
     return puppy_title(project,m_cat(puppy_edge_field_name(),m_cat(" ",m_cat(puppy_display_number(puppy_edge_size)," mm"))));
 }
@@ -133,7 +133,7 @@ fn puppy_edge_pick(project,x,y) {
     if !picked {
         let distance=puppy_radius*puppy_zoom/100+2;
         let tol=distance*10000000/gui_height(load64(puppy_device));if tol<10000 {tol=10000;}
-        if tol>500000000 {tol=500000000;}
+        if tol>5000000000 {tol=5000000000;}
         picked=cad_project_pick_edge_in(project,load64(ray),load64(ray+8),tol,puppy_visible_id());
         if !picked && cid>=0 {cg_error=0;picked=puppy_edge_finish_ref_from_chain(cid);}
     }

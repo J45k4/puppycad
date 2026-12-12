@@ -37,6 +37,10 @@ import "mrc.flex";
 import "mrc-viz.flex";
 import "capture-overlays.flex";
 
+global puppy_headless_render=0;
+global puppy_render_w=1280;
+global puppy_render_h=800;
+
 global puppy_studio_bg=0;
 
 global puppy_device=0;
@@ -74,7 +78,11 @@ fn puppy_part_rgb(part) {
 }
 
 fn puppy_view_open() {
-    puppy_device=render_open("PuppyCAD",960,640,GUI_RESIZABLE|GUI_HIGH_DPI);
+    if puppy_headless_render {
+        puppy_device=render_open_headless(puppy_render_w,puppy_render_h,4);
+    }else {
+        puppy_device=render_open("PuppyCAD",960,640,GUI_RESIZABLE|GUI_HIGH_DPI);
+    }
     if !puppy_device {return 0;}
     puppy_material=render_studio_material(puppy_device);
     if !puppy_material {return 0;}
@@ -143,6 +151,13 @@ fn puppy_upload(project,mesh) {
     puppy_first=0;puppy_last=0;puppy_face_clear();let part=pc_first(parts);
     while part {
         let rgb=puppy_part_rgb_in(project,part);let mat_id=puppy_part_mat_in(project,part);
+        if puppy_mrc_overlay_on {
+            let ost=puppy_mrc_overlay_status(j_string(part,"id"),j_string(part,"name"));
+            if ost==3 {rgb=0xff6b00;}
+            else if ost==1 {rgb=0xe63946;}
+            else if ost==2 {rgb=0xffd11a;}
+            else {rgb=0x52606d;}
+        }
         let start=corner;let id=pc_first(j_get(part,"triangles"));
         while id {
             m_copy(data+at,vertices+j_value(id)*12,12);
@@ -423,7 +438,7 @@ fn puppy_zoom_wheel(dy) {
                     let focal=load64(puppy_center+k)*1000000+load64(puppy_pan+k);
                     let off=load64(pt+k)-focal;
                     let shift=off*(d0-d1)/d0;
-                    store64(puppy_pan+k,puppy_limit(load64(puppy_pan+k)+shift,-500000000,500000000));
+                    store64(puppy_pan+k,puppy_limit(load64(puppy_pan+k)+shift,-5000000000,5000000000));
                     k=k+8;
                 }
             }

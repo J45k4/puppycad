@@ -20,11 +20,15 @@ arguments opens `untitled.pcad` in the current directory. New `.pcad` files
 default to the compact binary container format, while `.json` (and `.pcad.json`)
 files write plain JSON; existing JSON `.pcad` files and Biscuit standalone
 documents are auto-detected on open. Ctrl+S saves to that path.
-The same executable exports existing drawings headlessly or renders clean GUI-free 3D PNGs and turntable/clip animations (`.gif`, `.mp4`, `.webm`, or PNG frame directories):
+The same executable edits, queries, exports, or renders `.pcad` / `.json` files headlessly from the CLI (`--render` and `--project FILE render` use headless EGL OpenGL with no Xvfb or window required):
 
 ```sh
+workdir/flexscript/puppycad --project drawing.pcad status
+workdir/flexscript/puppycad --project drawing.pcad query --bom --pcb --mrc --sweep
+workdir/flexscript/puppycad --project drawing.pcad apply ops.json
+workdir/flexscript/puppycad --project drawing.pcad render workdir/render.png --studio --grid --dims --no-planes --fit
+workdir/flexscript/puppycad --project drawing.pcad render workdir/mrc.png --mrc-overlay --fit
 workdir/flexscript/puppycad --export tests/fixtures/extruded-rectangle.pcad /tmp/block.stl
-workdir/flexscript/puppycad --render tests/fixtures/assembly.pcad workdir/render.png --studio --grid --dims --no-planes --fit
 workdir/flexscript/puppycad --render tests/fixtures/assembly.pcad workdir/turntable.gif --studio --grid --dims --no-planes --frames 36 --fps 24 --fit
 workdir/flexscript/puppycad --simulate model.pcad --animation PhysicsDrive --duration 3200
 ```

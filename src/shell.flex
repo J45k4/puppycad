@@ -99,7 +99,7 @@ fn puppy_shell_apply(project) {
 }
 
 fn puppy_shell_set_thickness(project,thickness) {
-    if thickness<10000 || thickness>500000000 {return puppy_title(project,"Enter a wall thickness from 0.01 to 500 mm");}
+    if thickness<10000 || thickness>5000000000 {return puppy_title(project,"Enter a wall thickness from 0.01 to 5000 mm");}
     puppy_number_close();
     if puppy_shell_thickness!=thickness {puppy_shell_thickness=thickness;puppy_shell_invalidate();}
     return puppy_shell_status(project,0);

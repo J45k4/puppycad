@@ -60,7 +60,7 @@ fn puppy_line_edit_target(nodes,sketch,point,tolerance,tool) {
 fn puppy_line_edit_click(project,point) {
     cg_begin();let nodes=pc_nodes(cad_project_part(project));
     let sketch=j_string(puppy_draft_sketch(project),"id");
-    let tolerance=puppy_limit(10000000000/puppy_draft_scale,1,500000000);
+    let tolerance=puppy_limit(10000000000/puppy_draft_scale,1,5000000000);
     let target=puppy_line_edit_target(nodes,sketch,point,tolerance,puppy_tool);
     if cg_error {return puppy_title(project,cg_error);}
     if !target && puppy_tool==-9 {

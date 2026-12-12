@@ -115,6 +115,7 @@ fn puppy_mrc_fix_hint(code) {
     if m_eq(code,"cable_collision") {return "Add link-attached guide waypoints ('guides') or adjust port orientation so the flex cable clears all parts.";}
     if m_eq(code,"cable_bend_radius") {return "Increase bendMm or add guide waypoints so the cable avoids sharp hairpin bends.";}
     if m_eq(code,"mesh_collision") {return "Separate intersecting parts or adjust joint limits / animation keyframes.";}
+    if m_eq(code,"floating_part") {return "Move or extend this part so it physically contacts a grounded component within maxContactGapMm.";}
     return "Inspect the referenced mount interfaces and assembly geometry in 3D.";
 }
 

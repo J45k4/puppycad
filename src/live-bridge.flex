@@ -8,20 +8,40 @@ global puppy_live_sock_path=0;
 global puppy_live_reg_owned=0;
 global puppy_live_libc=0;
 global puppy_live_getenv_sym=0;
+global puppy_live_setenv_sym=0;
+global puppy_live_unsetenv_sym=0;
 global puppy_last_shot_w=0;
 global puppy_last_shot_h=0;
 global puppy_live_dirty=0;
 global puppy_web_mode=0;
 
-fn puppy_getenv(name) {
+fn puppy_ensure_libc() {
     if !puppy_live_libc {
         puppy_live_libc=ffi_open("libc.so.6");
-        if puppy_live_libc {puppy_live_getenv_sym=ffi_symbol(puppy_live_libc,"getenv");}
+        if puppy_live_libc {
+            puppy_live_getenv_sym=ffi_symbol(puppy_live_libc,"getenv");
+            puppy_live_setenv_sym=ffi_symbol(puppy_live_libc,"setenv");
+            puppy_live_unsetenv_sym=ffi_symbol(puppy_live_libc,"unsetenv");
+        }
     }
+    return puppy_live_libc;
+}
+fn puppy_getenv(name) {
+    puppy_ensure_libc();
     if !puppy_live_getenv_sym {return 0;}
     let val=ffi_call(puppy_live_getenv_sym,name,0,0,0,0,0);
     if !val || !load8(val) {return 0;}
     return val;
+}
+fn puppy_setenv(name,val) {
+    puppy_ensure_libc();
+    if !puppy_live_setenv_sym {return 0;}
+    return ffi_call(puppy_live_setenv_sym,name,val,1,0,0,0)==0;
+}
+fn puppy_unsetenv(name) {
+    puppy_ensure_libc();
+    if !puppy_live_unsetenv_sym {return 0;}
+    return ffi_call(puppy_live_unsetenv_sym,name,0,0,0,0,0)==0;
 }
 
 // --- OpenGL PNG capture via shared libs/render/capture.flex ---

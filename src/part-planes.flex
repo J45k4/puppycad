@@ -234,7 +234,7 @@ fn puppy_planes_drag_move(x,y) {
     let u_p=m_take(8);let v_p=m_take(8);
     if !render_ray_plane_hit(load64(ray),load64(ray+8),3-code_num,0,35000000,u_p,v_p,0) {cg_error=0;return 1;}
     let cu=load64(u_p);let cv=load64(v_p);
-    let min_span=10000000;let max_abs=5000000000;
+    let min_span=10000000;let max_abs=50000000000;
     let c=puppy_planes_drag_corner;
     if c==0 {
         puppy_planes_drag_u0=puppy_limit(cu,-max_abs,puppy_planes_drag_u1-min_span);
@@ -317,7 +317,7 @@ fn puppy_planes_half_extent() {
         let k=0;
         while k<48 {
             let v=cg_abs(load64(puppy_part_sketch_bounds+k));
-            if v<500000000 && v>max_abs {max_abs=v;}
+            if v<5000000000 && v>max_abs {max_abs=v;}
             k=k+8;
         }
     }
@@ -325,7 +325,7 @@ fn puppy_planes_half_extent() {
         let scaled=max_abs*115/100;
         if scaled>h {h=scaled;}
     }
-    if h>500000000 {h=500000000;}
+    if h>5000000000 {h=5000000000;}
     return h;
 }
 

@@ -494,7 +494,7 @@ fn puppy_edge_ray_seg_hit(a,b,origin,dir,px_tol,h,distance) {
     return cg_v(load64(out),load64(out+8),cg_v(load64(out+16),load64(out+24),load64(out+32)));
 }
 fn puppy_ray_box_near(origin,dir,minx,miny,minz,maxx,maxy,maxz,pad_nm) {
-    let near=0;let far=20000001;
+    let near=0;let far=200000001;
     let ox=load64(origin);let oy=load64(origin+8);let oz=load64(origin+16);
     let dx=load64(dir);let dy=load64(dir+8);let dz=load64(dir+16);
     let k=0;
@@ -525,7 +525,7 @@ fn puppy_find_visible_edge(x,y,px_tol,filter_mode) {
     let ray=puppy_ray(x,y);if !ray {cg_error=0;return -1;}
     let origin=load64(ray);let dir=cg_normal(load64(ray+8));if !dir {cg_error=0;return -1;}
     let distance=puppy_radius*puppy_zoom/100+2;
-    let pad_nm=puppy_limit((distance+puppy_radius*2)*px_tol*4000/h,200000,500000000);
+    let pad_nm=puppy_limit((distance+puppy_radius*2)*px_tol*4000/h,200000,5000000000);
     if puppy_hover_sbox_valid && puppy_ray_box_near(origin,dir,puppy_hover_sminx,puppy_hover_sminy,puppy_hover_sminz,puppy_hover_smaxx,puppy_hover_smaxy,puppy_hover_smaxz,pad_nm)<0 {return -1;}
     let best=-1;let best_along=0x7fffffffffffffff;let best_d2=0x7fffffffffffffff;
     let out=m_take(40);
@@ -661,7 +661,7 @@ fn puppy_edge_select(project,x,y,ray) {
             if flags&1 {
                 let distance=puppy_radius*puppy_zoom/100+2;
                 let h=gui_height(load64(puppy_device));if h<1 {h=640;}
-                let tol=puppy_limit(distance*12000000/h,10000,500000000);
+                let tol=puppy_limit(distance*12000000/h,10000,5000000000);
                 ref=cad_project_pick_edge_in(project,load64(ray),load64(ray+8),tol,puppy_visible_id());
                 cg_error=0;
             }
@@ -1245,7 +1245,7 @@ fn puppy_hover_cache_cad_edges(buf,count,tbuf,edges,ecount,vis_first,vis_end) {
 fn puppy_hover_tri_hit(origin,dir) {
     if !puppy_hover_tri_count {return 0;}
     if puppy_hover_sbox_valid && puppy_ray_box_near(origin,dir,puppy_hover_sminx,puppy_hover_sminy,puppy_hover_sminz,puppy_hover_smaxx,puppy_hover_smaxy,puppy_hover_smaxz,0)<0 {return 0;}
-    let nearest=20000001;let best=-1;let hit_p=m_take(24);
+    let nearest=200000001;let best=-1;let hit_p=m_take(24);
     let pts=m_take(24);let pt=m_take(24);
     let ox=load64(origin);let oy=load64(origin+8);let oz=load64(origin+16);
     let dx=load64(dir);let dy=load64(dir+8);let dz=load64(dir+16);

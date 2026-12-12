@@ -457,7 +457,7 @@ fn puppy_dim_hover_update(x,y) {
     if !model {cg_error=0;return puppy_dim_hover_clear();}
     let nodes=pc_nodes(cad_project_part(model));
     let msk=pc_find(nodes,sk);
-    let tol=puppy_limit(12000000000/puppy_draft_scale,1,500000000);
+    let tol=puppy_limit(12000000000/puppy_draft_scale,1,5000000000);
     let hit=puppy_dim_hit(nodes,msk,puppy_draft_point(x,y),tol);
     if !hit {return puppy_dim_hover_clear();}
     let nid=load64(hit);let nfield=load64(hit+16);let nval=load64(hit+32);
@@ -486,7 +486,7 @@ fn puppy_dim_click(project,point) {
     if !model {return puppy_title(project,cg_error);}
     let nodes=pc_nodes(cad_project_part(model));
     let msk=pc_find(nodes,sk);
-    let tol=puppy_limit(12000000000/puppy_draft_scale,1,500000000);
+    let tol=puppy_limit(12000000000/puppy_draft_scale,1,5000000000);
     let hit=puppy_dim_hit(nodes,msk,point,tol);
     if !hit {return puppy_title(project,"Click a side or curve to set its dimension");}
     let eid=load64(hit);let kind=load64(hit+8);let field=load64(hit+16);
@@ -552,7 +552,7 @@ fn puppy_dim_apply_corner_rect(model,sk_id,entity_id,field,text) {
     let trimmed=pcv_trim(text);
     let span=pcv_length(trimmed,pcv_bind(j_get(sketch,"variables")));
     if cg_error {return 0;}
-    if span<10000 || span>500000000 {return cg_fail("Dimension must be from 0.01 to 500 mm");}
+    if span<10000 || span>5000000000 {return cg_fail("Dimension must be from 0.01 to 5000 mm");}
     let fixed0=0;let fixed1=0;
     let row=pc_first(relations);
     while row {
@@ -574,7 +574,7 @@ fn puppy_dim_apply_corner_rect(model,sk_id,entity_id,field,text) {
     let new_a=(a+b-signed_span)/2;
     if fixed0 {new_a=a;}else if fixed1 {new_a=b-signed_span;}
     let new_b=new_a+signed_span;
-    if new_a<-500000000 || new_a>500000000 || new_b<-500000000 || new_b>500000000 {
+    if new_a<-5000000000 || new_a>5000000000 || new_b<-5000000000 || new_b>5000000000 {
         return cg_fail("Sketch point exceeds coordinate range");
     }
     cg_j_set(p0,axis,cg_json_number(new_a));
@@ -599,7 +599,7 @@ fn puppy_dim_apply_standalone_line(model,sk_id,entity_id,text) {
     let trimmed=pcv_trim(text);
     let length=pcv_length(trimmed,pcv_bind(j_get(sketch,"variables")));
     if cg_error {return 0;}
-    if length<10000 || length>500000000 {return cg_fail("Line length must be from 0.01 to 500 mm");}
+    if length<10000 || length>5000000000 {return cg_fail("Line length must be from 0.01 to 5000 mm");}
     let expr=0;if !pcv_plain(trimmed) {expr=trimmed;}
     let fixed0=0;let fixed1=0;
     let row=pc_first(j_get(sketch,"relations"));
@@ -626,10 +626,10 @@ fn puppy_dim_apply_standalone_line(model,sk_id,entity_id,text) {
     if fixed1 && !fixed0 {
         let ox=x1-f64_to_i64_round(f64_mul(dx,scale));
         let oy=y1-f64_to_i64_round(f64_mul(dy,scale));
-        if cg_abs(ox)>500000000 || cg_abs(oy)>500000000 {return cg_fail("Sketch point exceeds coordinate range");}
+        if cg_abs(ox)>5000000000 || cg_abs(oy)>5000000000 {return cg_fail("Sketch point exceeds coordinate range");}
         cg_j_set(p0,"x",cg_json_number(ox));cg_j_set(p0,"y",cg_json_number(oy));
     }else {
-        if cg_abs(nx)>500000000 || cg_abs(ny)>500000000 {return cg_fail("Sketch point exceeds coordinate range");}
+        if cg_abs(nx)>5000000000 || cg_abs(ny)>5000000000 {return cg_fail("Sketch point exceeds coordinate range");}
         cg_j_set(p1,"x",cg_json_number(nx));cg_j_set(p1,"y",cg_json_number(ny));
     }
     if !puppy_dim_upsert_relation(nodes,sketch,entity_id,"length",length,expr) {return 0;}
