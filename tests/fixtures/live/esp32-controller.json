@@ -1,0 +1,424 @@
+{
+  "circuit": [
+    {"op": "add_net_class", "name": "Power", "minimumWidth": 0.55, "clearance": 0.25},
+    {"op": "add_net_class", "name": "USB_Diff", "minimumWidth": 0.3, "clearance": 0.25},
+    {"op": "add_net_class", "name": "Signal", "minimumWidth": 0.3, "clearance": 0.25},
+    {
+      "op": "add_component",
+      "reference": "J1",
+      "value": "USB-C-16P",
+      "footprint": "USB_C",
+      "description": "USB Type-C Receptacle (Charging + USB Data)",
+      "pins": [
+        {"number": "1", "name": "GND", "role": "power_out"},
+        {"number": "2", "name": "VBUS", "role": "power_out"},
+        {"number": "3", "name": "CC1", "role": "bidirectional"},
+        {"number": "4", "name": "DP", "role": "bidirectional"},
+        {"number": "5", "name": "DM", "role": "bidirectional"},
+        {"number": "6", "name": "CC2", "role": "bidirectional"},
+        {"number": "7", "name": "VBUS2", "role": "power_in"},
+        {"number": "8", "name": "GND2", "role": "power_in"}
+      ]
+    },
+    {
+      "op": "add_component",
+      "reference": "R1",
+      "value": "5.1k",
+      "footprint": "0603",
+      "description": "USB-C CC1 pull-down",
+      "pins": [{"number": "1", "name": "CC1", "role": "passive"}, {"number": "2", "name": "GND", "role": "passive"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "R2",
+      "value": "5.1k",
+      "footprint": "0603",
+      "description": "USB-C CC2 pull-down",
+      "pins": [{"number": "1", "name": "CC2", "role": "passive"}, {"number": "2", "name": "GND", "role": "passive"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "D1",
+      "value": "USBLC6-2SC6",
+      "footprint": "SOT-23-6",
+      "description": "USB 2.0 ESD transient suppressor",
+      "pins": [
+        {"number": "1", "name": "IO1_DP", "role": "bidirectional"},
+        {"number": "2", "name": "GND", "role": "power_in"},
+        {"number": "3", "name": "IO2_DM", "role": "bidirectional"},
+        {"number": "4", "name": "IO2_B", "role": "bidirectional"},
+        {"number": "5", "name": "VBUS", "role": "power_in"},
+        {"number": "6", "name": "IO1_B", "role": "bidirectional"}
+      ]
+    },
+    {
+      "op": "add_component",
+      "reference": "J2",
+      "value": "Li-Ion 1S",
+      "footprint": "JST_PH_2",
+      "description": "3.7V Li-Ion battery JST-PH",
+      "pins": [{"number": "1", "name": "VBAT", "role": "power_in"}, {"number": "2", "name": "BATT_NEG", "role": "passive"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "Q1",
+      "value": "FS8205A",
+      "footprint": "SOT-23-6",
+      "description": "Dual N-Ch BMS Protection MOSFET",
+      "pins": [
+        {"number": "1", "name": "D12", "role": "passive"},
+        {"number": "2", "name": "S1_BATN", "role": "passive"},
+        {"number": "3", "name": "S2_GND", "role": "power_in"},
+        {"number": "4", "name": "G1_OD", "role": "input"},
+        {"number": "5", "name": "G2_OC", "role": "input"},
+        {"number": "6", "name": "D12_B", "role": "passive"}
+      ]
+    },
+    {
+      "op": "add_component",
+      "reference": "U2",
+      "value": "TP4056",
+      "footprint": "SOIC-8",
+      "description": "1A Standalone Linear Li-Ion Battery Charger",
+      "pins": [
+        {"number": "1", "name": "TEMP", "role": "input"},
+        {"number": "2", "name": "PROG", "role": "passive"},
+        {"number": "3", "name": "GND", "role": "power_in"},
+        {"number": "4", "name": "VCC", "role": "power_in"},
+        {"number": "5", "name": "BAT", "role": "power_out"},
+        {"number": "6", "name": "STDBY", "role": "open_collector"},
+        {"number": "7", "name": "CHRG", "role": "open_collector"},
+        {"number": "8", "name": "CE", "role": "input"}
+      ]
+    },
+    {
+      "op": "add_component",
+      "reference": "R3",
+      "value": "1.2k",
+      "footprint": "0603",
+      "description": "TP4056 1A PROG resistor",
+      "pins": [{"number": "1", "name": "PROG", "role": "passive"}, {"number": "2", "name": "GND", "role": "passive"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "U3",
+      "value": "DW01A-BMS",
+      "footprint": "SOT-23-6",
+      "description": "Li-Ion One-Cell BMS Protection IC",
+      "pins": [
+        {"number": "1", "name": "OD", "role": "output"},
+        {"number": "2", "name": "CS", "role": "input"},
+        {"number": "3", "name": "OC", "role": "output"},
+        {"number": "4", "name": "TD", "role": "input"},
+        {"number": "5", "name": "VCC", "role": "power_in"},
+        {"number": "6", "name": "GND", "role": "power_in"}
+      ]
+    },
+    {
+      "op": "add_component",
+      "reference": "U4",
+      "value": "AMS1117-3.3",
+      "footprint": "SOT-223",
+      "description": "3.3V 1A LDO Regulator",
+      "pins": [
+        {"number": "1", "name": "GND", "role": "power_in"},
+        {"number": "2", "name": "VOUT", "role": "power_out"},
+        {"number": "3", "name": "VIN", "role": "power_in"},
+        {"number": "4", "name": "TAB", "role": "power_in"}
+      ]
+    },
+    {
+      "op": "add_component",
+      "reference": "C1",
+      "value": "10uF",
+      "footprint": "0805",
+      "description": "VBUS decoupling",
+      "pins": [{"number": "1", "name": "VBUS", "role": "passive"}, {"number": "2", "name": "GND", "role": "passive"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "C2",
+      "value": "10uF",
+      "footprint": "0805",
+      "description": "VBAT bulk capacitor",
+      "pins": [{"number": "1", "name": "VBAT", "role": "passive"}, {"number": "2", "name": "GND", "role": "passive"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "C3",
+      "value": "10uF",
+      "footprint": "0805",
+      "description": "3V3 LDO output cap",
+      "pins": [{"number": "1", "name": "3V3", "role": "passive"}, {"number": "2", "name": "GND", "role": "passive"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "C4",
+      "value": "100nF",
+      "footprint": "0603",
+      "description": "ESP32 3V3 bypass",
+      "pins": [{"number": "1", "name": "3V3", "role": "passive"}, {"number": "2", "name": "GND", "role": "passive"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "U1",
+      "value": "ESP32-S3-WROOM-1",
+      "footprint": "ESP32-WROOM",
+      "description": "Dual-core MCU + Wi-Fi/BLE module",
+      "pins": [
+        {"number": "1", "name": "GND", "role": "power_in"},
+        {"number": "2", "name": "3V3", "role": "power_in"},
+        {"number": "3", "name": "EN", "role": "input"},
+        {"number": "4", "name": "IO4_CHRG", "role": "input"},
+        {"number": "5", "name": "IO5_STDBY", "role": "input"},
+        {"number": "6", "name": "IO6_LED", "role": "output"},
+        {"number": "7", "name": "IO7_BMST", "role": "output"},
+        {"number": "8", "name": "IO16_DIR", "role": "output"},
+        {"number": "9", "name": "IO17_TX", "role": "output"},
+        {"number": "10", "name": "IO18_RX", "role": "input"},
+        {"number": "11", "name": "IO19_DM", "role": "bidirectional"},
+        {"number": "12", "name": "IO20_DP", "role": "bidirectional"},
+        {"number": "13", "name": "3V3_B", "role": "power_in"},
+        {"number": "14", "name": "GND_B", "role": "power_in"}
+      ]
+    },
+    {
+      "op": "add_component",
+      "reference": "R4",
+      "value": "10k",
+      "footprint": "0603",
+      "description": "ESP32 EN pull-up",
+      "pins": [{"number": "1", "name": "3V3", "role": "passive"}, {"number": "2", "name": "EN", "role": "passive"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "C5",
+      "value": "100nF",
+      "footprint": "0603",
+      "description": "ESP32 EN RC delay",
+      "pins": [{"number": "1", "name": "EN", "role": "passive"}, {"number": "2", "name": "GND", "role": "passive"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "R5",
+      "value": "330R",
+      "footprint": "0603",
+      "description": "LED current limit",
+      "pins": [{"number": "1", "name": "IN", "role": "passive"}, {"number": "2", "name": "OUT", "role": "passive"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "LED1",
+      "value": "Green",
+      "footprint": "0603_LED",
+      "description": "Status LED",
+      "pins": [{"number": "1", "name": "A", "role": "passive"}, {"number": "2", "name": "K", "role": "passive"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "U5",
+      "value": "SN74LVC2G241",
+      "footprint": "SOIC-8",
+      "description": "Half-duplex UART TTL Serial Servo Transceiver",
+      "pins": [
+        {"number": "1", "name": "1OE_DIR", "role": "input"},
+        {"number": "2", "name": "1A_TX", "role": "input"},
+        {"number": "3", "name": "2Y_RX", "role": "output"},
+        {"number": "4", "name": "GND", "role": "power_in"},
+        {"number": "5", "name": "2A_BUS", "role": "input"},
+        {"number": "6", "name": "1Y_BUS", "role": "bidirectional"},
+        {"number": "7", "name": "2OE_RX", "role": "input"},
+        {"number": "8", "name": "VCC", "role": "power_in"}
+      ]
+    },
+    {
+      "op": "add_component",
+      "reference": "R6",
+      "value": "10k",
+      "footprint": "0603",
+      "description": "Servo DATA pull-up",
+      "pins": [{"number": "1", "name": "3V3", "role": "passive"}, {"number": "2", "name": "DATA", "role": "passive"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "J3",
+      "value": "UART_DBG",
+      "footprint": "PinHeader_1x04",
+      "description": "UART Debug Header",
+      "pins": [
+        {"number": "1", "name": "3V3", "role": "power_in"},
+        {"number": "2", "name": "GND", "role": "power_in"},
+        {"number": "3", "name": "TX", "role": "bidirectional"},
+        {"number": "4", "name": "RX", "role": "bidirectional"}
+      ]
+    },
+    {
+      "op": "add_component",
+      "reference": "J4",
+      "value": "SERVO_BUS",
+      "footprint": "PinHeader_1x03",
+      "description": "3-Pin Serial Servo Port",
+      "pins": [
+        {"number": "1", "name": "VBAT", "role": "power_in"},
+        {"number": "2", "name": "GND", "role": "power_in"},
+        {"number": "3", "name": "DATA", "role": "bidirectional"}
+      ]
+    },
+    {
+      "op": "add_net",
+      "name": "GND",
+      "class": "Power",
+      "endpoints": [
+        "J1.1",
+        "J1.8",
+        "R1.2",
+        "R2.2",
+        "D1.2",
+        "Q1.3",
+        "U2.3",
+        "U2.1",
+        "R3.2",
+        "U3.6",
+        "U4.1",
+        "C1.2",
+        "C2.2",
+        "C3.2",
+        "C4.2",
+        "U1.1",
+        "U1.14",
+        "C5.2",
+        "LED1.2",
+        "U5.4",
+        "U5.7",
+        "J3.2",
+        "J4.2"
+      ]
+    },
+    {"op": "add_net", "name": "VBUS", "class": "Power", "endpoints": ["J1.2", "J1.7", "D1.5", "U2.4", "U2.8", "C1.1"]},
+    {"op": "add_net", "name": "VBAT", "class": "Power", "endpoints": ["U2.5", "J2.1", "U3.5", "U4.3", "C2.1", "J4.1"]},
+    {"op": "add_net", "name": "BATT_NEG", "class": "Power", "endpoints": ["J2.2", "Q1.2", "U3.2"]},
+    {"op": "add_net", "name": "BMS_DRAIN", "class": "Signal", "endpoints": ["Q1.1", "Q1.6"]},
+    {
+      "op": "add_net",
+      "name": "3V3",
+      "class": "Power",
+      "endpoints": ["U4.2", "U4.4", "C3.1", "C4.1", "U1.2", "U1.13", "R4.1", "U5.8", "R6.1", "J3.1"]
+    },
+    {"op": "add_net", "name": "USB_CC1", "class": "Signal", "endpoints": ["J1.3", "R1.1"]},
+    {"op": "add_net", "name": "USB_CC2", "class": "Signal", "endpoints": ["J1.6", "R2.1"]},
+    {"op": "add_net", "name": "USB_DP", "class": "USB_Diff", "endpoints": ["J1.4", "D1.1", "D1.6", "U1.12"]},
+    {"op": "add_net", "name": "USB_DM", "class": "USB_Diff", "endpoints": ["J1.5", "D1.3", "D1.4", "U1.11"]},
+    {"op": "add_net", "name": "TP_PROG", "class": "Signal", "endpoints": ["U2.2", "R3.1"]},
+    {"op": "add_net", "name": "CHRG_STAT", "class": "Signal", "endpoints": ["U2.7", "U1.4"]},
+    {"op": "add_net", "name": "STDBY_STAT", "class": "Signal", "endpoints": ["U2.6", "U1.5"]},
+    {"op": "add_net", "name": "BMS_CTRL", "class": "Signal", "endpoints": ["U1.7", "U3.4"]},
+    {"op": "add_net", "name": "BMS_OD", "class": "Signal", "endpoints": ["U3.1", "Q1.4"]},
+    {"op": "add_net", "name": "BMS_OC", "class": "Signal", "endpoints": ["U3.3", "Q1.5"]},
+    {"op": "add_net", "name": "ESP_EN", "class": "Signal", "endpoints": ["R4.2", "C5.1", "U1.3"]},
+    {"op": "add_net", "name": "STAT_LED_IO", "class": "Signal", "endpoints": ["U1.6", "R5.1"]},
+    {"op": "add_net", "name": "STAT_LED_A", "class": "Signal", "endpoints": ["R5.2", "LED1.1"]},
+    {"op": "add_net", "name": "UART_TX", "class": "Signal", "endpoints": ["U1.9", "U5.2", "J3.3"]},
+    {"op": "add_net", "name": "UART_RX", "class": "Signal", "endpoints": ["U1.10", "U5.3", "J3.4"]},
+    {"op": "add_net", "name": "SERVO_DIR", "class": "Signal", "endpoints": ["U1.8", "U5.1"]},
+    {"op": "add_net", "name": "SERVO_DATA", "class": "Signal", "endpoints": ["U5.6", "U5.5", "R6.2", "J4.3"]}
+  ],
+  "schematic": [{"op": "generate_schematic", "name": "ESP32 Servo Controller"}, {"op": "open_schematic", "open": true, "fit": true}],
+  "board": {
+    "save": true,
+    "ops": [
+      {
+        "op": "generate_pcb",
+        "name": "ESP32 Servo Controller PCB",
+        "width": 96,
+        "height": 64,
+        "thickness": 1.6,
+        "clearance": 0.25,
+        "autoRoute": false
+      },
+      {"op": "place_footprint", "component": "U1", "at": [48, 48], "rotation": 0},
+      {"op": "place_footprint", "component": "R4", "at": [30, 52], "rotation": 0},
+      {"op": "place_footprint", "component": "C5", "at": [30, 47], "rotation": 0},
+      {"op": "place_footprint", "component": "C4", "at": [30, 42], "rotation": 0},
+      {"op": "place_footprint", "component": "R5", "at": [67, 52], "rotation": 0},
+      {"op": "place_footprint", "component": "LED1", "at": [67, 47], "rotation": 0},
+      {"op": "place_footprint", "component": "J1", "at": [9, 34], "rotation": 90},
+      {"op": "place_footprint", "component": "D1", "at": [20, 34], "rotation": 0},
+      {"op": "place_footprint", "component": "R1", "at": [18, 25], "rotation": 0},
+      {"op": "place_footprint", "component": "R2", "at": [23, 25], "rotation": 0},
+      {"op": "place_footprint", "component": "U4", "at": [28, 34], "rotation": 0},
+      {"op": "place_footprint", "component": "C3", "at": [28, 24], "rotation": 0},
+      {"op": "place_footprint", "component": "J2", "at": [14, 11], "rotation": 0},
+      {"op": "place_footprint", "component": "Q1", "at": [23, 12], "rotation": 0},
+      {"op": "place_footprint", "component": "U3", "at": [33, 12], "rotation": 0},
+      {"op": "place_footprint", "component": "C1", "at": [38, 24], "rotation": 0},
+      {"op": "place_footprint", "component": "U2", "at": [47, 17], "rotation": 0},
+      {"op": "place_footprint", "component": "R3", "at": [47, 9], "rotation": 0},
+      {"op": "place_footprint", "component": "C2", "at": [57, 15], "rotation": 0},
+      {"op": "place_footprint", "component": "U5", "at": [69, 28], "rotation": 0},
+      {"op": "place_footprint", "component": "R6", "at": [69, 17], "rotation": 0},
+      {"op": "place_footprint", "component": "J3", "at": [83, 44], "rotation": 0},
+      {"op": "place_footprint", "component": "J4", "at": [83, 20], "rotation": 0},
+      {"op": "add_copper_zone", "net": "GND", "layer": "B.Cu"},
+      {"op": "auto_route_pcb"},
+      {"op": "open_pcb", "open": true, "view": "2d", "layer": "F.Cu", "fit": true}
+    ]
+  },
+  "silk": {
+    "save": true,
+    "ops": [
+      {"op": "add_pcb_text", "text": "ESP32-S3", "layer": "F.SilkS", "at": [48.0, 58.0], "size": 1.6, "align": "center"},
+      {"op": "add_pcb_text", "text": "BOT REV1", "layer": "B.SilkS", "at": [48.0, 32.0], "size": 1.8, "align": "center"},
+      {"op": "add_pcb_text", "text": "TEMP", "layer": "F.SilkS", "at": [10.0, 10.0], "size": 1.0}
+    ]
+  },
+  "tray": {
+    "save": true,
+    "ops": [
+      {"op": "create_part", "name": "ControllerTray", "color": "#4f5b66", "material": "aluminum", "open": true},
+      {"op": "add_sketch", "plane": "Top", "name": "TrayProfile"},
+      {"op": "add_rectangle", "sketch": "TrayProfile", "cx": 48, "cy": 32, "width": 104, "height": 72},
+      {"op": "extrude", "sketch": "TrayProfile", "profile": 1, "depth": 3.0, "endCondition": "blind"},
+      {"op": "create_assembly", "name": "ControllerAssembly", "open": true},
+      {"op": "insert_occurrence", "part": "ControllerTray", "name": "TrayOcc", "translation": [0, 0, -3.0]}
+    ]
+  },
+  "sync": {
+    "save": true,
+    "ops": [
+      {
+        "op": "sync_pcb_to_3d",
+        "name": "ESP32Board3D",
+        "assembly": "ControllerAssembly",
+        "translation": [0, 0, 4.0],
+        "open": "assembly"
+      }
+    ]
+  },
+  "bom": {
+    "save": true,
+    "ops": [
+      {
+        "op": "set_bom_meta",
+        "component": "U1",
+        "manufacturer": "Espressif",
+        "mpn": "ESP32-S3-WROOM-1-N8",
+        "supplier": "DigiKey",
+        "supplier_sku": "1965-ESP32-S3-WROOM-1-N8-ND",
+        "unit_cost": 3.8
+      },
+      {
+        "op": "add_bom_item",
+        "name": "Feetech STS3215 Smart Servo",
+        "kind": "actuator",
+        "category": "Smart Servo",
+        "quantity": 2,
+        "references": "BUS-ID1, BUS-ID2",
+        "manufacturer": "Feetech",
+        "part_number": "STS3215-C018",
+        "supplier": "Waveshare",
+        "supplier_sku": "WS-23770",
+        "unit_cost": 19.99
+      }
+    ]
+  }
+}

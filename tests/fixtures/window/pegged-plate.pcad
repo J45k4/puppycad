@@ -1,0 +1,15 @@
+{
+  "format": "puppycorp.pcad",
+  "schema_version": 1,
+  "units": "mm",
+  "nodes": [
+    {"id": "plate", "type": "box", "size": [60, 40, 8]},
+    {"id": "peg", "type": "cylinder", "radius": 7, "height": 22, "position": [30, 20, 8]},
+    {"id": "body", "type": "union", "a": "plate", "b": "peg"}
+  ],
+  "parts": [{"id": "part", "node": "body", "name": "Pegged plate", "color": "#66ad94"}],
+  "assembly": {
+    "instances": [{"id": "inst", "part": "part", "name": "Pegged plate"}],
+    "mates": [{"id": "ground", "type": "fixed", "parent": "world", "child": "inst"}]
+  }
+}

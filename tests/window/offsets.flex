@@ -1,0 +1,163 @@
+import "../support/window-checks.flex";
+
+fn before_all() {return ui_setup("990x720x24");}
+fn after_all() {return ui_cleanup();}
+
+fn test_offset_slot() {
+    let path=tc_path("Offset slot.pcad");
+    ui_copy(ui_fixture("offset-slot.pcad"),path);
+    ui_open(path,"Click two rectangle corners",0);
+    ui_click(576,20);
+    ui_click(705,55);
+    ui_verify("Pick a source to offset");
+    ui_click(480,278);
+    ui_verify("Set value");
+    ui_type("5");
+    ui_key("Return");
+    ui_verify("Offset applied");
+    ui_click(480,258);
+    ui_verify("Set value");
+    ui_type("8");
+    ui_key("Return");
+    ui_verify("Offset applied");
+    ui_save();
+    ui_length(tc_get(pc_find(ui_nodes(path),"native-entity-2"),"primitive/width"),56,0);
+    ui_key("Escape");
+    ui_closed();
+    ui_open(path,"Click two rectangle corners",0);
+    ui_key("e");
+    ui_verify("Extruded");
+    ui_save();
+    ui_key("Control_L+Alt_L+e");
+    ui_verify("Exported");
+    let ref=tc_path("offset-slot-cli.3mf");
+    geo_export(path,ref);
+    geo_compare_packages(ui_suffix(path,".3mf"),ref);
+    let body=ui_body(ref);
+    geo_bounds(body,"[-78,78,-28,28,0,10]",0);
+    geo_volume(body,16000000000+ui_sine_volume(46080,24),279265);
+    ui_key("Escape");
+    ui_closed();
+    return 0;
+}
+
+fn offset_result(path) {
+    let nodes=ui_nodes(path);
+    let point=tc_json("{\"x\":43.5,\"y\":-3.5}");
+    tc_expect(j_get(pc_find(nodes,"native-entity-3"),"p1"),point,"offset chain end");
+    tc_expect(j_get(pc_find(nodes,"native-entity-4"),"p0"),point,"offset chain start");
+    ui_length(tc_get(pc_find(nodes,"native-entity-6"),"primitive/radius"),16,0);
+    return 0;
+}
+
+fn test_create_offsets_and_resize_source() {
+    let path=tc_path("Create offsets.pcad");
+    ui_copy(ui_fixture("create-offsets.pcad"),path);
+    ui_open(path,"Click two rectangle corners",0);
+    ui_key("F8");
+    ui_verify("DOF 11");
+    ui_key("F4");
+    ui_type("40");
+    ui_key("Return");
+    ui_verify("collapses");
+    ui_key("Escape");
+    ui_key("F4");
+    ui_type("-3.5 mm");
+    ui_key("Return");
+    ui_verify("offset-chain-1   Offset -3.5 mm");
+    ui_key("Control_L+z");
+    ui_save();
+    ft_eq(cg_j_count(ui_relations(ui_nodes(path))),0,"undo removed offset");
+    ui_key("Control_L+y");
+    ui_key("o");
+    ui_verify("offset-chain-1");
+    ui_key("Tab");
+    ui_verify("native-entity-1");
+    ui_repeat("Tab",4);
+    ui_verify("Diameter 20 mm");
+    ui_key("F4");
+    ui_type("6 mm");
+    ui_key("Return");
+    ui_verify("offset-distance-1   Offset 6 mm");
+    ui_save();
+    offset_result(path);
+    ui_shot("sketch-created-offset.png");
+    ui_key("Escape");
+    ui_key("Escape");
+    ui_closed();
+    ui_open(path,"Click two rectangle corners",0);
+    ui_key("F8");
+    ui_repeat("Tab",4);
+    ui_verify("Diameter 20 mm");
+    ui_key("F2");
+    ui_type("24");
+    ui_key("Return");
+    ui_verify("Edited");
+    ui_save();
+    let nodes=ui_nodes(path);
+    ui_length(tc_get(pc_find(nodes,"native-entity-5"),"primitive/radius"),12,0);
+    ui_length(tc_get(pc_find(nodes,"native-entity-6"),"primitive/radius"),18,0);
+    ui_key("Escape");
+    ui_key("e");
+    ui_verify("Extruded");
+    ui_save();
+    ui_key("Control_L+Alt_L+e");
+    ui_verify("Exported");
+    let ref=tc_path("created-offset-cli.3mf");
+    geo_export(path,ref);
+    geo_compare_packages(ui_suffix(path,".3mf"),ref);
+    let body=ui_body(ref);geo_bounds(body,"[62,98,-8,28,0,10]",0);
+    geo_volume(body,ui_sine_volume(28800,32),56186);
+    ui_key("Escape");
+    ui_closed();
+    return 0;
+}
+
+fn test_edit_offsets_and_export() {
+    let path=tc_path("Offset sketch.pcad");
+    ui_copy(tc_fixture("offset.pcad"),path);
+    ui_open(path,"Click two rectangle corners",0);
+    ui_key("F8");
+    ui_verify("DOF 13");
+    ui_key("o");
+    ui_verify("Offset 5 mm");
+    ui_key("F2");
+    ui_type("40");
+    ui_key("Return");
+    ui_verify("collapses");
+    ui_key("Escape");
+    ui_key("F2");
+    ui_type("-3.5");
+    ui_key("Return");
+    ui_verify("Edited");
+    ui_key("Control_L+z");
+    ui_verify("Offset 5 mm");
+    ui_key("Control_L+y");
+    ui_verify("Offset -3.5 mm");
+    ui_shot("sketch-offset.png");
+    ui_key("o");
+    ui_verify("Offset 3 mm");
+    ui_key("F2");
+    ui_type("6");
+    ui_key("Return");
+    ui_verify("Edited");
+    ui_save();
+    offset_result(path);
+    ui_key("Escape");
+    ui_key("Escape");
+    ui_closed();
+    ui_open(path,"Click two rectangle corners",0);
+    ui_key("e");
+    ui_verify("Extruded");
+    ui_save();
+    ui_key("Control_L+Alt_L+e");
+    ui_verify("Exported");
+    let ref=tc_path("offset-cli.3mf");
+    geo_export(path,ref);
+    geo_compare_packages(ui_suffix(path,".3mf"),ref);
+    let body=ui_body(ref);geo_bounds(body,"[64,96,-6,26,0,10]",0);
+    geo_volume(body,ui_sine_volume(24960,32),48695);
+    ui_key("Escape");
+    ui_closed();
+    return 0;
+}

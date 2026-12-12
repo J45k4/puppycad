@@ -1,0 +1,160 @@
+[
+  {
+    "fixture": "segmented-slot.pcad",
+    "set": {
+      "/items/0/data/cad/nodes/4/primitive": {
+        "type": "rectangle",
+        "width": 32,
+        "height": 18,
+        "id": "native-entity-1",
+        "center": {"x": 10, "y": -15},
+        "rotation": 30
+      },
+      "/items/0/data/cad/nodes/5/depth": 10
+    },
+    "sketch": "native-sketch-1",
+    "command": "offset",
+    "target": "native-entity-1",
+    "value": "3 mm",
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes": [
+          {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+          {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+          {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+          {
+            "id": "native-sketch-1",
+            "type": "sketch",
+            "name": "Slot sketch",
+            "targetId": "plane-top",
+            "relations": [{"type": "offset", "a": "native-entity-1", "b": "native-entity-2", "id": "offset-distance-1", "value": 3.0}],
+            "variables": [],
+            "dimensions": []
+          },
+          {
+            "id": "native-entity-1",
+            "type": "sketchPrimitive",
+            "sketchId": "native-sketch-1",
+            "primitive": {
+              "type": "rectangle",
+              "width": 32,
+              "height": 18,
+              "id": "native-entity-1",
+              "center": {"x": 10, "y": -15},
+              "rotation": 30
+            }
+          },
+          {
+            "id": "extrude-1",
+            "type": "extrude",
+            "name": "Slot extrusion",
+            "sketchId": "native-sketch-1",
+            "profileId": "native-sketch-1-profile-1",
+            "operation": "newBody",
+            "depth": 10
+          },
+          {
+            "id": "native-entity-2",
+            "type": "sketchPrimitive",
+            "sketchId": "native-sketch-1",
+            "primitive": {
+              "type": "rectangle",
+              "width": 38.0,
+              "height": 24.0,
+              "id": "native-entity-2",
+              "center": {"x": 10, "y": -15},
+              "rotation": 30
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "format": "3mf",
+    "title": "Segmented slot",
+    "bodies": [
+      {
+        "name": "Slot extrusion",
+        "bounds": [-12.454483, 32.454483, -34.892305, 4.892305, 0.0, 10.0],
+        "volume": 3360.000239
+      }
+    ]
+  },
+  {
+    "fixture": "segmented-slot.pcad",
+    "set": {
+      "/items/0/data/cad/nodes/4/primitive": {
+        "type": "polygon",
+        "sides": 6,
+        "radius": 12,
+        "id": "native-entity-1",
+        "center": {"x": 10, "y": -15},
+        "rotation": 30
+      },
+      "/items/0/data/cad/nodes/5/depth": 10
+    },
+    "sketch": "native-sketch-1",
+    "command": "offset",
+    "target": "native-entity-1",
+    "value": "3 mm",
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes": [
+          {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+          {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+          {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+          {
+            "id": "native-sketch-1",
+            "type": "sketch",
+            "name": "Slot sketch",
+            "targetId": "plane-top",
+            "relations": [{"type": "offset", "a": "native-entity-1", "b": "native-entity-2", "id": "offset-distance-1", "value": 3.0}],
+            "variables": [],
+            "dimensions": []
+          },
+          {
+            "id": "native-entity-1",
+            "type": "sketchPrimitive",
+            "sketchId": "native-sketch-1",
+            "primitive": {
+              "type": "polygon",
+              "sides": 6,
+              "radius": 12,
+              "id": "native-entity-1",
+              "center": {"x": 10, "y": -15},
+              "rotation": 30
+            }
+          },
+          {
+            "id": "extrude-1",
+            "type": "extrude",
+            "name": "Slot extrusion",
+            "sketchId": "native-sketch-1",
+            "profileId": "native-sketch-1-profile-1",
+            "operation": "newBody",
+            "depth": 10
+          },
+          {
+            "id": "native-entity-2",
+            "type": "sketchPrimitive",
+            "sketchId": "native-sketch-1",
+            "primitive": {
+              "type": "polygon",
+              "sides": 6,
+              "radius": 15.464102,
+              "id": "native-entity-2",
+              "center": {"x": 10, "y": -15},
+              "rotation": 30
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "format": "3mf",
+    "title": "Segmented slot",
+    "bodies": [{"name": "Slot extrusion", "bounds": [-3.392305, 23.392305, -30.464102, 0.464102, 0.0, 10.0], "volume": 2471.769448}]
+  }
+]

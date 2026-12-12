@@ -1,0 +1,185 @@
+[
+  {
+    "fixture": "segmented-primitives.pcad",
+    "format": "stl",
+    "solid": {"bounds": [-80, 80, -50, 50, 0, 40], "volume": 441834.793427}
+  },
+  {
+    "fixture": "segmented-slot.pcad",
+    "set": {
+      "/items/0/name": "Segmented primitives",
+      "/items/0/data/cad/nodes/3/name": "Segmented sketch",
+      "/items/0/data/cad/nodes/4/primitive": {
+        "id": "native-entity-1",
+        "type": "ellipse",
+        "center": {"x": 0, "y": 0},
+        "width": 420,
+        "height": 18,
+        "rotation": 31.291983,
+        "segments": 128
+      },
+      "/items/0/data/cad/nodes/5/name": "Segmented extrusion"
+    },
+    "format": "stl",
+    "solid": {"bounds": [-179.464828, 179.464828, -109.319893, 109.319893, 0.0, 40.0], "volume": 237409.02916},
+    "ellipse": {"segments": 128, "rotation": 31.291983}
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/4/primitive/rotation": -47.123783, "/items/0/data/cad/nodes/4/primitive/segments": 43},
+    "format": "stl",
+    "solid": {"bounds": [-142.987762, 142.887512, -153.893326, 153.929794, 0.0, 40.0], "volume": 236660.128468},
+    "ellipse": {"segments": 43, "rotation": -47.123783}
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/4/primitive/rotation": 122.4359, "/items/0/data/cad/nodes/4/primitive/segments": 128},
+    "format": "stl",
+    "solid": {"bounds": [-112.871742, 112.871742, -177.261688, 177.261688, 0.0, 40.0], "volume": 237409.019696},
+    "ellipse": {"segments": 128, "rotation": 122.4359}
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/4/primitive/rotation": 1.00095, "/items/0/data/cad/nodes/4/primitive/segments": 33},
+    "format": "stl",
+    "solid": {"bounds": [-209.03215, 209.967957, -9.703554, 9.709383, 0.0, 40.0], "volume": 236071.998714},
+    "ellipse": {"segments": 33, "rotation": 1.00095}
+  },
+  {
+    "fixture": "segmented-slot.pcad",
+    "format": "stl",
+    "solid": {"bounds": [-70, 70, -20, 20, 0, 40], "volume": 209693.25666}
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/4/primitive/from": {"x": 10, "y": -30},
+      "/items/0/data/cad/nodes/4/primitive/to": {"x": 10, "y": 70}
+    },
+    "format": "stl",
+    "solid": {"bounds": [-10, 30, -50, 90, 0, 40], "volume": 209693.25666}
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/4/primitive": {
+        "type": "rectangle",
+        "id": "native-entity-1",
+        "rotation": 45,
+        "center": {"x": 14, "y": -4},
+        "width": 40,
+        "height": 20
+      }
+    },
+    "format": "stl",
+    "solid": {"bounds": [-7.213203, 35.213203, -25.213203, 17.213203, 0, 40], "volume": 32000}
+  },
+  {
+    "fixture": "segmented-primitives.pcad",
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+        {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+        {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+        {
+          "id": "native-sketch-1",
+          "type": "sketch",
+          "name": "Segmented sketch",
+          "targetId": "plane-front",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "id": "native-entity-2",
+          "type": "sketchPrimitive",
+          "sketchId": "native-sketch-1",
+          "primitive": {"id": "native-entity-2", "type": "circle", "center": {"x": 0, "y": 0}, "radius": 20, "segments": 12}
+        },
+        {
+          "id": "native-entity-1",
+          "type": "sketchPrimitive",
+          "sketchId": "native-sketch-1",
+          "primitive": {
+            "id": "native-entity-1",
+            "type": "ellipse",
+            "center": {"x": 0, "y": 0},
+            "width": 160,
+            "height": 100,
+            "rotation": 90,
+            "segments": 16
+          }
+        },
+        {
+          "id": "extrude-1",
+          "type": "extrude",
+          "name": "Segmented extrusion",
+          "sketchId": "native-sketch-1",
+          "profileId": "native-sketch-1-profile-1",
+          "operation": "newBody",
+          "depth": 40
+        },
+        {
+          "id": "island",
+          "type": "sketchPrimitive",
+          "sketchId": "native-sketch-1",
+          "primitive": {"id": "island", "type": "circle", "center": {"x": 0, "y": 0}, "radius": 5, "segments": 12}
+        },
+        {
+          "id": "other",
+          "type": "sketchPrimitive",
+          "sketchId": "native-sketch-1",
+          "primitive": {
+            "id": "other",
+            "type": "polygon",
+            "center": {"x": 110, "y": 0},
+            "radius": 5,
+            "segments": 12,
+            "rotation": 0,
+            "sides": 4
+          }
+        }
+      ]
+    },
+    "format": "stl",
+    "solid": {"bounds": [-50, 50, 0, 40, -80, 80], "volume": 441834.793427}
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/profileId": "native-sketch-1-profile-2"},
+    "format": "stl",
+    "solid": {"bounds": [-5, 5, 0, 40, -5, 5], "volume": 3000.0}
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/profileId": "native-sketch-1-profile-3"},
+    "format": "stl",
+    "solid": {"bounds": [105, 115, 0, 40, -5, 5], "volume": 2000}
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/4/primitive/center/x": 45,
+      "/items/0/data/cad/nodes/6/profileId": "native-sketch-1-profile-1"
+    },
+    "format": "stl",
+    "solid": {"bounds": [47.600212, 65.0, 0.0, 40.0, -19.303276, 19.303276], "volume": 18059.174784}
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/profileId": "native-sketch-1-profile-2"},
+    "format": "stl",
+    "solid": {"bounds": [25.0, 50.0, 0.0, 40.0, -20.0, 20.0], "volume": 29940.825404}
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/profileId": "native-sketch-1-profile-3"},
+    "format": "stl",
+    "solid": {"bounds": [-50.0, 47.600212, 0.0, 40.0, -80.0, 80.0], "volume": 456893.962944}
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/profileId": "native-sketch-1-profile-99"},
+    "format": "stl",
+    "reject": "Extrusion profile not found"
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/4/primitive/construction": true,
+      "/items/0/data/cad/nodes/6/profileId": "native-sketch-1-profile-1",
+      "/items/0/data/cad/nodes/7/primitive/construction": true,
+      "/items/0/data/cad/nodes/8/primitive/construction": true
+    },
+    "format": "stl",
+    "solid": {"bounds": [-50, 50, 0, 40, -80, 80], "volume": 489834.793427}
+  }
+]

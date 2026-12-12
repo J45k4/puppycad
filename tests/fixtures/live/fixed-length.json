@@ -1,0 +1,63 @@
+{
+  "ops": [
+    {"op": "create_part", "name": "ControllerBox"},
+    {"op": "add_sketch", "plane": "Top", "name": "Base"},
+    {"op": "add_rectangle", "sketch": "Base", "cx": 0.0, "cy": 0.0, "width": 20.0, "height": 20.0},
+    {"op": "extrude", "name": "Body", "sketch": "Base", "profile": 1, "depth": 20.0, "endCondition": "blind"},
+    {"op": "create_part", "name": "ServoBox"},
+    {"op": "add_sketch", "plane": "Top", "name": "SBase"},
+    {"op": "add_rectangle", "sketch": "SBase", "cx": 0.0, "cy": 0.0, "width": 20.0, "height": 20.0},
+    {"op": "extrude", "name": "SBody", "sketch": "SBase", "profile": 1, "depth": 20.0, "endCondition": "blind"},
+    {"op": "create_assembly", "name": "ConstLenAsm"},
+    {
+      "op": "insert_occurrence",
+      "assembly": "ConstLenAsm",
+      "part": "ControllerBox",
+      "name": "Ctrl",
+      "translation": [0, 0, 0]
+    },
+    {"op": "ground_occurrence", "assembly": "ConstLenAsm", "instance": "Ctrl"},
+    {"op": "set_collision", "assembly": "ConstLenAsm", "instance": "Ctrl", "enabled": true},
+    {"op": "insert_occurrence", "assembly": "ConstLenAsm", "part": "ServoBox", "name": "Servo", "translation": [50, 0, 0]},
+    {"op": "set_collision", "assembly": "ConstLenAsm", "instance": "Servo", "enabled": true},
+    {"op": "set_mech_rules", "checkCables": true, "checkBom": false, "checkSupport": false},
+    {
+      "op": "add_mount_interface",
+      "part": "ControllerBox",
+      "name": "BusOut",
+      "kind": "cable_port",
+      "role": "port",
+      "connectorType": "Molex_3P",
+      "required": true,
+      "origin": [0, 10, 10],
+      "axis": [0, 1, 0],
+      "uAxis": [0, 0, 1],
+      "size": [6, 6, 8]
+    },
+    {
+      "op": "add_mount_interface",
+      "part": "ServoBox",
+      "name": "BusIn",
+      "kind": "cable_port",
+      "role": "port",
+      "connectorType": "Molex_3P",
+      "required": true,
+      "origin": [0, 10, 10],
+      "axis": [0, 1, 0],
+      "uAxis": [0, 0, 1],
+      "size": [6, 6, 8]
+    },
+    {
+      "op": "add_mech_connection",
+      "assembly": "ConstLenAsm",
+      "name": "ServoBus",
+      "kind": "cable",
+      "a": {"instance": "Ctrl", "interface": "BusOut"},
+      "b": {"instance": "Servo", "interface": "BusIn"},
+      "lengthMm": 75,
+      "minSlackMm": 10,
+      "flex": true,
+      "ribbon": true
+    }
+  ]
+}

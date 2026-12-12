@@ -1,0 +1,26 @@
+{
+  "ops": [
+    {"op": "create_part", "name": "TestBlock"},
+    {"op": "add_sketch", "plane": "Top", "name": "BlkSk"},
+    {"op": "add_rectangle", "sketch": "BlkSk", "cx": 0, "cy": 0, "width": 6.0, "height": 6.0},
+    {"op": "extrude", "sketch": "BlkSk", "profile": 1, "depth": 6.0},
+    {"op": "create_assembly", "name": "CableAsm"},
+    {
+      "op": "insert_occurrence",
+      "assembly": "CableAsm",
+      "part": "CableHarness",
+      "name": "CableOcc",
+      "translation": [0, 0, 0]
+    },
+    {"op": "set_collision", "assembly": "CableAsm", "instance": "CableOcc", "enabled": true},
+    {
+      "op": "insert_occurrence",
+      "assembly": "CableAsm",
+      "part": "TestBlock",
+      "name": "BlockOcc",
+      "translation": [20, 12, -2]
+    },
+    {"op": "set_collision", "assembly": "CableAsm", "instance": "BlockOcc", "enabled": true}
+  ],
+  "save": true
+}

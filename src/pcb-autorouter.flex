@@ -40,6 +40,7 @@ global puppy_ar_race_max_w=8;
 global puppy_ar_race_running=0;
 global puppy_ar_race_next_launch=0;
 global puppy_ar_race_opt_place=0;
+global PUPPY_AR_SKEW_PENALTY=500000000;
 
 fn puppy_ar_alloc(bytes) {
     if bytes<=0 {bytes=8;}
@@ -4426,6 +4427,8 @@ fn puppy_ar_simplify_all(ctx) {
 }
 
 // --- Scoring, Serialization & Multi-Seed Entry Points ---
+// Rank a connected but skewed pair below a clean route, and above a
+// missing connection. Such a candidate must not stop automatic fallback.
 fn puppy_ar_score_ctx(ctx,out_stats) {
     let cc=load64(ctx+128);
     let conn_ok=load64(ctx+320);
@@ -4450,6 +4453,9 @@ fn puppy_ar_score_ctx(ctx,out_stats) {
     }
     let len_mm=(len_um+500)/1000;
     let score=unrouted*1000000000+vias*20000+len_mm*100+segs;
+    if !unrouted && segs && puppy_pcb_diff_pairs(load64(ctx),load64(ctx+8),sbuf,segs,80,0) {
+        score=score+PUPPY_AR_SKEW_PENALTY;
+    }
     if out_stats {
         store64(out_stats,routed);
         store64(out_stats+8,cc);
@@ -4578,7 +4584,7 @@ fn puppy_pcb_auto_route_seeded(doc,board_wanted,preserve_existing,seed,num_seeds
                                 if load64(sb_j)==2 {
                                     let sc_j=load64(sb_j+64);
                                     if winner_k<0 || sc_j<best_score {winner_k=j;best_score=sc_j;}
-                                    if auto_fallback && sc_j<1000000000 {early_stop=1;}
+                                    if auto_fallback && sc_j<PUPPY_AR_SKEW_PENALTY {early_stop=1;}
                                 }
                                 j=launched;
                             }
@@ -4634,7 +4640,7 @@ fn puppy_pcb_auto_route_seeded(doc,board_wanted,preserve_existing,seed,num_seeds
         }else {
             puppy_ar_ctx_free(ctx);
         }
-        if auto_fallback && sc<1000000000 {k=max_try;}
+        if auto_fallback && sc<PUPPY_AR_SKEW_PENALTY {k=max_try;}
         k=k+1;
     }
 

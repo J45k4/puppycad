@@ -1,0 +1,7 @@
+{
+  "ops": [
+    {"op": "open_pcb", "board": "board-1", "view": "3d", "preset": "iso"},
+    {"op": "create_checkpoint", "name": "Pre-autoroute baseline"},
+    {"op": "add_pcb_text", "board": "board-1", "text": "REV_MAIN", "layer": "F.SilkS", "at": [15, 72], "size": 1.5}
+  ]
+}

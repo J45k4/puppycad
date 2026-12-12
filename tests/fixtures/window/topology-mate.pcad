@@ -1,0 +1,106 @@
+{
+  "version": 4,
+  "revision": 0,
+  "items": [
+    {
+      "id": "part-base",
+      "type": "part",
+      "name": "Base",
+      "data": {
+        "features": [],
+        "cad": {
+          "nodes": [
+            {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+            {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+            {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+            {
+              "id": "native-sketch-1",
+              "type": "sketch",
+              "name": "Base sketch",
+              "targetId": "plane-top",
+              "relations": [],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "native-entity-1",
+              "type": "sketchCornerRectangle",
+              "sketchId": "native-sketch-1",
+              "p0": {"x": -20, "y": -20},
+              "p1": {"x": 20, "y": 20}
+            },
+            {
+              "id": "extrude-1",
+              "type": "extrude",
+              "name": "Base block",
+              "sketchId": "native-sketch-1",
+              "profileId": "native-sketch-1-profile-1",
+              "operation": "newBody",
+              "depth": 10
+            }
+          ],
+          "rootNodeIds": ["plane-top", "plane-front", "plane-right", "native-sketch-1", "extrude-1"]
+        },
+        "tree": {"orderedNodeIds": ["native-sketch-1", "extrude-1"], "dirtySketchIds": []}
+      }
+    },
+    {
+      "id": "part-arm",
+      "type": "part",
+      "name": "Arm",
+      "data": {
+        "features": [],
+        "cad": {
+          "nodes": [
+            {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+            {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+            {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+            {
+              "id": "native-sketch-1",
+              "type": "sketch",
+              "name": "Arm sketch",
+              "targetId": "plane-top",
+              "relations": [],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "native-entity-1",
+              "type": "sketchPrimitive",
+              "sketchId": "native-sketch-1",
+              "primitive": {"type": "circle", "id": "native-entity-1", "center": {"x": 0, "y": 0}, "radius": 15, "segments": 48}
+            },
+            {
+              "id": "extrude-1",
+              "type": "extrude",
+              "name": "Arm bar",
+              "sketchId": "native-sketch-1",
+              "profileId": "native-sketch-1-profile-1",
+              "operation": "newBody",
+              "depth": 5
+            }
+          ],
+          "rootNodeIds": ["plane-top", "plane-front", "plane-right", "native-sketch-1", "extrude-1"]
+        },
+        "tree": {"orderedNodeIds": ["native-sketch-1", "extrude-1"], "dirtySketchIds": []}
+      }
+    },
+    {
+      "id": "assembly-1",
+      "type": "assembly",
+      "name": "Arm assembly",
+      "data": {
+        "id": "assembly-1",
+        "name": "Arm assembly",
+        "instances": [
+          {"id": "plate", "name": "Plate", "partId": "part-base"},
+          {"id": "pin", "name": "Pin", "partId": "part-arm", "transform": {"translation": {"x": 80, "y": 0, "z": 0}}}
+        ],
+        "connectors": [],
+        "mates": [],
+        "actuators": []
+      }
+    }
+  ],
+  "selectedPath": [2]
+}

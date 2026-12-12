@@ -1,0 +1,46 @@
+{
+  "ops": [
+    {"op": "create_part", "name": "Base"},
+    {"op": "add_sketch", "plane": "XY"},
+    {"op": "add_rectangle", "cx": 0.0, "cy": 0.0, "width": 80.0, "height": 20.0},
+    {"op": "extrude", "depth": 8.0},
+    {"op": "create_part", "name": "Arm"},
+    {"op": "add_sketch", "plane": "XY"},
+    {"op": "add_rectangle", "cx": 0.0, "cy": 15.0, "width": 8.0, "height": 36.0},
+    {"op": "extrude", "depth": 5.0},
+    {"op": "create_part", "name": "LinkBar"},
+    {"op": "add_sketch", "plane": "XY"},
+    {"op": "add_rectangle", "cx": 20.0, "cy": 0.0, "width": 44.0, "height": 6.0},
+    {"op": "extrude", "depth": 4.0},
+    {"op": "create_assembly", "name": "CoupAsm"},
+    {"op": "insert_occurrence", "assembly": "CoupAsm", "part": "Base", "name": "BaseOcc"},
+    {"op": "ground_occurrence", "assembly": "CoupAsm", "instance": "BaseOcc"},
+    {"op": "insert_occurrence", "assembly": "CoupAsm", "part": "Arm", "name": "ArmA"},
+    {
+      "op": "add_mate",
+      "assembly": "CoupAsm",
+      "type": "revolute",
+      "name": "JointA",
+      "a": {"instance": "BaseOcc", "position": [-20.0, 0.0, 8.0]},
+      "b": {"instance": "ArmA", "position": [0.0, 0.0, 0.0]}
+    },
+    {"op": "insert_occurrence", "assembly": "CoupAsm", "part": "Arm", "name": "ArmB"},
+    {
+      "op": "add_mate",
+      "assembly": "CoupAsm",
+      "type": "revolute",
+      "name": "JointB",
+      "a": {"instance": "BaseOcc", "position": [20.0, 0.0, 8.0]},
+      "b": {"instance": "ArmB", "position": [0.0, 0.0, 0.0]}
+    },
+    {"op": "insert_occurrence", "assembly": "CoupAsm", "part": "LinkBar", "name": "CouplerOcc"},
+    {
+      "op": "add_mate",
+      "assembly": "CoupAsm",
+      "type": "revolute",
+      "name": "CouplerJoint",
+      "a": {"instance": "ArmA", "position": [0.0, 30.0, 5.0]},
+      "b": {"instance": "CouplerOcc", "position": [0.0, 0.0, 0.0]}
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+{
+  "base": {
+    "fit": true,
+    "ops": [
+      {"op": "rename", "target": "", "name": "BracketBase"},
+      {"op": "set_appearance", "target": "BracketBase", "material": "aluminum"},
+      {"op": "set_plane_visibility", "plane": "Front", "visible": true},
+      {"op": "add_sketch", "plane": "Top", "name": "BaseSketch"},
+      {"op": "add_rectangle", "sketch": "BaseSketch", "cx": 0, "cy": 0, "width": 80, "height": 50},
+      {"op": "add_point", "sketch": "BaseSketch", "x": 0, "y": 0, "construction": true},
+      {"op": "extrude", "sketch": "BaseSketch", "profile": 1, "depth": 12, "endCondition": "blind", "name": "BasePlate"}
+    ]
+  },
+  "boss": [
+    {"op": "add_sketch", "face": {"sourceId": "", "faceId": 0}, "name": "HoleSketch"},
+    {"op": "add_circle", "sketch": "HoleSketch", "cx": 24, "cy": 0, "radius": 6, "segments": 24},
+    {
+      "op": "extrude",
+      "sketch": "HoleSketch",
+      "profile": 1,
+      "depth": 12,
+      "operation": "cut",
+      "endCondition": "through-all",
+      "name": "MountHole"
+    },
+    {"op": "add_sketch", "face": {"sourceId": "", "faceId": 0}, "name": "BossSketch"},
+    {"op": "add_slot", "sketch": "BossSketch", "x0": -20, "y0": 0, "x1": -4, "y1": 0, "width": 14},
+    {"op": "extrude", "sketch": "BossSketch", "profile": 1, "depth": 10, "operation": "join", "name": "SlotBoss"}
+  ],
+  "primitives": [
+    {"op": "create_part", "name": "SketchLab", "color": "#4f86c6", "material": "brass"},
+    {"op": "add_sketch", "plane": "Front", "name": "LabSk1"},
+    {"op": "add_polygon", "sketch": "LabSk1", "points": [[10, 0], [22, 0], [22, 16], [10, 16]]},
+    {"op": "add_ellipse", "sketch": "LabSk1", "cx": 45, "cy": 8, "width": 12, "height": 8},
+    {"op": "add_regular_polygon", "sketch": "LabSk1", "cx": 70, "cy": 8, "radius": 7, "sides": 6},
+    {"op": "add_arc", "sketch": "LabSk1", "p0": [0, 25], "through": [10, 32], "p1": [20, 25]},
+    {"op": "add_spline", "sketch": "LabSk1", "points": [[0, -15], [10, -20], [20, -15]]},
+    {"op": "revolve", "sketch": "LabSk1", "profile": 1, "axis": [[0, 0], [0, 20]], "angle": 180, "name": "HalfRing"},
+    {"op": "suppress_feature", "feature": "HalfRing", "suppressed": true},
+    {"op": "suppress_feature", "feature": "HalfRing", "suppressed": false},
+    {"op": "rollback", "count": 1},
+    {"op": "rollback"}
+  ],
+  "guide": [
+    {"op": "create_part", "name": "ArmPin", "material": "steel"},
+    {"op": "add_sketch", "plane": "Top", "name": "PinSk"},
+    {"op": "add_circle", "sketch": "PinSk", "cx": 0, "cy": 0, "radius": 6, "segments": 24},
+    {"op": "extrude", "sketch": "PinSk", "profile": 1, "depth": 35, "name": "PinBody"},
+    {"op": "create_part", "name": "LoftTemp"},
+    {"op": "add_sketch", "plane": "Top", "name": "LoftSk1"},
+    {"op": "add_rectangle", "sketch": "LoftSk1", "cx": 0, "cy": 0, "width": 20, "height": 20},
+    {"op": "extrude", "sketch": "LoftSk1", "profile": 1, "depth": 15, "name": "GuideBlock"}
+  ],
+  "collar": [
+    {"op": "add_sketch", "face": {"sourceId": "", "faceId": 0}, "name": "LoftSk2"},
+    {"op": "add_circle", "sketch": "LoftSk2", "cx": 0, "cy": 0, "radius": 6},
+    {"op": "add_line", "sketch": "LoftSk2", "x0": -10, "y0": -10, "x1": 10, "y1": -10}
+  ],
+  "loft": [
+    {"op": "toggle_construction", "sketch": "LoftSk2", "ids": [""]},
+    {"op": "loft", "firstSketch": "LoftSk1", "secondSketch": "LoftSk2", "operation": "newBody", "name": "LoftCollar"},
+    {"op": "delete_feature", "feature": "LoftCollar"},
+    {"op": "delete_item", "target": "SketchLab"},
+    {"op": "delete_item", "target": "LoftTemp"}
+  ],
+  "assembly": {
+    "fit": true,
+    "ops": [
+      {"op": "create_assembly", "name": "MainAssembly"},
+      {"op": "insert_occurrence", "part": "BracketBase", "name": "BaseOcc", "translation": [0, 0, 0]},
+      {"op": "ground_occurrence", "instance": "BaseOcc"},
+      {
+        "op": "insert_occurrence",
+        "part": "ArmPin",
+        "name": "PinOcc",
+        "translation": [24, 0, 12],
+        "scale": [1, 1, 1],
+        "color": "#d96b27"
+      },
+      {
+        "op": "add_mate",
+        "type": "revolute",
+        "name": "PinHinge",
+        "a": {"instance": "BaseOcc", "position": [24, 0, 12]},
+        "b": {"instance": "PinOcc", "position": [0, 0, 0]}
+      },
+      {"op": "drive_mate", "mate": "PinHinge", "angle": 35},
+      {"op": "solve_assembly"},
+      {"op": "insert_occurrence", "part": "ArmPin", "name": "SpareOcc", "translation": [120, 0, 0], "material": "copper"},
+      {"op": "set_collision", "instance": "SpareOcc", "enabled": true}
+    ]
+  },
+  "motion": {
+    "save": true,
+    "ops": [
+      {"op": "set_mate_limits", "mate": "PinHinge", "min": -45, "max": 90},
+      {"op": "create_animation", "name": "HingeSweep", "durationMs": 1000, "fps": 10, "loop": true},
+      {"op": "set_keyframe", "animation": "HingeSweep", "mate": "PinHinge", "t": 0, "angle": 0, "easing": "smooth"},
+      {"op": "set_keyframe", "animation": "HingeSweep", "mate": "PinHinge", "t": 500, "angle": 60, "easing": "smooth"},
+      {"op": "set_keyframe", "animation": "HingeSweep", "mate": "PinHinge", "t": 1000, "angle": 0, "easing": "smooth"},
+      {"op": "open_motion", "open": true, "animation": "HingeSweep", "t": 500, "limits": true, "collision": true}
+    ]
+  },
+  "remove": [
+    {"op": "open_motion", "open": false},
+    {"op": "delete_animation", "animation": "HingeSweep"},
+    {"op": "remove_mate", "mate": "PinHinge"},
+    {"op": "replace_occurrence_part", "instance": "SpareOcc", "part": "BracketBase"},
+    {"op": "remove_occurrence", "instance": "SpareOcc"}
+  ]
+}

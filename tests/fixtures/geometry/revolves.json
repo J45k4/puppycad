@@ -1,0 +1,512 @@
+[
+  {
+    "fixture": "mirror-symmetry.pcad",
+    "set": {
+      "/items/0/data/cad/nodes/3/name": "Sketch 1",
+      "/items/0/data/cad/nodes/3/relations": [],
+      "/items/0/data/cad/nodes/4": {
+        "depth": 20.0,
+        "id": "native-extrude-1",
+        "name": "Extrusion 1",
+        "operation": "newBody",
+        "profileId": "native-sketch-1-profile-1",
+        "sketchId": "native-sketch-1",
+        "type": "extrude"
+      },
+      "/items/0/data/cad/nodes/5": {
+        "dimensions": [],
+        "id": "native-sketch-2",
+        "name": "Sketch 2",
+        "relations": [],
+        "targetId": "plane-front",
+        "type": "sketch",
+        "variables": []
+      },
+      "/items/0/data/cad/nodes/6": {
+        "angle": 360,
+        "axis": {"a": {"x": 0, "y": 0}, "b": {"x": 0, "y": 1}},
+        "id": "native-revolve-1",
+        "name": "Revolve 1",
+        "operation": "newBody",
+        "profileId": "native-sketch-2-profile-1",
+        "sketchId": "native-sketch-2",
+        "type": "revolve"
+      },
+      "/items/0/data/cad/nodes/7": {
+        "id": "native-entity-1",
+        "p0": {"x": 0.0, "y": 0.0},
+        "p1": {"x": 20.0, "y": 20.0},
+        "sketchId": "native-sketch-1",
+        "type": "sketchCornerRectangle"
+      },
+      "/items/0/data/cad/nodes/8": {
+        "id": "native-entity-1-2",
+        "p0": {"x": 40.0, "y": -10.0},
+        "p1": {"x": 50.0, "y": 0.0},
+        "sketchId": "native-sketch-2",
+        "type": "sketchCornerRectangle"
+      },
+      "/items/0/data/cad/rootNodeIds": [
+        "plane-top",
+        "plane-front",
+        "plane-right",
+        "native-sketch-1",
+        "native-extrude-1",
+        "native-sketch-2",
+        "native-revolve-1"
+      ],
+      "/items/0/data/tree/orderedNodeIds": ["native-sketch-1", "native-extrude-1", "native-sketch-2", "native-revolve-1"],
+      "/items/0/name": "puppycad-feature-fixture-1690451-1791009778571280224",
+      "/revision": 1
+    },
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0},
+      {"name": "Body 2", "bounds": [-50.0, 50.0, -50.0, 50.0, 0.0, 10.0], "volume": 28093.006117}
+    ]
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/angle": 55.125, "/items/0/data/cad/nodes/6/axis/b/y": -1},
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0},
+      {"name": "Body 2", "bounds": [22.871518, 50.0, 0.0, 41.020072, 0.0, 10.0], "volume": 4302.839011}
+    ]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/6/angle": 101,
+      "/items/0/data/cad/nodes/6/axis": {"a": {"x": 7, "y": 11}, "b": {"x": 10, "y": 15}}
+    },
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0},
+      {"name": "Body 2", "bounds": [2.84676, 50.0, -46.999646, 0.0, -29.2939, 10.0], "volume": 7006.132546}
+    ]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/6/angle": 63,
+      "/items/0/data/cad/nodes/6/axis": {"a": {"x": 0, "y": 0}, "b": {"x": 1e-06, "y": 1e-06}}
+    },
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0},
+      {"name": "Body 2", "bounds": [26.349762, 49.999999, -37.802204, 0.0, -13.650237, 10.0], "volume": 3865.798697}
+    ]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/6/angle": 90,
+      "/items/0/data/cad/nodes/6/axis": {"a": {"x": 40, "y": 0}, "b": {"x": 40, "y": 10}}
+    },
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0},
+      {"name": "Body 2", "bounds": [40.0, 50.0, -10.0, 0.0, 0.0, 10.0], "volume": 780.361182}
+    ]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "name": "Top", "plane": "XY", "type": "referencePlane"},
+        {"id": "plane-front", "name": "Front", "plane": "XZ", "type": "referencePlane"},
+        {"id": "plane-right", "name": "Right", "plane": "YZ", "type": "referencePlane"},
+        {
+          "dimensions": [],
+          "id": "native-sketch-1",
+          "name": "Sketch 1",
+          "relations": [],
+          "targetId": "plane-top",
+          "type": "sketch",
+          "variables": []
+        },
+        {
+          "depth": 20.0,
+          "id": "native-extrude-1",
+          "name": "Extrusion 1",
+          "operation": "newBody",
+          "profileId": "native-sketch-1-profile-1",
+          "sketchId": "native-sketch-1",
+          "type": "extrude"
+        },
+        {
+          "dimensions": [],
+          "id": "native-sketch-2",
+          "name": "Sketch 2",
+          "relations": [],
+          "targetId": "plane-front",
+          "type": "sketch",
+          "variables": []
+        },
+        {
+          "angle": 360,
+          "axis": {"a": {"x": 0, "y": 0}, "b": {"x": 0, "y": 1}},
+          "id": "native-revolve-1",
+          "name": "Revolve 1",
+          "operation": "newBody",
+          "profileId": "native-sketch-2-profile-1",
+          "sketchId": "native-sketch-2",
+          "type": "revolve"
+        },
+        {
+          "id": "native-entity-1",
+          "p0": {"x": 0.0, "y": 0.0},
+          "p1": {"x": 20.0, "y": 20.0},
+          "sketchId": "native-sketch-1",
+          "type": "sketchCornerRectangle"
+        },
+        {
+          "id": "native-entity-1-2",
+          "p0": {"x": 40.0, "y": -10.0},
+          "p1": {"x": 50.0, "y": 0.0},
+          "sketchId": "native-sketch-2",
+          "type": "sketchCornerRectangle"
+        },
+        {
+          "type": "sketchCornerRectangle",
+          "id": "inner-loop",
+          "sketchId": "native-sketch-2",
+          "p0": {"x": 43, "y": -7},
+          "p1": {"x": 47, "y": -3}
+        }
+      ]
+    },
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0},
+      {"name": "Body 2", "bounds": [-50.0, 50.0, -50.0, 50.0, 0.0, 10.0], "volume": 23598.125174}
+    ]
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/angle": 95.125},
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0},
+      {"name": "Body 2", "bounds": [-4.466444, 50.0, -49.800109, 0.0, 0.0, 10.0], "volume": 6240.190903}
+    ]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "name": "Top", "plane": "XY", "type": "referencePlane"},
+        {"id": "plane-front", "name": "Front", "plane": "XZ", "type": "referencePlane"},
+        {"id": "plane-right", "name": "Right", "plane": "YZ", "type": "referencePlane"},
+        {
+          "dimensions": [],
+          "id": "native-sketch-1",
+          "name": "Sketch 1",
+          "relations": [],
+          "targetId": "plane-top",
+          "type": "sketch",
+          "variables": []
+        },
+        {
+          "depth": 20.0,
+          "id": "native-extrude-1",
+          "name": "Extrusion 1",
+          "operation": "newBody",
+          "profileId": "native-sketch-1-profile-1",
+          "sketchId": "native-sketch-1",
+          "type": "extrude"
+        },
+        {
+          "dimensions": [],
+          "id": "native-sketch-2",
+          "name": "Sketch 2",
+          "relations": [],
+          "targetId": "plane-front",
+          "type": "sketch",
+          "variables": []
+        },
+        {
+          "angle": 360,
+          "axis": {"a": {"x": 0, "y": 0}, "b": {"x": 0, "y": 1}},
+          "id": "native-revolve-1",
+          "name": "Revolve 1",
+          "operation": "newBody",
+          "profileId": "native-sketch-2-profile-1",
+          "sketchId": "native-sketch-2",
+          "type": "revolve",
+          "suppressed": true
+        },
+        {
+          "id": "native-entity-1",
+          "p0": {"x": 0.0, "y": 0.0},
+          "p1": {"x": 20.0, "y": 20.0},
+          "sketchId": "native-sketch-1",
+          "type": "sketchCornerRectangle"
+        },
+        {
+          "id": "native-entity-1-2",
+          "p0": {"x": 40.0, "y": -10.0},
+          "p1": {"x": 50.0, "y": 0.0},
+          "sketchId": "native-sketch-2",
+          "type": "sketchCornerRectangle"
+        }
+      ]
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0}]
+  },
+  {
+    "remove": ["/items/0/data/cad/nodes/6/suppressed"],
+    "set": {"/items/0/data/tree/rollbackIndex": 1},
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0}]
+  },
+  {
+    "remove": ["/items/0/data/tree/rollbackIndex"],
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "name": "Top", "plane": "XY", "type": "referencePlane"},
+        {"id": "plane-front", "name": "Front", "plane": "XZ", "type": "referencePlane"},
+        {"id": "plane-right", "name": "Right", "plane": "YZ", "type": "referencePlane"},
+        {
+          "dimensions": [],
+          "id": "native-sketch-1",
+          "name": "Sketch 1",
+          "relations": [],
+          "targetId": "plane-top",
+          "type": "sketch",
+          "variables": []
+        },
+        {
+          "depth": 20.0,
+          "id": "native-extrude-1",
+          "name": "Extrusion 1",
+          "operation": "newBody",
+          "profileId": "native-sketch-1-profile-1",
+          "sketchId": "native-sketch-1",
+          "type": "extrude"
+        },
+        {
+          "dimensions": [],
+          "id": "native-sketch-2",
+          "name": "Sketch 2",
+          "relations": [],
+          "targetId": "plane-front",
+          "type": "sketch",
+          "variables": []
+        },
+        {
+          "angle": 115.5,
+          "axis": {"a": {"x": 0, "y": 0}, "b": {"x": 0, "y": 1}},
+          "id": "native-revolve-1",
+          "name": "Revolve 1",
+          "operation": "newBody",
+          "profileId": "native-sketch-2-profile-1",
+          "sketchId": "native-sketch-2",
+          "type": "revolve"
+        },
+        {
+          "id": "native-entity-1",
+          "p0": {"x": 0.0, "y": 0.0},
+          "p1": {"x": 20.0, "y": 20.0},
+          "sketchId": "native-sketch-1",
+          "type": "sketchCornerRectangle"
+        },
+        {
+          "id": "native-entity-1-2",
+          "p0": {"x": 40.0, "y": -10.0},
+          "p1": {"x": 50.0, "y": 0.0},
+          "sketchId": "native-sketch-2",
+          "type": "sketchCornerRectangle"
+        },
+        {
+          "type": "sketchPrimitive",
+          "id": "small-hole",
+          "sketchId": "native-sketch-2",
+          "primitive": {"type": "circle", "id": "small-hole", "radius": 1.25, "segments": 16, "center": {"x": 43, "y": -5}}
+        },
+        {
+          "type": "sketchPrimitive",
+          "id": "large-hole",
+          "sketchId": "native-sketch-2",
+          "primitive": {"type": "circle", "id": "large-hole", "radius": 1.25, "segments": 16, "center": {"x": 47, "y": -5}}
+        }
+      ]
+    },
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0},
+      {"name": "Body 2", "bounds": [-21.525554, 50.0, -49.845866, 0.0, 0.0, 10.0], "volume": 8157.643815}
+    ]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"type": "face", "id": "bottom", "sourceId": "native-extrude-1", "faceId": "native-extrude-1-solid-face-5"},
+        {"id": "plane-top", "name": "Top", "plane": "XY", "type": "referencePlane"},
+        {"id": "plane-front", "name": "Front", "plane": "XZ", "type": "referencePlane"},
+        {"id": "plane-right", "name": "Right", "plane": "YZ", "type": "referencePlane"},
+        {
+          "dimensions": [],
+          "id": "native-sketch-1",
+          "name": "Sketch 1",
+          "relations": [],
+          "targetId": "plane-top",
+          "type": "sketch",
+          "variables": []
+        },
+        {
+          "depth": 20.0,
+          "id": "native-extrude-1",
+          "name": "Extrusion 1",
+          "operation": "newBody",
+          "profileId": "native-sketch-1-profile-1",
+          "sketchId": "native-sketch-1",
+          "type": "extrude"
+        },
+        {
+          "dimensions": [],
+          "id": "native-sketch-2",
+          "name": "Sketch 2",
+          "relations": [],
+          "targetId": "bottom",
+          "type": "sketch",
+          "variables": []
+        },
+        {
+          "angle": 115.5,
+          "axis": {"a": {"x": 0, "y": 0}, "b": {"x": 0, "y": 1}},
+          "id": "native-revolve-1",
+          "name": "Revolve 1",
+          "operation": "newBody",
+          "profileId": "native-sketch-2-profile-1",
+          "sketchId": "native-sketch-2",
+          "type": "revolve"
+        },
+        {
+          "id": "native-entity-1",
+          "p0": {"x": 0.0, "y": 0.0},
+          "p1": {"x": 20.0, "y": 20.0},
+          "sketchId": "native-sketch-1",
+          "type": "sketchCornerRectangle"
+        },
+        {
+          "id": "native-entity-1-2",
+          "p0": {"x": 40.0, "y": -10.0},
+          "p1": {"x": 50.0, "y": 0.0},
+          "sketchId": "native-sketch-2",
+          "type": "sketchCornerRectangle"
+        },
+        {
+          "type": "sketchPrimitive",
+          "id": "small-hole",
+          "sketchId": "native-sketch-2",
+          "primitive": {"type": "circle", "id": "small-hole", "radius": 1.25, "segments": 16, "center": {"x": 43, "y": -5}}
+        },
+        {
+          "type": "sketchPrimitive",
+          "id": "large-hole",
+          "sketchId": "native-sketch-2",
+          "primitive": {"type": "circle", "id": "large-hole", "radius": 1.25, "segments": 16, "center": {"x": 47, "y": -5}}
+        }
+      ]
+    },
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0},
+      {"name": "Body 2", "bounds": [-21.525554, 50.0, -10.0, 0.0, 0.0, 49.845866], "volume": 8157.643815}
+    ]
+  },
+  {"format": "step", "solids": 2},
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "name": "Top", "plane": "XY", "type": "referencePlane"},
+        {"id": "plane-front", "name": "Front", "plane": "XZ", "type": "referencePlane"},
+        {"id": "plane-right", "name": "Right", "plane": "YZ", "type": "referencePlane"},
+        {
+          "dimensions": [],
+          "id": "native-sketch-1",
+          "name": "Sketch 1",
+          "relations": [],
+          "targetId": "plane-top",
+          "type": "sketch",
+          "variables": []
+        },
+        {
+          "depth": 20.0,
+          "id": "native-extrude-1",
+          "name": "Extrusion 1",
+          "operation": "newBody",
+          "profileId": "native-sketch-1-profile-1",
+          "sketchId": "native-sketch-1",
+          "type": "extrude"
+        },
+        {
+          "dimensions": [],
+          "id": "native-sketch-2",
+          "name": "Sketch 2",
+          "relations": [],
+          "targetId": "plane-top",
+          "type": "sketch",
+          "variables": []
+        },
+        {
+          "angle": 360,
+          "axis": {"a": {"x": 10, "y": 0}, "b": {"x": 10, "y": 1}},
+          "id": "native-revolve-1",
+          "name": "Revolve 1",
+          "operation": "join",
+          "profileId": "native-sketch-2-profile-1",
+          "sketchId": "native-sketch-2",
+          "type": "revolve"
+        },
+        {
+          "id": "native-entity-1",
+          "p0": {"x": 0.0, "y": 0.0},
+          "p1": {"x": 20.0, "y": 20.0},
+          "sketchId": "native-sketch-1",
+          "type": "sketchCornerRectangle"
+        },
+        {
+          "id": "native-entity-1-2",
+          "p0": {"x": 13, "y": 4},
+          "p1": {"x": 17, "y": 9},
+          "sketchId": "native-sketch-2",
+          "type": "sketchCornerRectangle"
+        }
+      ]
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, -7.0, 20.0], "volume": 8312.144475}]
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/operation": "cut"},
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 7687.855531}]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/5/targetId": "plane-front",
+      "/items/0/data/cad/nodes/6/angle": 0,
+      "/items/0/data/cad/nodes/6/axis": {"a": {"x": 0, "y": 0}, "b": {"x": 0, "y": 1}},
+      "/items/0/data/cad/nodes/6/operation": "newBody",
+      "/items/0/data/cad/nodes/8/p0": {"x": 40.0, "y": -10.0},
+      "/items/0/data/cad/nodes/8/p1": {"x": 50.0, "y": 0.0}
+    },
+    "format": "3mf",
+    "reject": "Revolve angle must be above 0 and at most 360 degrees"
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/angle": 361},
+    "format": "3mf",
+    "reject": "Revolve angle must be above 0 and at most 360 degrees"
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/6/angle": 90,
+      "/items/0/data/cad/nodes/6/axis": {"a": {"x": 1, "y": 1}, "b": {"x": 1, "y": 1}}
+    },
+    "format": "3mf",
+    "reject": "Revolve axis has no length"
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/axis": {"a": {"x": 45, "y": 0}, "b": {"x": 45, "y": 1}}},
+    "format": "3mf",
+    "reject": "Profile crosses the revolve axis"
+  }
+]

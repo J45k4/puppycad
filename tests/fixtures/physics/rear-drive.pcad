@@ -1,0 +1,583 @@
+{
+  "schema": "puppycad/v4",
+  "version": 4,
+  "name": "RearDriveCar",
+  "selectedPath": [
+    3
+  ],
+  "items": [
+    {
+      "id": "part-chassis",
+      "type": "part",
+      "name": "Chassis",
+      "data": {
+        "features": [],
+        "cad": {
+          "rootNodeIds": [
+            "plane-top",
+            "sk-1",
+            "ext-1"
+          ],
+          "nodes": [
+            {
+              "id": "plane-top",
+              "type": "referencePlane",
+              "name": "Top",
+              "plane": "XY"
+            },
+            {
+              "id": "sk-1",
+              "type": "sketch",
+              "name": "Sketch 1",
+              "targetId": "plane-top",
+              "relations": [],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "rect-1",
+              "type": "sketchCornerRectangle",
+              "sketchId": "sk-1",
+              "p0": {
+                "x": -110.0,
+                "y": -60.0
+              },
+              "p1": {
+                "x": 110.0,
+                "y": 60.0
+              }
+            },
+            {
+              "id": "ext-1",
+              "type": "extrude",
+              "name": "Extrude 1",
+              "sketchId": "sk-1",
+              "profileId": "sk-1-profile-1",
+              "operation": "newBody",
+              "depth": 40.0,
+              "symmetric": true,
+              "color": "#3b82f6"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "part-pinion",
+      "type": "part",
+      "name": "Pinion",
+      "data": {
+        "features": [],
+        "cad": {
+          "rootNodeIds": [
+            "plane-top",
+            "sk-1",
+            "ext-1"
+          ],
+          "nodes": [
+            {
+              "id": "plane-top",
+              "type": "referencePlane",
+              "name": "Top",
+              "plane": "XY"
+            },
+            {
+              "id": "sk-1",
+              "type": "sketch",
+              "name": "Sketch 1",
+              "targetId": "plane-top",
+              "relations": [],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "circ-1",
+              "type": "sketchPrimitive",
+              "sketchId": "sk-1",
+              "primitive": {
+                "type": "circle",
+                "id": "circ-1",
+                "segments": 16,
+                "center": {
+                  "x": 0,
+                  "y": 0
+                },
+                "radius": 15.0
+              }
+            },
+            {
+              "id": "ext-1",
+              "type": "extrude",
+              "name": "Extrude 1",
+              "sketchId": "sk-1",
+              "profileId": "sk-1-profile-1",
+              "operation": "newBody",
+              "depth": 16.0,
+              "symmetric": true,
+              "color": "#d4a017"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "part-wheel",
+      "type": "part",
+      "name": "Wheel",
+      "data": {
+        "features": [],
+        "cad": {
+          "rootNodeIds": [
+            "plane-top",
+            "sk-1",
+            "ext-1"
+          ],
+          "nodes": [
+            {
+              "id": "plane-top",
+              "type": "referencePlane",
+              "name": "Top",
+              "plane": "XY"
+            },
+            {
+              "id": "sk-1",
+              "type": "sketch",
+              "name": "Sketch 1",
+              "targetId": "plane-top",
+              "relations": [],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "circ-1",
+              "type": "sketchPrimitive",
+              "sketchId": "sk-1",
+              "primitive": {
+                "type": "circle",
+                "id": "circ-1",
+                "segments": 16,
+                "center": {
+                  "x": 0,
+                  "y": 0
+                },
+                "radius": 34.0
+              }
+            },
+            {
+              "id": "ext-1",
+              "type": "extrude",
+              "name": "Extrude 1",
+              "sketchId": "sk-1",
+              "profileId": "sk-1-profile-1",
+              "operation": "newBody",
+              "depth": 24.0,
+              "symmetric": true,
+              "color": "#1e2228"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "asm-1",
+      "type": "assembly",
+      "name": "CarAssembly",
+      "data": {
+        "instances": [
+          {
+            "id": "inst-chassis",
+            "name": "Chassis",
+            "partId": "part-chassis",
+            "transform": {
+              "translation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 65.0
+              },
+              "rotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          {
+            "id": "inst-pinion",
+            "name": "Pinion",
+            "partId": "part-pinion",
+            "transform": {
+              "translation": {
+                "x": -92.0,
+                "y": 0.0,
+                "z": 34.0
+              },
+              "rotation": {
+                "x": -90.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          {
+            "id": "inst-rl",
+            "name": "RearLeftWheel",
+            "partId": "part-wheel",
+            "transform": {
+              "translation": {
+                "x": -92.0,
+                "y": 97.0,
+                "z": 34.0
+              },
+              "rotation": {
+                "x": -90.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          {
+            "id": "inst-rr",
+            "name": "RearRightWheel",
+            "partId": "part-wheel",
+            "transform": {
+              "translation": {
+                "x": -92.0,
+                "y": -97.0,
+                "z": 34.0
+              },
+              "rotation": {
+                "x": -90.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          {
+            "id": "inst-fl",
+            "name": "FrontLeftWheel",
+            "partId": "part-wheel",
+            "transform": {
+              "translation": {
+                "x": 92.0,
+                "y": 97.0,
+                "z": 34.0
+              },
+              "rotation": {
+                "x": -90.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          },
+          {
+            "id": "inst-fr",
+            "name": "FrontRightWheel",
+            "partId": "part-wheel",
+            "transform": {
+              "translation": {
+                "x": 92.0,
+                "y": -97.0,
+                "z": 34.0
+              },
+              "rotation": {
+                "x": -90.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          }
+        ],
+        "connectors": [
+          {
+            "id": "c-origin",
+            "instanceId": null,
+            "position": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 65.0
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          },
+          {
+            "id": "c-world",
+            "instanceId": "inst-chassis",
+            "position": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          },
+          {
+            "id": "c-ch-pin",
+            "instanceId": "inst-chassis",
+            "position": {
+              "x": -92.0,
+              "y": 0.0,
+              "z": -31.0
+            },
+            "rotation": {
+              "x": -90.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          },
+          {
+            "id": "c-pin",
+            "instanceId": "inst-pinion",
+            "position": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 8.0
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          },
+          {
+            "id": "c-ch-rl",
+            "instanceId": "inst-chassis",
+            "position": {
+              "x": -92.0,
+              "y": 97.0,
+              "z": -31.0
+            },
+            "rotation": {
+              "x": -90.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          },
+          {
+            "id": "c-rl",
+            "instanceId": "inst-rl",
+            "position": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 12.0
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          },
+          {
+            "id": "c-ch-rr",
+            "instanceId": "inst-chassis",
+            "position": {
+              "x": -92.0,
+              "y": -97.0,
+              "z": -31.0
+            },
+            "rotation": {
+              "x": -90.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          },
+          {
+            "id": "c-rr",
+            "instanceId": "inst-rr",
+            "position": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 12.0
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          },
+          {
+            "id": "c-ch-fl",
+            "instanceId": "inst-chassis",
+            "position": {
+              "x": 92.0,
+              "y": 97.0,
+              "z": -31.0
+            },
+            "rotation": {
+              "x": -90.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          },
+          {
+            "id": "c-fl",
+            "instanceId": "inst-fl",
+            "position": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 12.0
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          },
+          {
+            "id": "c-ch-fr",
+            "instanceId": "inst-chassis",
+            "position": {
+              "x": 92.0,
+              "y": -97.0,
+              "z": -31.0
+            },
+            "rotation": {
+              "x": -90.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          },
+          {
+            "id": "c-fr",
+            "instanceId": "inst-fr",
+            "position": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 12.0
+            },
+            "rotation": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            }
+          }
+        ],
+        "mates": [
+          {
+            "id": "mate-world",
+            "type": "fasten",
+            "a": {
+              "instanceId": null,
+              "connectorId": "c-origin"
+            },
+            "b": {
+              "instanceId": "inst-chassis",
+              "connectorId": "c-world"
+            }
+          },
+          {
+            "id": "mate-pinion",
+            "type": "revolute",
+            "a": {
+              "instanceId": "inst-chassis",
+              "connectorId": "c-ch-pin"
+            },
+            "b": {
+              "instanceId": "inst-pinion",
+              "connectorId": "c-pin"
+            }
+          },
+          {
+            "id": "mate-rl",
+            "type": "revolute",
+            "a": {
+              "instanceId": "inst-chassis",
+              "connectorId": "c-ch-rl"
+            },
+            "b": {
+              "instanceId": "inst-rl",
+              "connectorId": "c-rl"
+            }
+          },
+          {
+            "id": "mate-rr",
+            "type": "revolute",
+            "a": {
+              "instanceId": "inst-chassis",
+              "connectorId": "c-ch-rr"
+            },
+            "b": {
+              "instanceId": "inst-rr",
+              "connectorId": "c-rr"
+            }
+          },
+          {
+            "id": "mate-fl",
+            "type": "revolute",
+            "a": {
+              "instanceId": "inst-chassis",
+              "connectorId": "c-ch-fl"
+            },
+            "b": {
+              "instanceId": "inst-fl",
+              "connectorId": "c-fl"
+            }
+          },
+          {
+            "id": "mate-fr",
+            "type": "revolute",
+            "a": {
+              "instanceId": "inst-chassis",
+              "connectorId": "c-ch-fr"
+            },
+            "b": {
+              "instanceId": "inst-fr",
+              "connectorId": "c-fr"
+            }
+          }
+        ],
+        "actuators": [],
+        "couplings": [
+          {
+            "id": "coup-gear",
+            "type": "gear",
+            "masterMateId": "mate-pinion",
+            "slaveMateId": "mate-rl",
+            "ratio": -0.666667
+          },
+          {
+            "id": "coup-axle",
+            "type": "gear",
+            "masterMateId": "mate-rl",
+            "slaveMateId": "mate-rr",
+            "ratio": 1.0
+          }
+        ],
+        "animations": [
+          {
+            "id": "anim-drive",
+            "name": "Drive",
+            "mode": "physics",
+            "freeBase": true,
+            "durationMs": 1200,
+            "dtMs": 2,
+            "iterations": 32,
+            "friction": 0.95,
+            "tracks": [
+              {
+                "mateId": "mate-pinion",
+                "drive": "velocity",
+                "maxTorqueNm": 3.0,
+                "keyframes": [
+                  {
+                    "t": 0,
+                    "velocityDegPerSec": -900.0
+                  },
+                  {
+                    "t": 1200,
+                    "velocityDegPerSec": -900.0
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

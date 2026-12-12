@@ -1,0 +1,7 @@
+{
+  "format": "puppycorp.pcad",
+  "schema_version": 1,
+  "units": "mm",
+  "nodes": [{"id": "cube", "type": "box", "size": [24, 12, 6]}],
+  "parts": [{"id": "block", "node": "cube"}]
+}

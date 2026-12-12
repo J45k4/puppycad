@@ -768,6 +768,22 @@ fn puppy_pick_sketch(x,y) {
     if !face {return puppy_title(project,cg_error);}
     return puppy_open_face_sketch(project,face);
 }
+// Only the viewport may add segments to circles. Picking, projections and
+// exports must address the same face numbers as the authored drawing.
+fn puppy_display_mesh(project) {
+    let saved=pc_circle_smooth_render;
+    pc_circle_smooth_render=1;
+    let mesh=cad_project_mesh(project);
+    pc_circle_smooth_render=saved;
+    return mesh;
+}
+fn puppy_display_history(project,part) {
+    let saved=pc_circle_smooth_render;
+    pc_circle_smooth_render=!pc_part_has_projections(part) && !pc_part_has_edge_refs(part);
+    let preview=cad_project_feature_history(project);
+    pc_circle_smooth_render=saved;
+    return preview;
+}
 fn puppy_refresh(project) {
     puppy_pcb3d_cam_leave();
     puppy_part_sketch_dirty=1;puppy_planes_dirty=1;puppy_sketch_ctx_invalidate();
@@ -794,7 +810,7 @@ fn puppy_refresh(project) {
     let part=cad_project_part(project);
     puppy_active_is_part=part!=0;
     if part {
-        let preview=cad_project_feature_history(project);
+        let preview=puppy_display_history(project,part);
         if j_get(preview,"error") {return 0;}
         let rows=j_get(preview,"features");mesh=j_get(preview,"mesh");puppy_history_diagnostic(rows);
         if puppy_history_rows {puppy_history_set_rows(rows);}
@@ -805,7 +821,7 @@ fn puppy_refresh(project) {
             puppy_end_isolation();puppy_empty=1;puppy_visible_count=0;puppy_sketch=0;puppy_draft=0;puppy_draft_exit_3d();return 1;
         }
     }
-    if !mesh {mesh=cad_project_mesh(project);}
+    if !mesh {mesh=puppy_display_mesh(project);}
     let error=j_get(mesh,"error");
     if !error {
         if !puppy_upload(project,mesh) {return 0;}puppy_empty=0;
@@ -825,7 +841,6 @@ fn puppy_refresh(project) {
 }
 
 fn puppy_editor_init(path,source,project,report) {
-    pc_circle_smooth_render=1;
     puppy_path=path;puppy_revision=j_integer(project,"revision");
     puppy_orthographic=cad_project_is_studio(project);
     if !puppy_view_open() {puppy_error(gui_error);return 0;}

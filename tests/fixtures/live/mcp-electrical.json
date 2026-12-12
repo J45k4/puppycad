@@ -1,0 +1,174 @@
+{
+  "netlist": {
+    "save": true,
+    "ops": [
+      {"op": "add_net_class", "name": "Power", "minimum_width": 0.5, "clearance": 0.25},
+      {
+        "op": "add_component",
+        "reference": "U1",
+        "value": "ATmega328P",
+        "footprint": "TQFP-32",
+        "part": "BracketBase",
+        "pins": [
+          {"number": "1", "name": "VCC", "role": "power_in"},
+          {"number": "2", "name": "GND", "role": "power_in"},
+          {"number": "3", "name": "PB0", "role": "output"},
+          {"number": "4", "name": "PD7", "role": "input"}
+        ]
+      },
+      {
+        "op": "add_component",
+        "reference": "J1",
+        "value": "PWR_5V",
+        "footprint": "Header_1x02",
+        "pins": [{"number": "1", "name": "5V", "role": "power_out"}, {"number": "2", "name": "GND", "role": "power_out"}]
+      },
+      {
+        "op": "add_component",
+        "reference": "R1",
+        "value": "330R",
+        "footprint": "0603",
+        "pins": [{"number": "1", "role": "passive"}, {"number": "2", "role": "passive"}]
+      },
+      {"op": "add_net", "name": "VCC", "class": "Power", "endpoints": ["U1.1", "J1.1"]},
+      {"op": "add_net", "name": "GND", "class": "Power", "endpoints": ["U1.2", "J1.2", "R1.2"]},
+      {"op": "add_net", "name": "LED_DRV", "endpoints": ["U1.3", "R1.1"]},
+      {"op": "set_pin_no_connect", "component": "U1", "pin": "4", "no_connect": true},
+      {"op": "open_netlist", "open": true, "tab": "components", "select": "U1"}
+    ]
+  },
+  "conflict": [
+    {"op": "disconnect_pin", "component": "R1", "pin": "1"},
+    {"op": "add_component", "reference": "U2", "value": "DRV", "pins": [{"number": "1", "role": "output"}]},
+    {"op": "connect_pin", "net": "LED_DRV", "component": "U2", "pin": "1"},
+    {"op": "open_netlist", "open": true, "tab": "erc"}
+  ],
+  "schematic": [
+    {"op": "generate_schematic", "name": "Controller Sheet"},
+    {
+      "op": "add_component",
+      "reference": "C1",
+      "value": "100nF",
+      "footprint": "0603",
+      "pins": [{"number": "1", "role": "passive"}, {"number": "2", "role": "passive"}]
+    },
+    {"op": "place_symbol", "component": "C1", "x": 680, "y": 300, "rotation": 90, "symbol": "capacitor"},
+    {"op": "wire_pins", "from": {"component": "C1", "pin": "1"}, "to": {"component": "J1", "pin": "1"}},
+    {"op": "wire_pins", "from": {"component": "C1", "pin": "2"}, "to": {"component": "J1", "pin": "2"}},
+    {"op": "open_schematic", "open": true, "fit": true}
+  ],
+  "board": {
+    "save": true,
+    "ops": [
+      {"op": "generate_pcb", "name": "Controller PCB", "width": 64, "height": 42, "autoRoute": true},
+      {"op": "add_copper_zone", "net": "GND", "layer": "B.Cu"},
+      {"op": "open_pcb", "open": true, "layer": "F.Cu", "fit": true}
+    ]
+  },
+  "preserve": [
+    {"op": "add_track", "net": "GND", "layer": "F.Cu", "start": [12, 39], "end": [22, 39], "width": 0.6},
+    {"op": "auto_route_pcb", "preserveExisting": true}
+  ],
+  "clearance": [
+    {"op": "add_track", "net": "VCC", "layer": "F.Cu", "start": [14, 15], "end": [28, 15], "width": 0.4},
+    {"op": "add_track", "net": "GND", "layer": "F.Cu", "start": [14, 15.1], "end": [28, 15.1], "width": 0.4}
+  ],
+  "layers": [
+    {
+      "op": "open_pcb",
+      "open": true,
+      "view": "2d",
+      "tool": "select",
+      "fit": true,
+      "visibleLayers": "all",
+      "showLayers": false
+    }
+  ],
+  "front": [{"op": "open_pcb", "open": true, "view": "2d", "visibleLayers": "F.Cu", "showLayers": true}],
+  "all": [{"op": "open_pcb", "open": true, "view": "2d", "visibleLayers": "all", "showLayers": false}],
+  "iso": [{"op": "open_pcb", "open": true, "view": "3d", "preset": "iso"}],
+  "bottom": [{"op": "open_pcb", "open": true, "view": "3d", "preset": "bottom"}],
+  "camera": [{"op": "set_camera", "yaw": 35, "pitch": 25, "zoom": 40, "orthographic": true}],
+  "xray": [
+    {
+      "op": "open_pcb",
+      "open": true,
+      "view": "3d",
+      "preset": "iso",
+      "visibleLayers": ["F.Cu", "B.Cu", "Vias", "Zones"],
+      "showLayers": true
+    }
+  ],
+  "solid": [{"op": "open_pcb", "open": true, "view": "3d", "visibleLayers": "all", "showLayers": false}],
+  "sync": {
+    "save": true,
+    "ops": [
+      {
+        "op": "sync_pcb_to_3d",
+        "name": "ControllerPCB3D",
+        "assembly": "MainAssembly",
+        "translation": [45, -15, 18],
+        "rotation": [0, 0, 0],
+        "open": "assembly"
+      }
+    ]
+  },
+  "rename": {
+    "save": true,
+    "ops": [
+      {"op": "rename", "target": "electrical", "name": "ServoController"},
+      {"op": "rename", "target": "board-1", "name": "ServoMainPCB"},
+      {"op": "create_assembly", "name": "EnclosureAsm"}
+    ]
+  },
+  "bom": {
+    "save": true,
+    "ops": [
+      {"op": "open_item", "target": "MainAssembly"},
+      {
+        "op": "set_bom_meta",
+        "part": "BracketBase",
+        "material": "Aluminum 6061",
+        "manufacturer": "In-House CNC",
+        "part_number": "BRK-001",
+        "procurement": "manufactured",
+        "unit_cost": 8.5
+      },
+      {
+        "op": "set_bom_meta",
+        "actuator": "PinHinge",
+        "name": "Feetech STS3215 Smart Servo",
+        "category": "Smart Servo",
+        "manufacturer": "Feetech",
+        "part_number": "STS3215-C018",
+        "supplier": "Waveshare",
+        "supplier_sku": "WS-23770",
+        "procurement": "purchased",
+        "unit_cost": 19.99,
+        "description": "30kg.cm 12V TTL serial bus servo"
+      },
+      {
+        "op": "set_bom_meta",
+        "component": "U1",
+        "manufacturer": "Microchip",
+        "mpn": "ATMEGA328P-AU",
+        "supplier": "DigiKey",
+        "supplier_sku": "ATMEGA328P-AU-ND",
+        "unit_cost": 2.45
+      },
+      {
+        "op": "add_bom_item",
+        "name": "M3x10 Socket Head Screw",
+        "kind": "hardware",
+        "category": "Fastener",
+        "quantity": 8,
+        "manufacturer": "McMaster-Carr",
+        "part_number": "91290A115",
+        "supplier": "McMaster-Carr",
+        "supplier_sku": "91290A115",
+        "unit_cost": 0.15
+      },
+      {"op": "add_bom_item", "name": "Temp Spacer", "kind": "hardware", "quantity": 2, "unit_cost": 0.5}
+    ]
+  }
+}

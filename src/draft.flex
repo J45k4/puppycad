@@ -600,7 +600,7 @@ fn puppy_fit_sketch(project,only_outside) {
         let guides=puppy_sketch_face_loops(project,sketch);let i=0;
         while i<cg_count(guides) {cg_push(paths,cg_v(cg_at(guides,i),1,0));i=i+1;}
     }
-    let low=cg_v(500000001,500000001,0);let high=cg_v(-500000001,-500000001,0);let i=0;
+    let low=cg_v(5000000001,5000000001,0);let high=cg_v(-5000000001,-5000000001,0);let i=0;
     while i<cg_count(paths) {
         let points=load64(cg_at(paths,i));let j=0;while j<cg_count(points) {
             let p=cg_at(points,j);let k=0;while k<16 {
@@ -614,7 +614,7 @@ fn puppy_fit_sketch(project,only_outside) {
     let window=load64(puppy_device);let w=gui_width(window)-48;let h=gui_height(window)-76-48;
     if w<1 || h<1 {return 1;}
     let l=load64(low);let r=load64(high);let b=load64(low+8);let t=load64(high+8);
-    let half_w=w*5000000000/puppy_draft_scale;let half_h=h*5000000000/puppy_draft_scale;
+    let half_w=w*1000000000/(2*puppy_draft_scale);let half_h=h*1000000000/(2*puppy_draft_scale);
     if only_outside && l>=puppy_draft_cx-half_w && r<=puppy_draft_cx+half_w
         && b>=puppy_draft_cy-half_h && t<=puppy_draft_cy+half_h {return 1;}
     let scale=32000;
@@ -708,7 +708,15 @@ fn puppy_draft_set_3d_flag(flag) {
     return 1;
 }
 fn puppy_draft_bind_3d_uniforms(camera,distance) {
-    return render_sketch_set_3d(puppy_sketch_material,camera,puppy_pan,puppy_draft_frame,puppy_draft_frame+24,puppy_draft_frame+48,distance,puppy_radius,puppy_orthographic);
+    // CAD stores unit vectors in billionths. The renderer takes millionths
+    // for the two axes and nanometres for the origin and camera pan.
+    let axes=m_take(48);let i=0;
+    while i<48 {
+        store64(axes+i,load64(puppy_draft_frame+24+i)/1000);
+        i=i+8;
+    }
+    return render_sketch_set_3d(puppy_sketch_material,camera,distance,puppy_radius,
+        puppy_orthographic,puppy_pan,puppy_draft_frame,axes,axes+24);
 }
 fn puppy_draft_point(x,y) {
     if puppy_draft_3d && puppy_draft_frame {

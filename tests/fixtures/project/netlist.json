@@ -1,0 +1,119 @@
+{
+  "net_classes": [{"id": "cls-pwr", "name": "Power", "minimum_width": 0.5, "clearance": 0.25}],
+  "components": [
+    {
+      "id": "comp-1",
+      "reference": "U1",
+      "value": "LDO_3V3",
+      "footprint": "SOT-223",
+      "pins": [
+        {"id": "p1", "number": "1", "name": "VIN", "role": "power_in"},
+        {"id": "p2", "number": "2", "name": "GND", "role": "power_in"},
+        {"id": "p3", "number": "3", "name": "VOUT", "role": "power_out"},
+        {"id": "p4", "number": "4", "name": "NC", "role": "unspecified", "no_connect": true}
+      ]
+    },
+    {
+      "id": "comp-2",
+      "reference": "R1",
+      "value": "1k",
+      "footprint": "0603",
+      "pins": [{"id": "p1", "number": "1", "role": "passive"}, {"id": "p2", "number": "2", "role": "passive"}]
+    },
+    {
+      "id": "comp-3",
+      "reference": "J1",
+      "value": "PWR_HDR",
+      "footprint": "PinHeader_1x02",
+      "pins": [
+        {"id": "p1", "number": "1", "name": "VIN", "role": "power_out"},
+        {"id": "p2", "number": "2", "name": "GND", "role": "power_out"}
+      ]
+    }
+  ],
+  "nets": [
+    {
+      "id": "net-1",
+      "name": "VIN",
+      "class_id": "cls-pwr",
+      "endpoints": [{"component_id": "comp-1", "pin_id": "p1"}, {"component_id": "comp-3", "pin_id": "p1"}]
+    },
+    {
+      "id": "net-2",
+      "name": "GND",
+      "class_id": "cls-pwr",
+      "endpoints": [
+        {"component_id": "comp-1", "pin_id": "p2"},
+        {"component_id": "comp-3", "pin_id": "p2"},
+        {"component_id": "comp-2", "pin_id": "p2"}
+      ]
+    },
+    {
+      "id": "net-3",
+      "name": "3V3",
+      "class_id": "cls-pwr",
+      "endpoints": [{"component_id": "comp-1", "pin_id": "p3"}, {"component_id": "comp-2", "pin_id": "p1"}]
+    }
+  ],
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "name": "Main Schematic",
+      "mode": "editable",
+      "placements": [
+        {"id": "sym-comp-3", "component_id": "comp-3", "x": 140, "y": 120, "rotation": 0, "symbol": "connector"},
+        {"id": "sym-comp-1", "component_id": "comp-1", "x": 420, "y": 120, "rotation": 0, "symbol": "ic"},
+        {"id": "sym-comp-2", "component_id": "comp-2", "x": 700, "y": 120, "rotation": 0, "symbol": "resistor"}
+      ],
+      "connections": [],
+      "notes": []
+    }
+  ],
+  "boards": [
+    {
+      "id": "board-1",
+      "name": "Main PCB",
+      "size": [60, 40],
+      "thickness": 1.6,
+      "clearance": 0.25,
+      "outline": [[0, 0], [60, 0], [60, 40], [0, 40]],
+      "holes": [{"id": "mount-1", "at": [4, 4], "diameter": 3.2}],
+      "placements": [
+        {
+          "component_id": "comp-3",
+          "footprint": "PinHeader_1x02",
+          "at": [12, 24],
+          "rotation": 0,
+          "side": "front",
+          "pad_pins": ["p1", "p2"]
+        },
+        {
+          "component_id": "comp-1",
+          "footprint": "SOT-223",
+          "at": [30, 24],
+          "rotation": 0,
+          "side": "front",
+          "pad_pins": ["p1", "p2", "p3", "p4"]
+        },
+        {
+          "component_id": "comp-2",
+          "footprint": "0603",
+          "at": [46, 24],
+          "rotation": 0,
+          "side": "front",
+          "pad_pins": ["p1", "p2"]
+        }
+      ],
+      "tracks": [{"id": "trk-1", "net_id": "net-1", "layer": "F.Cu", "start": [12, 25.27], "end": [27.7, 20.9], "width": 0.5}],
+      "vias": [{"id": "via-1", "net_id": "net-2", "at": [30, 12], "diameter": 1.0, "drill": 0.5}],
+      "zones": [
+        {
+          "id": "zone-1",
+          "net_id": "net-2",
+          "layer": "B.Cu",
+          "outline": [[1.5, 1.5], [58.5, 1.5], [58.5, 38.5], [1.5, 38.5]]
+        }
+      ]
+    }
+  ]
+}

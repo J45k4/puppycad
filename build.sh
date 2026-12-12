@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 case ${1:-build} in
     build|test|web) ;;
-    *) echo "Usage: ./build.sh [build|test|web]" >&2; exit 2 ;;
+    *) echo "Usage: ./build.sh [build|test [path...] [flextest options]|web]" >&2; exit 2 ;;
 esac
 output="$PWD/workdir/flexscript"
 mkdir -p "$output"
@@ -94,27 +94,43 @@ PY
             mv "$stage/compiler" "$FLEX_COMPILER"
         fi
     fi
-    export FLEXSCRIPT_LIB FLEX_COMPILER
-    if [[ -f "$sdk/tools/flextest.flex" && ! -x "$output/flextest" ]]; then
-        "$FLEX_COMPILER" --native-pipeline direct "$sdk/tools/flextest.flex" -o "$stage/flextest"
-        mv "$stage/flextest" "$output/flextest"
-    fi
 fi
+export FLEXSCRIPT_LIB FLEX_COMPILER
+sdk_root=$(cd "$FLEXSCRIPT_LIB/.." && pwd)
+if [[ ${1:-build} == test || ( -f "$sdk_root/tools/flextest.flex" && ! -x "$output/flextest" ) ]]; then
+    # Compile with the selected SDK even when both compiler and library are overridden.
+    "$FLEX_COMPILER" --native-pipeline direct "$sdk_root/tools/flextest.flex" -o "$stage/flextest"
+    mv "$stage/flextest" "$output/flextest"
+fi
+if [[ ${1:-build} == test && " $* " == *" --list "* ]]; then
+    shift
+    "$output/flextest" "$@"
+    exit
+fi
+
+# The pinned CAD library can leave a stale JSON tail when removing a final
+# field. Subsequent options (e.g. flip after symmetric) must survive saving.
+for sibling in extensions platform scripts tools; do
+    [[ ! -d "$sdk_root/$sibling" ]] || ln -s "$sdk_root/$sibling" "$stage/$sibling"
+done
+cp -aL "$sdk_root/lib" "$stage/lib"
+cp -aL "$FLEXSCRIPT_LIB" "$stage/libs"
+if grep -Fq 'if m_eq(load64(field+32),key) {store64(link,load64(field+24));return 1;}' "$stage/libs/cad/project-history.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/cad-json-tail.patch
+fi
+# The 5 m bounds change also scaled two dimensionless chamfer weights.
+# Keep them at 0.5 so normalizing the cut plane cannot overflow.
+if grep -Fq "cet_slice_plane(a,b,5000000000,5000000000,setback,0)" "$stage/libs/cad/project-edge.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/cad-curved-chamfer.patch
+fi
+FLEXSCRIPT_LIB="$stage/libs"
 if [[ ${1:-build} == web ]]; then
-    sdk_root=$(cd "$FLEXSCRIPT_LIB/.." && pwd)
-    for sibling in extensions platform scripts; do
-        [[ ! -d "$sdk_root/$sibling" ]] || ln -s "$sdk_root/$sibling" "$stage/$sibling"
-    done
-    cp -aL "$sdk_root/lib" "$stage/lib"
     if ! patch --silent --reverse --dry-run --force -d "$stage/lib" -p1 < patches/wasm-ffi-words.patch >/dev/null 2>&1; then
         patch --silent --forward -d "$stage/lib" -p1 < patches/wasm-ffi-words.patch
     fi
-    cp -aL "$FLEXSCRIPT_LIB" "$stage/libs"
     if ! patch --silent --reverse --dry-run --force -d "$stage/libs" -p1 < patches/wasm-no-wayland-callbacks.patch >/dev/null 2>&1; then
         patch --silent --forward -d "$stage/libs" -p1 < patches/wasm-no-wayland-callbacks.patch
     fi
-    FLEXSCRIPT_LIB="$stage/libs"
-    export FLEXSCRIPT_LIB FLEX_COMPILER
     "$FLEX_COMPILER" --target wasm32 main.flex -o "$stage/puppycad.wasm"
     "$FLEX_COMPILER" --native-pipeline direct server/web-server.flex -o "$stage/puppycad-server"
     mkdir -p "$output/web"
@@ -122,13 +138,23 @@ if [[ ${1:-build} == web ]]; then
     mv "$stage/puppycad.wasm" "$output/web/puppycad.wasm"
     mv "$stage/puppycad-server" "$output/puppycad-server"
 else
-    export FLEXSCRIPT_LIB FLEX_COMPILER
     "$FLEX_COMPILER" --native-pipeline direct main.flex -o "$stage/puppycad"
     mv "$stage/puppycad" "$output/puppycad"
     if [[ ${1:-build} == test ]]; then
-        python3 tests/project.py
-        python3 tests/requirements.py
-        python3 tests/large_assembly.py
-        python3 tests/window.py
+        shift
+        if (( $# == 0 )); then set -- tests -v; fi
+        # Let flextest resolve paths and filters, including options before paths.
+        suites=$("$output/flextest" --list "$@")
+        if [[ $suites =~ /(web_browser|web_flexdb|requirements_remote|multiplayer_catalog)\.flex[[:space:]] ]]; then
+            ./build.sh web
+        fi
+        # Keep socket paths short and clean up even after a failed assertion
+        # or timeout, when a suite's after_all hook cannot run.
+        if [[ " $* " != *" --keep-temp "* ]]; then
+            test_tmp=$(mktemp -d /tmp/pcad.XXXXXXXX)
+            trap 'rm -rf -- "$stage" "$test_tmp"' EXIT
+            export TMPDIR="$test_tmp"
+        fi
+        "$output/flextest" --compiler "$FLEX_COMPILER" --timeout 360000 "$@"
     fi
 fi

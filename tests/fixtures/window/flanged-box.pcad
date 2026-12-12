@@ -1,0 +1,17 @@
+{
+  "format": "puppycorp.pcad",
+  "schema_version": 1,
+  "units": "mm",
+  "nodes": [
+    {"id": "outer", "type": "box", "size": [80, 50, 20]},
+    {"id": "flange", "type": "box", "size": [8, 66, 20], "position": [-8, -8, 0]},
+    {"id": "body", "type": "union", "a": "outer", "b": "flange"},
+    {"id": "pocket", "type": "box", "size": [64, 34, 14], "position": [8, 8, 6]},
+    {"id": "part", "type": "subtract", "a": "body", "b": "pocket"}
+  ],
+  "parts": [{"id": "part", "node": "part", "name": "Flanged housing", "color": "#7aa8c2"}],
+  "assembly": {
+    "instances": [{"id": "housing", "part": "part", "name": "Flanged housing"}],
+    "mates": [{"id": "ground", "type": "fixed", "parent": "world", "child": "housing"}]
+  }
+}

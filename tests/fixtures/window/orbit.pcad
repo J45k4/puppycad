@@ -1,0 +1,14 @@
+{
+  "format": "puppycorp.pcad",
+  "schema_version": 1,
+  "units": "mm",
+  "nodes": [{"id": "base", "type": "box", "size": [80, 50, 6]}, {"id": "mark", "type": "box", "size": [4, 4, 0.05]}],
+  "parts": [{"id": "base", "node": "base"}, {"id": "mark", "node": "mark", "color": "#ff0000"}],
+  "assembly": {
+    "instances": [{"id": "base", "part": "base"}, {"id": "mark", "part": "mark"}],
+    "mates": [
+      {"id": "ground", "type": "fixed", "parent": "world", "child": "base"},
+      {"id": "spot", "type": "fixed", "parent": "base", "child": "mark", "parent_frame": {"position": [15, 29, 6]}}
+    ]
+  }
+}

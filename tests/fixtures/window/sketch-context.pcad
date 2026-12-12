@@ -1,0 +1,143 @@
+{
+  "version": 4,
+  "revision": 0,
+  "items": [
+    {
+      "id": "native-part-1",
+      "type": "part",
+      "name": "Context part",
+      "data": {
+        "features": [],
+        "cad": {
+          "nodes": [
+            {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+            {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+            {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+            {
+              "id": "native-sketch-1",
+              "type": "sketch",
+              "name": "Sketch 1",
+              "targetId": "plane-top",
+              "relations": [],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "native-entity-1",
+              "type": "sketchCornerRectangle",
+              "sketchId": "native-sketch-1",
+              "p0": {"x": -20, "y": -20},
+              "p1": {"x": 20, "y": 20}
+            },
+            {
+              "id": "extrude-1",
+              "type": "extrude",
+              "name": "Extrusion 1",
+              "sketchId": "native-sketch-1",
+              "profileId": "native-sketch-1-profile-1",
+              "operation": "newBody",
+              "depth": 20
+            },
+            {
+              "id": "face-extrude-1-extrude-1-solid-face-6",
+              "type": "face",
+              "sourceId": "extrude-1",
+              "faceId": "extrude-1-solid-face-6"
+            },
+            {
+              "id": "native-sketch-2",
+              "type": "sketch",
+              "name": "Sketch 2",
+              "targetId": "face-extrude-1-extrude-1-solid-face-6",
+              "relations": [],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "native-entity-2",
+              "type": "sketchCornerRectangle",
+              "sketchId": "native-sketch-2",
+              "p0": {"x": -10, "y": -10},
+              "p1": {"x": 10, "y": 10}
+            },
+            {
+              "id": "extrude-2",
+              "type": "extrude",
+              "name": "Extrusion 2",
+              "sketchId": "native-sketch-2",
+              "profileId": "native-sketch-2-profile-1",
+              "operation": "join",
+              "depth": 15
+            },
+            {
+              "id": "native-sketch-3",
+              "type": "sketch",
+              "name": "Sketch 3",
+              "targetId": "plane-right",
+              "relations": [],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "native-entity-3",
+              "type": "sketchCornerRectangle",
+              "sketchId": "native-sketch-3",
+              "p0": {"x": 24, "y": 22},
+              "p1": {"x": 36, "y": 34}
+            },
+            {
+              "id": "native-sketch-4",
+              "type": "sketch",
+              "name": "Sketch 4",
+              "targetId": "plane-right",
+              "relations": [],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "native-entity-4",
+              "type": "sketchCornerRectangle",
+              "sketchId": "native-sketch-4",
+              "p0": {"x": -42, "y": -4},
+              "p1": {"x": 42, "y": 44}
+            },
+            {
+              "id": "extrude-3",
+              "type": "extrude",
+              "name": "Extrusion 3",
+              "sketchId": "native-sketch-4",
+              "profileId": "native-sketch-4-profile-1",
+              "operation": "join",
+              "depth": 35
+            }
+          ],
+          "rootNodeIds": [
+            "plane-top",
+            "plane-front",
+            "plane-right",
+            "native-sketch-1",
+            "extrude-1",
+            "native-sketch-2",
+            "extrude-2",
+            "native-sketch-3",
+            "native-sketch-4",
+            "extrude-3"
+          ]
+        },
+        "tree": {
+          "orderedNodeIds": [
+            "native-sketch-1",
+            "extrude-1",
+            "native-sketch-2",
+            "extrude-2",
+            "native-sketch-3",
+            "native-sketch-4",
+            "extrude-3"
+          ],
+          "dirtySketchIds": []
+        }
+      }
+    }
+  ],
+  "selectedPath": [0]
+}

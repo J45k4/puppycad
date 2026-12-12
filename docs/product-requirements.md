@@ -195,8 +195,15 @@ cannot count as allocations.
 
 ## Regression checks
 
-After building the native executable, run `python3 tests/requirements.py` for
-the file-based checks and `python3 tests/mcp.py` for the local live editor
-and both MCP bridges. After `./build.sh web`, `python3 tests/requirements_remote.py`
-uses a temporary FlexDB server. It starts a blank product with pinned rules,
-checks a first revision with insufficient travel and reopens the repaired design.
+Run the file, live editor and server checks together with the SDK's Flexscript
+test runner. The build prepares the native editor, WASM and server.
+
+```sh
+./build.sh test tests/requirements*.flex tests/mcp.flex -v
+```
+
+`requirements.flex` exercises file-based checks and BOM allocation.
+`requirements_live.flex` and `mcp.flex` exercise both local MCP bridges under
+Xvfb. `requirements_remote.flex` starts a blank product with pinned rules on
+a temporary FlexDB server, checks a first revision with insufficient travel
+and reopens the repaired design.

@@ -1,0 +1,21 @@
+--- a/cad/project-history.flex
++++ b/cad/project-history.flex
+@@ -1,11 +1,15 @@
+ // Edit the feature history on a document copy so failed changes are atomic.
+ import "project.flex";
+ fn pc_remove_field(object,key) {
+-    let link=object+16;
++    let link=object+16;let previous=0;
+     while load64(link) {
+         let field=load64(link);
+-        if m_eq(load64(field+32),key) {store64(link,load64(field+24));return 1;}
+-        link=field+24;
++        if m_eq(load64(field+32),key) {
++            store64(link,load64(field+24));
++            if load64(object+40)==field {store64(object+40,previous);}
++            return 1;
++        }
++        previous=field;link=field+24;
+     }
+     return 0;
+ }

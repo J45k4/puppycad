@@ -1,0 +1,378 @@
+[
+  {
+    "fixture": "constrained-plate.pcad",
+    "set": {
+      "/items/0/name": "Extrusion preview",
+      "/items/0/data/cad/nodes/3/name": "Block sketch",
+      "/items/0/data/cad/nodes/3/relations": [],
+      "/items/0/data/cad/nodes/4/p1": {"x": 0, "y": 40},
+      "/items/0/data/cad/nodes/4/id": "edge-or-shape-0",
+      "/items/0/data/cad/nodes/5": {
+        "type": "sketchLine",
+        "sketchId": "native-sketch-1",
+        "p0": {"x": 20, "y": 10},
+        "p1": {"x": 50, "y": 10},
+        "id": "edge-or-shape-1"
+      },
+      "/items/0/data/cad/nodes/6/p0": {"x": 0, "y": 40},
+      "/items/0/data/cad/nodes/6/p1/y": 40,
+      "/items/0/data/cad/nodes/6/id": "edge-or-shape-2",
+      "/items/0/data/cad/nodes/7": {
+        "type": "sketchLine",
+        "sketchId": "native-sketch-1",
+        "p0": {"x": 50, "y": 10},
+        "p1": {"x": 50, "y": 0},
+        "id": "edge-or-shape-3"
+      },
+      "/items/0/data/cad/nodes/8/p0/y": 40,
+      "/items/0/data/cad/nodes/8/p1/x": 20,
+      "/items/0/data/cad/nodes/8/id": "edge-or-shape-4",
+      "/items/0/data/cad/nodes/9": {
+        "type": "sketchLine",
+        "sketchId": "native-sketch-1",
+        "p0": {"x": 50, "y": 0},
+        "p1": {"x": 0, "y": 0},
+        "id": "edge-or-shape-5"
+      },
+      "/items/0/data/cad/nodes/10/p0": {"x": 90, "y": 0},
+      "/items/0/data/cad/nodes/10/p1/x": 95,
+      "/items/0/data/cad/nodes/10/id": "edge-or-shape-6",
+      "/items/0/data/cad/nodes/11": {
+        "type": "sketchLine",
+        "sketchId": "native-sketch-1",
+        "p0": {"x": 95, "y": 0},
+        "p1": {"x": 95, "y": 5},
+        "id": "edge-or-shape-7"
+      },
+      "/items/0/data/cad/nodes/12": {
+        "type": "sketchLine",
+        "sketchId": "native-sketch-1",
+        "p0": {"x": 95, "y": 0},
+        "p1": {"x": 100, "y": 0},
+        "id": "edge-or-shape-8"
+      },
+      "/items/0/data/cad/nodes/13/id": "extrude-1",
+      "/items/0/data/cad/nodes/13/name": "Block",
+      "/items/0/data/cad/nodes/13/depth": 60,
+      "/items/0/data/cad/rootNodeIds/4": "extrude-1",
+      "/items/0/data/tree/orderedNodeIds/1": "extrude-1"
+    },
+    "format": "stl",
+    "solid": {"bounds": [0.0, 50.0, 0.0, 40.0, 0.0, 60.0], "volume": 66000.0}
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+        {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+        {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+        {
+          "id": "native-sketch-1",
+          "type": "sketch",
+          "name": "Block sketch",
+          "targetId": "plane-top",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 0},
+          "p1": {"x": 0, "y": 40},
+          "id": "edge-or-shape-0"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 20, "y": 10},
+          "p1": {"x": 50, "y": 10},
+          "id": "edge-or-shape-1"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 40},
+          "p1": {"x": 20, "y": 40},
+          "id": "edge-or-shape-2"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 50, "y": 10},
+          "p1": {"x": 50, "y": 0},
+          "id": "edge-or-shape-3"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 20, "y": 40},
+          "p1": {"x": 20, "y": 10},
+          "id": "edge-or-shape-4"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 50, "y": 0},
+          "p1": {"x": 0, "y": 0},
+          "id": "edge-or-shape-5"
+        },
+        {
+          "id": "edge-or-shape-6",
+          "type": "sketchCornerRectangle",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 4, "y": 20},
+          "p1": {"x": 12, "y": 28}
+        },
+        {
+          "id": "edge-or-shape-7",
+          "type": "sketchCornerRectangle",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 30, "y": 20},
+          "p1": {"x": 40, "y": 30}
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 90, "y": 0},
+          "p1": {"x": 95, "y": 0},
+          "id": "edge-or-shape-8"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 95, "y": 0},
+          "p1": {"x": 95, "y": 5},
+          "id": "edge-or-shape-9"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 95, "y": 0},
+          "p1": {"x": 100, "y": 0},
+          "id": "edge-or-shape-10"
+        },
+        {
+          "id": "extrude-1",
+          "type": "extrude",
+          "name": "Block",
+          "sketchId": "native-sketch-1",
+          "profileId": "native-sketch-1-profile-1",
+          "operation": "newBody",
+          "depth": 60
+        }
+      ]
+    },
+    "format": "stl",
+    "solid": {"bounds": [30.0, 40.0, 20.0, 30.0, 0.0, 60.0], "volume": 6000.0}
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/15/profileId": "native-sketch-1-profile-2"},
+    "format": "stl",
+    "solid": {"bounds": [0.0, 50.0, 0.0, 40.0, 0.0, 60.0], "volume": 62160.0}
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+        {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+        {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+        {
+          "id": "native-sketch-1",
+          "type": "sketch",
+          "name": "Block sketch",
+          "targetId": "plane-top",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 0},
+          "p1": {"x": 0, "y": 40},
+          "id": "edge-or-shape-0"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 20, "y": 10},
+          "p1": {"x": 50, "y": 10},
+          "id": "edge-or-shape-1"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 40},
+          "p1": {"x": 20, "y": 40},
+          "id": "edge-or-shape-2"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 50, "y": 10},
+          "p1": {"x": 50, "y": 0},
+          "id": "edge-or-shape-3"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 20, "y": 40},
+          "p1": {"x": 20, "y": 10},
+          "id": "edge-or-shape-4"
+        },
+        {
+          "id": "extrude-1",
+          "type": "extrude",
+          "name": "Block",
+          "sketchId": "native-sketch-1",
+          "profileId": "native-sketch-1-profile-1",
+          "operation": "newBody",
+          "depth": 60
+        }
+      ]
+    },
+    "format": "stl",
+    "reject": "Extrusion profile not found"
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+        {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+        {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+        {
+          "id": "native-sketch-1",
+          "type": "sketch",
+          "name": "Block sketch",
+          "targetId": "plane-top",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 0},
+          "p1": {"x": 0, "y": 40},
+          "id": "edge-or-shape-0"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 20, "y": 10},
+          "p1": {"x": 50, "y": 10},
+          "id": "edge-or-shape-1"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 40},
+          "p1": {"x": 20, "y": 40},
+          "id": "edge-or-shape-2"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 50, "y": 10},
+          "p1": {"x": 50, "y": 0},
+          "id": "edge-or-shape-3"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 20, "y": 40},
+          "p1": {"x": 20, "y": 10},
+          "id": "edge-or-shape-4"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 50, "y": 0},
+          "p1": {"x": 0, "y": 0},
+          "id": "edge-or-shape-5"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 0},
+          "p1": {"x": 2, "y": 2},
+          "id": "edge-or-shape-6"
+        },
+        {
+          "id": "extrude-1",
+          "type": "extrude",
+          "name": "Block",
+          "sketchId": "native-sketch-1",
+          "profileId": "native-sketch-1-profile-1",
+          "operation": "newBody",
+          "depth": 60
+        }
+      ]
+    },
+    "format": "stl",
+    "reject": "Extrusion profile not found"
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+        {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+        {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+        {
+          "id": "native-sketch-1",
+          "type": "sketch",
+          "name": "Block sketch",
+          "targetId": "plane-top",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 0},
+          "p1": {"x": 20, "y": 20},
+          "id": "edge-or-shape-0"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 20, "y": 20},
+          "p1": {"x": 0, "y": 20},
+          "id": "edge-or-shape-1"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 20},
+          "p1": {"x": 20, "y": 0},
+          "id": "edge-or-shape-2"
+        },
+        {
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 20, "y": 0},
+          "p1": {"x": 0, "y": 0},
+          "id": "edge-or-shape-3"
+        },
+        {
+          "id": "extrude-1",
+          "type": "extrude",
+          "name": "Block",
+          "sketchId": "native-sketch-1",
+          "profileId": "native-sketch-1-profile-1",
+          "operation": "newBody",
+          "depth": 60
+        }
+      ]
+    },
+    "format": "stl",
+    "solid": {"bounds": [0.0, 20.0, 0.0, 10.0, 0.0, 60.0], "volume": 6000.0}
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/8/profileId": "native-sketch-1-profile-2"},
+    "format": "stl",
+    "solid": {"bounds": [0.0, 20.0, 10.0, 20.0, 0.0, 60.0], "volume": 6000.0}
+  }
+]

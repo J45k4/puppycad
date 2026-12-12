@@ -966,6 +966,58 @@ fn puppy_pcb_add_issue(issues,markers,sev,code,msg,x_um,y_um,net_id) {
     return 1;
 }
 
+// DRC holds pointers to segments. The autorouter holds flat records with
+// the same first 56 bytes. Return whether any pair violates the skew limit.
+// The autorouter needs only the answer, so it can stop at the first error.
+fn puppy_pcb_diff_pairs(elec,board,segs,sc,stride,issues) {
+    let skewed=0;let wh=0;
+    if issues {wh=m_take(16);puppy_pcb_board_size_um(board,wh);}
+    let max_skew_um=puppy_pcb_mm_to_um(j_get(board,"maxDiffSkewMm"),500);
+    let dp_net=pc_first(j_get(elec,"nets"));
+    while dp_net {
+        let nname=j_string(dp_net,"name");let nid=j_string(dp_net,"id");
+        let nl=m_len(nname);let mate_name="";
+        if nl>3 && m_eq(nname+nl-3,"_DP") {mate_name=m_cat(m_slice(nname,nl-3),"_DM");}
+        else if nl>2 && m_eq(nname+nl-2,"_P") {mate_name=m_cat(m_slice(nname,nl-2),"_N");}
+        if m_len(mate_name) {
+            let mn=puppy_netlist_find_net(elec,mate_name);
+            if mn {
+                let mnid=j_string(mn,"id");
+                let len_a=0;let len_b=0;let mask_a=0;let mask_b=0;
+                let si=0;
+                while si<sc {
+                    let sg=segs+stride*si;
+                    if !stride {sg=cg_at(segs,si);}
+                    let sn=load64(sg+48);
+                    let positive=m_eq(sn,nid);
+                    if positive || m_eq(sn,mnid) {
+                        let dx=load64(sg+16)-load64(sg);let dy=load64(sg+24)-load64(sg+8);
+                        let slen=puppy_pcb_isqrt(dx*dx+dy*dy);
+                        if positive {len_a=len_a+slen;mask_a=mask_a|load64(sg+40);}
+                        else {len_b=len_b+slen;mask_b=mask_b|load64(sg+40);}
+                    }
+                    si=si+1;
+                }
+                if len_a>0 && len_b>0 {
+                    if cg_abs(len_a-len_b)>max_skew_um {
+                        if !issues {return 1;}
+                        skewed=1;
+                        puppy_pcb_add_issue(issues,0,"error","diff_pair_skew",
+                            m_cat("Differential pair skew exceeds limit: ",m_cat(nname,m_cat(" vs ",mate_name))),
+                            load64(wh)/2,load64(wh+8)/2,nid);
+                    }
+                    if issues && ((mask_a&(mask_a-1)) || (mask_b&(mask_b-1)) || mask_a!=mask_b) {
+                        puppy_pcb_add_issue(issues,0,"warning","diff_pair_layer_change",
+                            m_cat("Differential pair changes or mismatches copper layer: ",nname),load64(wh)/2,load64(wh+8)/2,nid);
+                    }
+                }
+            }
+        }
+        dp_net=load64(dp_net+24);
+    }
+    return skewed;
+}
+
 // Analyzes board connectivity, generates ratsnest airwires (32 bytes each: x0,y0,x1,y1),
 // collects DRC markers (24 bytes each: x,y,is_error), and returns full JSON report.
 fn puppy_pcb_analyze_board(project,board,out_ratsnest,out_markers) {
@@ -1660,44 +1712,7 @@ fn puppy_pcb_analyze_board(project,board,out_ratsnest,out_markers) {
         sli=sli+1;
     }
 
-    // Differential pair skew & layer-change checks (_DP/_DM or _P/_N)
-    let max_skew_um=puppy_pcb_mm_to_um(j_get(board,"maxDiffSkewMm"),500);
-    let dp_net=pc_first(j_get(elec,"nets"));
-    while dp_net {
-        let nname=j_string(dp_net,"name");let nid=j_string(dp_net,"id");
-        let nl=m_len(nname);let mate_name="";
-        if nl>3 && m_eq(m_slice(nname+nl-3,3),"_DP") {mate_name=m_cat(m_slice(nname,nl-3),"_DM");}
-        else if nl>2 && m_eq(m_slice(nname+nl-2,2),"_P") {mate_name=m_cat(m_slice(nname,nl-2),"_N");}
-        if m_len(mate_name) {
-            let mn=puppy_netlist_find_net(elec,mate_name);
-            if mn {
-                let mnid=j_string(mn,"id");
-                let len_a=0;let len_b=0;let mask_a=0;let mask_b=0;
-                si=0;
-                while si<sc {
-                    let sg=cg_at(segs,si);
-                    let sn=load64(sg+48);
-                    let dx=load64(sg+16)-load64(sg);let dy=load64(sg+24)-load64(sg+8);
-                    let slen=puppy_pcb_isqrt(dx*dx+dy*dy);
-                    if m_eq(sn,nid) {len_a=len_a+slen;mask_a=mask_a|load64(sg+40);}
-                    else if m_eq(sn,mnid) {len_b=len_b+slen;mask_b=mask_b|load64(sg+40);}
-                    si=si+1;
-                }
-                if len_a>0 && len_b>0 {
-                    if cg_abs(len_a-len_b)>max_skew_um {
-                        puppy_pcb_add_issue(issues,0,"error","diff_pair_skew",
-                            m_cat("Differential pair skew exceeds limit: ",m_cat(nname,m_cat(" vs ",mate_name))),
-                            bw/2,bh/2,nid);
-                    }
-                    if (mask_a&(mask_a-1)) || (mask_b&(mask_b-1)) || mask_a!=mask_b {
-                        puppy_pcb_add_issue(issues,0,"warning","diff_pair_layer_change",
-                            m_cat("Differential pair changes or mismatches copper layer: ",nname),bw/2,bh/2,nid);
-                    }
-                }
-            }
-        }
-        dp_net=load64(dp_net+24);
-    }
+    puppy_pcb_diff_pairs(elec,board,segs,sc,0,issues);
 
     // Mezzanine / paired-component registration checks
     let rchk=pc_first(j_get(board,"registrationChecks"));

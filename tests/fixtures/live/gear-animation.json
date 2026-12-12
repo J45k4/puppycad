@@ -1,0 +1,8 @@
+{
+  "ops": [
+    {"op": "create_animation", "name": "GearAnim", "durationMs": 1000, "fps": 10, "loop": true},
+    {"op": "set_keyframe", "animation": "GearAnim", "mate": "JointA", "t": 0, "angle": 0.0},
+    {"op": "set_keyframe", "animation": "GearAnim", "mate": "JointA", "t": 1000, "angle": 30.0},
+    {"op": "open_motion", "open": true, "animation": "GearAnim", "t": 500, "collision": false}
+  ]
+}

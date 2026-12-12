@@ -1,0 +1,48 @@
+[
+  {"op": "create_part", "name": "MrcBase"},
+  {"op": "add_sketch", "plane": "Top"},
+  {"op": "add_rectangle", "cx": 0.0, "cy": 0.0, "width": 40.0, "height": 40.0},
+  {"op": "extrude", "operation": "newBody", "depth": 10.0},
+  {"op": "create_part", "name": "MrcTouch"},
+  {"op": "add_sketch", "plane": "Top"},
+  {"op": "add_rectangle", "cx": 0.0, "cy": 0.0, "width": 20.0, "height": 20.0},
+  {"op": "extrude", "operation": "newBody", "depth": 10.0},
+  {"op": "create_part", "name": "MrcFloater"},
+  {"op": "add_sketch", "plane": "Top"},
+  {"op": "add_rectangle", "cx": 0.0, "cy": 0.0, "width": 20.0, "height": 20.0},
+  {"op": "extrude", "operation": "newBody", "depth": 10.0},
+  {"op": "create_assembly", "name": "MrcFloatAsm"},
+  {
+    "op": "insert_occurrence",
+    "assembly": "MrcFloatAsm",
+    "part": "MrcBase",
+    "name": "Base",
+    "translation": [0.0, 0.0, 0.0]
+  },
+  {"op": "ground_occurrence", "assembly": "MrcFloatAsm", "instance": "Base"},
+  {"op": "set_collision", "assembly": "MrcFloatAsm", "instance": "Base", "enabled": true},
+  {
+    "op": "insert_occurrence",
+    "assembly": "MrcFloatAsm",
+    "part": "MrcTouch",
+    "name": "Touching",
+    "translation": [0.0, 0.0, 10.0]
+  },
+  {"op": "set_collision", "assembly": "MrcFloatAsm", "instance": "Touching", "enabled": true},
+  {
+    "op": "add_mate",
+    "assembly": "MrcFloatAsm",
+    "name": "MateTouch",
+    "type": "fasten",
+    "a": {"instance": "Base", "position": [0.0, 0.0, 10.0]},
+    "b": {"instance": "Touching", "position": [0.0, 0.0, 0.0]}
+  },
+  {
+    "op": "insert_occurrence",
+    "assembly": "MrcFloatAsm",
+    "part": "MrcFloater",
+    "name": "Floater",
+    "translation": [0.0, 0.0, 45.0]
+  },
+  {"op": "set_collision", "assembly": "MrcFloatAsm", "instance": "Floater", "enabled": true}
+]

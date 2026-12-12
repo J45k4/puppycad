@@ -1,0 +1,71 @@
+{
+  "version": 4,
+  "revision": 0,
+  "items": [
+    {
+      "id": "native-part-1",
+      "type": "part",
+      "name": "Line tangent ellipse",
+      "data": {
+        "features": [],
+        "cad": {
+          "nodes": [
+            {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+            {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+            {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+            {
+              "id": "native-sketch-1",
+              "type": "sketch",
+              "name": "Constrained sketch",
+              "targetId": "plane-top",
+              "relations": [
+                {
+                  "id": "guide-start",
+                  "type": "fixed",
+                  "anchor": {"entityId": "guide-line", "point": "p0"},
+                  "position": {"x": -40, "y": 0}
+                },
+                {
+                  "id": "guide-end",
+                  "type": "fixed",
+                  "anchor": {"entityId": "guide-line", "point": "p1"},
+                  "position": {"x": 40, "y": 0}
+                },
+                {"id": "roller-width", "type": "width", "entityId": "roller-ellipse", "value": 40},
+                {"id": "roller-height", "type": "height", "entityId": "roller-ellipse", "value": 20},
+                {"id": "roller-rotation", "type": "rotation", "entityId": "roller-ellipse", "value": 30}
+              ],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "guide-line",
+              "type": "sketchLine",
+              "sketchId": "native-sketch-1",
+              "p0": {"x": -40, "y": 0},
+              "p1": {"x": 40, "y": 0},
+              "construction": true
+            },
+            {
+              "id": "roller-ellipse",
+              "type": "sketchPrimitive",
+              "sketchId": "native-sketch-1",
+              "primitive": {
+                "id": "roller-ellipse",
+                "type": "ellipse",
+                "center": {"x": 0, "y": 30},
+                "width": 40,
+                "height": 20,
+                "rotation": 30,
+                "segments": 128
+              }
+            }
+          ],
+          "rootNodeIds": ["plane-top", "plane-front", "plane-right", "native-sketch-1"]
+        },
+        "tree": {"orderedNodeIds": ["native-sketch-1"], "dirtySketchIds": []}
+      }
+    }
+  ],
+  "selectedPath": [0]
+}

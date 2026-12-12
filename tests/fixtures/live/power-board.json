@@ -1,0 +1,35 @@
+{
+  "ops": [
+    {
+      "op": "add_component",
+      "reference": "J1",
+      "value": "IN",
+      "footprint": "0603",
+      "pins": [{"number": "1", "name": "PWR"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "J2",
+      "value": "OUT",
+      "footprint": "0603",
+      "pins": [{"number": "1", "name": "PWR"}]
+    },
+    {"op": "add_net", "name": "PWR"},
+    {"op": "connect_pin", "net": "PWR", "component": "J1", "pin": "1"},
+    {"op": "connect_pin", "net": "PWR", "component": "J2", "pin": "1"},
+    {"op": "generate_pcb"},
+    {"op": "set_board_outline", "width": 50.0, "height": 30.0},
+    {"op": "set_board_stackup", "copperLayerCount": 4},
+    {"op": "place_footprint", "component": "J1", "x": 10.0, "y": 15.0, "rotation": 0},
+    {"op": "place_footprint", "component": "J2", "x": 30.0, "y": 15.0, "rotation": 0},
+    {"op": "add_track", "net": "PWR", "layer": "F.Cu", "start": [9.0, 15.0], "end": [31.0, 15.0], "width": 2.0},
+    {
+      "op": "add_registration_check",
+      "name": "MezzAlign",
+      "refA": "J1",
+      "refB": "J2",
+      "expectedDeltaMm": [20.0, 0.0],
+      "toleranceMm": 0.05
+    }
+  ]
+}

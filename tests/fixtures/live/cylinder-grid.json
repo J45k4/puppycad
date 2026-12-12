@@ -1,0 +1,11 @@
+{
+  "ops": [
+    {"op": "create_part", "name": "CylPart"},
+    {"op": "add_sketch", "plane": "Top", "name": "CylSk"},
+    {"op": "add_circle", "sketch": "CylSk", "cx": 0, "cy": 0, "radius": 4.0, "segments": 16},
+    {"op": "extrude", "sketch": "CylSk", "profile": 1, "depth": 10.0, "name": "CylPad"},
+    {"op": "create_assembly", "name": "BigAsm"},
+    {"op": "set_mesh_budget", "assembly": "BigAsm", "budget": "large"}
+  ],
+  "save": true
+}

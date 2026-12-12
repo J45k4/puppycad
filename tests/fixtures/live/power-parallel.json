@@ -1,0 +1,8 @@
+{
+  "ops": [
+    {"op": "add_via", "net": "PWR", "at": [10.0, 15.0], "diameter": 0.8, "drill": 0.4},
+    {"op": "add_via", "net": "PWR", "at": [30.0, 15.0], "diameter": 0.8, "drill": 0.4},
+    {"op": "add_track", "net": "PWR", "layer": "In1.Cu", "start": [10.0, 15.0], "end": [30.0, 15.0], "width": 2.0},
+    {"op": "place_footprint", "component": "J2", "x": 30.2, "y": 15.0, "rotation": 0}
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "ops": [
+    {"op": "restore_history", "name": "Pre-autoroute baseline"},
+    {"op": "add_pcb_text", "board": "board-1", "text": "ALT_BRANCH", "layer": "F.SilkS", "at": [18, 72], "size": 1.5},
+    {"op": "open_history", "open": true, "filter": "all"}
+  ]
+}

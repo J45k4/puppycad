@@ -863,10 +863,14 @@ fn puppy_design_rows(project) {
     }
     return visible;
 }
-fn puppy_design_selected(rows) {
-    let i=0;while puppy_design_selection && i<cg_count(rows) {
-        let r=cg_at(rows,i);if m_eq(load64(r+8),puppy_design_selection+24) {return r;}i=i+1;
+fn puppy_design_row_by_key(rows,key) {
+    let i=0;while i<cg_count(rows) {
+        let r=cg_at(rows,i);if m_eq(load64(r+8),key) {return r;}i=i+1;
     }return 0;
+}
+fn puppy_design_selected(rows) {
+    if !puppy_design_selection {return 0;}
+    return puppy_design_row_by_key(rows,puppy_design_selection+24);
 }
 fn puppy_design_action(row) {
     let kind=load64(row+16);let node=load64(row+24);
@@ -960,6 +964,16 @@ fn puppy_design_activate(project,row) {
     }
     let item=puppy_design_owner(row);
     if !item || !(m_eq(j_string(item,"type"),"part") || m_eq(j_string(item,"type"),"assembly")) {return 1;}
+    // Opening another item replaces the cached document. Keep both the
+    // selection and its owner in the editable copy for the rest of the action.
+    // Local sketch and entity IDs can occur in more than one part.
+    if project==puppy_ro_doc && cad_project_item(project)!=item {
+        let editable=cad_project_open(puppy_history+24);
+        if !editable {return puppy_title(project,"Cannot open this item");}
+        let target=puppy_design_row_by_key(puppy_design_rows(editable),load64(row+8));
+        if !target {return puppy_title(project,"Cannot open this item");}
+        return puppy_design_activate(editable,target);
+    }
     let opened=puppy_snapshot(m_cat("Opened ",load64(row)));
     let switched=cad_project_item(project)!=item;
     if switched && !puppy_open_item_node(project,item) {
@@ -1270,7 +1284,15 @@ fn puppy_design_choose(project,row) {
     if !puppy_draft && !puppy_sketch {
         let part=cad_project_part(project);let owner=puppy_design_owner(row);
         if part && owner==part {
-            if node && pc_model_feature(node) {puppy_tree_highlight_feature(project,part,node);}
+            if node && pc_model_feature(node) {
+                // F12 opens the sketch driving the selected feature.
+                let sketch=j_string(node,"sketchId");
+                if m_len(sketch) {
+                    let index=puppy_workspace_sketch_index(project,sketch);
+                    if index>=0 {puppy_draft_index=index;}
+                }
+                puppy_tree_highlight_feature(project,part,node);
+            }
             else if m_eq(kind,"legacy-step") && !puppy_empty && puppy_catalog {
                 let first_entry=pc_first(j_parse(puppy_catalog+24));
                 if first_entry {puppy_select_entry(first_entry);}

@@ -12,7 +12,7 @@ on:
 
 jobs:
   native-editor:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,6 +36,17 @@ jobs:
           echo '297eb85c4c3b05320a6384966e4b8c273cc2cbbefc97b9e5ab1cf393c28a5d80  flexscript-0.0.6-linux-x86_64' | sha256sum --check
           install -m 755 flexscript-0.0.6-linux-x86_64 flexscript
           echo "$PWD" >> "$GITHUB_PATH"
+      - name: Install headless test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth xkb-data libxtst6 libsdl2-2.0-0 libegl1 libegl-mesa0 \
+            libgl1 libgl1-mesa-dri libvulkan1 libxml2 libpng16-16t64 \
+            libturbojpeg libwebp7 libwebpdemux2 fonts-liberation fontconfig \
+            libharfbuzz0b patch unzip ffmpeg
+          # Require the runner's browser so the WebGL2 and WebGPU cases run.
+          chrome=$(command -v google-chrome || command -v chromium)
+          echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
       - name: Build and export a part headlessly
         working-directory: puppycad
         run: |
@@ -44,3 +55,6 @@ jobs:
           "$editor" --roundtrip tests/fixtures/extruded-rectangle.pcad "$RUNNER_TEMP/part.pcad"
           "$editor" --export "$RUNNER_TEMP/part.pcad" "$RUNNER_TEMP/part.stl"
           test -s "$RUNNER_TEMP/part.stl"
+      - name: Run Flexscript regressions
+        working-directory: puppycad
+        run: ./build.sh test -v

@@ -1,0 +1,52 @@
+{
+  "version": 4,
+  "revision": 0,
+  "items": [
+    {
+      "id": "native-part-1",
+      "type": "part",
+      "name": "Constrained line",
+      "data": {
+        "features": [],
+        "cad": {
+          "nodes": [
+            {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+            {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+            {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+            {
+              "id": "native-sketch-1",
+              "type": "sketch",
+              "name": "Line and spline",
+              "targetId": "plane-top",
+              "relations": [],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "native-entity-1",
+              "type": "sketchLine",
+              "sketchId": "native-sketch-1",
+              "p0": {"x": -25, "y": 9},
+              "p1": {"x": 25, "y": 9}
+            },
+            {
+              "id": "native-entity-2",
+              "type": "sketchSpline",
+              "sketchId": "native-sketch-1",
+              "spline": {
+                "id": "native-entity-2",
+                "type": "spline",
+                "mode": "control",
+                "closed": false,
+                "points": [{"x": -15, "y": 0}, {"x": -5, "y": 16}, {"x": 5, "y": 16}, {"x": 15, "y": 0}]
+              }
+            }
+          ],
+          "rootNodeIds": ["plane-top", "plane-front", "plane-right", "native-sketch-1"]
+        },
+        "tree": {"orderedNodeIds": ["native-sketch-1"], "dirtySketchIds": []}
+      }
+    }
+  ],
+  "selectedPath": [0]
+}

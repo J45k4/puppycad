@@ -1,0 +1,223 @@
+{
+  "components": [
+    {
+      "op": "add_component",
+      "reference": "J1",
+      "value": "USB-C",
+      "footprint": "USB_C",
+      "pins": [{"number": "1", "name": "GND"}, {"number": "2", "name": "USB_DP"}, {"number": "3", "name": "USB_DM"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "U1",
+      "value": "ESP32-S3",
+      "footprint": "ESP32",
+      "pins": [{"number": "1", "name": "GND"}, {"number": "2", "name": "USB_DP"}, {"number": "3", "name": "USB_DM"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "M1",
+      "value": "DF40-20",
+      "footprint": "DF40-20",
+      "pins": [
+        {"number": "1", "name": "P1"},
+        {"number": "2", "name": "P2"},
+        {"number": "3", "name": "P3"},
+        {"number": "4", "name": "P4"},
+        {"number": "5", "name": "P5"},
+        {"number": "6", "name": "P6"},
+        {"number": "7", "name": "P7"},
+        {"number": "8", "name": "P8"},
+        {"number": "9", "name": "P9"},
+        {"number": "10", "name": "P10"},
+        {"number": "11", "name": "P11"},
+        {"number": "12", "name": "P12"},
+        {"number": "13", "name": "P13"},
+        {"number": "14", "name": "P14"},
+        {"number": "15", "name": "P15"},
+        {"number": "16", "name": "P16"},
+        {"number": "17", "name": "P17"},
+        {"number": "18", "name": "P18"},
+        {"number": "19", "name": "P19"},
+        {"number": "20", "name": "P20"}
+      ]
+    },
+    {
+      "op": "add_component",
+      "reference": "R1",
+      "value": "10k",
+      "footprint": "0603",
+      "pins": [{"number": "1", "name": "A"}, {"number": "2", "name": "B"}]
+    },
+    {"op": "add_net", "name": "GND"},
+    {"op": "add_net", "name": "USB_DP"},
+    {"op": "add_net", "name": "USB_DM"},
+    {"op": "add_net", "name": "SIG1"},
+    {"op": "connect_pin", "net": "GND", "component": "J1", "pin": "1"},
+    {"op": "connect_pin", "net": "GND", "component": "U1", "pin": "1"},
+    {"op": "connect_pin", "net": "GND", "component": "M1", "pin": "1"},
+    {"op": "connect_pin", "net": "USB_DP", "component": "J1", "pin": "2"},
+    {"op": "connect_pin", "net": "USB_DP", "component": "U1", "pin": "2"},
+    {"op": "connect_pin", "net": "USB_DM", "component": "J1", "pin": "3"},
+    {"op": "connect_pin", "net": "USB_DM", "component": "U1", "pin": "3"},
+    {"op": "import_footprint", "component": "J1", "path": "jack.kicad_mod"},
+    {"op": "import_footprint", "component": "U1", "path": "module.kicad_mod"},
+    {
+      "op": "add_land_pattern",
+      "component": "M1",
+      "footprint": "DF40-20",
+      "min": [-3.0, -2.0],
+      "max": [3.0, 2.0],
+      "courtyard": {"min": [-3.5, -2.5], "max": [3.5, 2.5]},
+      "rowPair": {"pinsPerRow": 10, "pitchMm": 0.4, "rowGapMm": 2.0, "padW": 0.25, "padH": 0.9}
+    }
+  ],
+  "board": [
+    {"op": "generate_pcb"},
+    {"op": "set_board_outline", "width": 100.0, "height": 80.0},
+    {
+      "op": "set_board_stackup",
+      "copperLayerCount": 4,
+      "impedanceControlled": true,
+      "minDrillMm": 0.2,
+      "maxDiffSkewMm": 0.5
+    },
+    {"op": "place_footprint", "component": "J1", "x": 20.0, "y": 20.0, "rotation": 0},
+    {"op": "place_footprint", "component": "U1", "x": 75.0, "y": 50.0, "rotation": 0},
+    {"op": "place_footprint", "component": "M1", "x": 50.0, "y": 40.0, "rotation": 0},
+    {"op": "place_footprint", "component": "R1", "x": 15.0, "y": 60.0, "rotation": 0},
+    {"op": "add_copper_zone", "net": "GND", "layer": "In1.Cu"},
+    {"op": "add_track", "net": "GND", "layer": "F.Cu", "start": [16.8, 17.5], "end": [16.8, 14.0], "width": 0.3},
+    {"op": "add_via", "net": "GND", "at": [16.8, 14.0], "diameter": 0.8, "drill": 0.4},
+    {"op": "add_track", "net": "SIG1", "layer": "In1.Cu", "start": [30.0, 20.0], "end": [30.0, 40.0], "width": 0.3},
+    {"op": "add_track", "net": "USB_DP", "layer": "F.Cu", "start": [20.0, 25.0], "end": [40.0, 25.0], "width": 0.2},
+    {"op": "add_track", "net": "USB_DM", "layer": "F.Cu", "start": [20.0, 26.0], "end": [40.0, 26.0], "width": 0.2},
+    {"op": "add_track", "net": "USB_DM", "layer": "B.Cu", "start": [25.0, 30.0], "end": [35.0, 30.0], "width": 0.25}
+  ],
+  "short": [
+    {"op": "remove_track", "track": "trk-5"},
+    {"op": "add_track", "net": "SIG1", "layer": "In1.Cu", "start": [10.0, 70.0], "end": [30.0, 70.0], "width": 0.4},
+    {"op": "add_track", "net": "USB_DP", "layer": "In1.Cu", "start": [20.0, 68.0], "end": [20.0, 72.0], "width": 0.4}
+  ],
+  "keepout": [
+    {"op": "remove_track", "track": "trk-5"},
+    {"op": "remove_track", "track": "trk-6"},
+    {
+      "op": "add_keepout",
+      "name": "ModuleZone",
+      "kind": "module",
+      "layer": "F.CrtYd",
+      "min": [40.0, 30.0],
+      "max": [60.0, 50.0],
+      "excludeRef": "M1"
+    },
+    {"op": "place_footprint", "component": "R1", "x": 45.0, "y": 40.0, "rotation": 0},
+    {"op": "add_via", "net": "SIG1", "at": [30.0, 20.0], "diameter": 0.5, "drill": 0.1}
+  ],
+  "plan": [
+    {"op": "place_footprint", "component": "R1", "x": 15.0, "y": 60.0, "rotation": 0},
+    {"op": "open_pcb", "open": true, "view": "2d", "fit": true}
+  ],
+  "seeded": [
+    {
+      "op": "add_component",
+      "reference": "R2",
+      "value": "10k",
+      "footprint": "0603",
+      "pins": [{"number": "1", "name": "A"}, {"number": "2", "name": "B"}]
+    },
+    {"op": "connect_pin", "net": "SIG1", "component": "R1", "pin": "1"},
+    {"op": "connect_pin", "net": "SIG1", "component": "R2", "pin": "1"},
+    {"op": "place_footprint", "component": "R2", "x": 30.0, "y": 60.0, "rotation": 0},
+    {"op": "auto_route_pcb", "seed": 2, "seeds": 2}
+  ],
+  "finePitch": [
+    {
+      "op": "add_component",
+      "reference": "U_FP",
+      "value": "FinePitch12",
+      "footprint": "FP_040_12",
+      "pins": [
+        {"number": "1", "name": "P1"},
+        {"number": "2", "name": "P2"},
+        {"number": "3", "name": "P3"},
+        {"number": "4", "name": "P4"},
+        {"number": "5", "name": "P5"},
+        {"number": "6", "name": "P6"},
+        {"number": "7", "name": "P7"},
+        {"number": "8", "name": "P8"},
+        {"number": "9", "name": "P9"},
+        {"number": "10", "name": "P10"},
+        {"number": "11", "name": "P11"},
+        {"number": "12", "name": "P12"}
+      ]
+    },
+    {
+      "op": "add_land_pattern",
+      "component": "U_FP",
+      "footprint": "FP_040_12",
+      "min": [-1.6, -1.4],
+      "max": [1.6, 1.4],
+      "pads": [
+        {"number": "1", "at": [-1.2, -1.0], "size": [0.55, 0.2], "shape": "rect"},
+        {"number": "7", "at": [1.2, -1.0], "size": [0.55, 0.2], "shape": "rect"},
+        {"number": "2", "at": [-1.2, -0.6], "size": [0.55, 0.2], "shape": "rect"},
+        {"number": "8", "at": [1.2, -0.6], "size": [0.55, 0.2], "shape": "rect"},
+        {"number": "3", "at": [-1.2, -0.2], "size": [0.55, 0.2], "shape": "rect"},
+        {"number": "9", "at": [1.2, -0.2], "size": [0.55, 0.2], "shape": "rect"},
+        {"number": "4", "at": [-1.2, 0.2], "size": [0.55, 0.2], "shape": "rect"},
+        {"number": "10", "at": [1.2, 0.2], "size": [0.55, 0.2], "shape": "rect"},
+        {"number": "5", "at": [-1.2, 0.6], "size": [0.55, 0.2], "shape": "rect"},
+        {"number": "11", "at": [1.2, 0.6], "size": [0.55, 0.2], "shape": "rect"},
+        {"number": "6", "at": [-1.2, 1.0], "size": [0.55, 0.2], "shape": "rect"},
+        {"number": "12", "at": [1.2, 1.0], "size": [0.55, 0.2], "shape": "rect"}
+      ]
+    },
+    {
+      "op": "add_component",
+      "reference": "R_FP1",
+      "value": "10k",
+      "footprint": "0603",
+      "pins": [{"number": "1", "name": "A"}, {"number": "2", "name": "B"}]
+    },
+    {
+      "op": "add_component",
+      "reference": "R_FP2",
+      "value": "10k",
+      "footprint": "0603",
+      "pins": [{"number": "1", "name": "A"}, {"number": "2", "name": "B"}]
+    },
+    {"op": "add_net", "name": "FP_SIG1"},
+    {"op": "add_net", "name": "FP_SIG2"},
+    {"op": "connect_pin", "net": "FP_SIG1", "component": "U_FP", "pin": "1"},
+    {"op": "connect_pin", "net": "FP_SIG1", "component": "R_FP1", "pin": "1"},
+    {"op": "connect_pin", "net": "FP_SIG2", "component": "U_FP", "pin": "2"},
+    {"op": "connect_pin", "net": "FP_SIG2", "component": "R_FP2", "pin": "1"},
+    {"op": "connect_pin", "net": "GND", "component": "U_FP", "pin": "3"},
+    {"op": "connect_pin", "net": "GND", "component": "R_FP1", "pin": "2"},
+    {"op": "connect_pin", "net": "GND", "component": "R_FP2", "pin": "2"},
+    {"op": "place_footprint", "component": "U_FP", "at": [22.0, 22.0], "rotation": 0, "side": "front"},
+    {"op": "place_footprint", "component": "R_FP1", "at": [15.0, 20.0], "rotation": 0, "side": "front"},
+    {"op": "place_footprint", "component": "R_FP2", "at": [29.0, 24.0], "rotation": 0, "side": "front"},
+    {"op": "auto_route_pcb", "seed": 1, "seeds": 2}
+  ],
+  "parallel": [
+    {"op": "start_autoroute_race", "baseSeed": 0, "cols": 4, "rows": 4, "paused": false, "hideSidebar": true},
+    {"op": "step_autoroute_race", "finish": true},
+    {"op": "apply_autoroute_race"}
+  ],
+  "placement": [
+    {"op": "auto_place_pcb", "seed": 0, "seeds": 3},
+    {
+      "op": "start_autoroute_race",
+      "baseSeed": 0,
+      "cols": 2,
+      "rows": 1,
+      "optimizePlacement": true,
+      "paused": true,
+      "hideSidebar": true
+    },
+    {"op": "step_autoroute_race", "finish": true}
+  ],
+  "preview": [{"op": "apply_autoroute_race", "index": 0, "keepOpen": true}, {"op": "open_pcb", "view": "3d", "preset": "iso"}]
+}

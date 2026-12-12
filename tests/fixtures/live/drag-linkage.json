@@ -1,0 +1,33 @@
+{
+  "ops": [
+    {"op": "remove_coupling", "coupling": "GearMesh"},
+    {"op": "insert_occurrence", "assembly": "DragAsm", "part": "LinkBar", "name": "CouplerOcc"},
+    {
+      "op": "add_mate",
+      "assembly": "DragAsm",
+      "type": "revolute",
+      "name": "CouplerJoint",
+      "a": {"instance": "ArmA", "position": [0.0, 30.0, 5.0]},
+      "b": {"instance": "CouplerOcc", "position": [0.0, 0.0, 0.0]}
+    },
+    {
+      "op": "add_coupling",
+      "name": "Parallelogram",
+      "type": "four_bar",
+      "input": "JointA",
+      "coupler": "CouplerJoint",
+      "output": "JointB",
+      "groundA": [-20.0, 0.0],
+      "groundB": [20.0, 0.0],
+      "rInput": 30.0,
+      "rCoupler": 40.0,
+      "rOutput": 30.0,
+      "inputZeroDeg": 90.0,
+      "outputZeroDeg": 90.0,
+      "couplerZeroDeg": 0.0,
+      "branch": 1,
+      "couplerRelativeToInput": true
+    },
+    {"op": "drive_mate", "mate": "JointA", "angle": 0.0}
+  ]
+}

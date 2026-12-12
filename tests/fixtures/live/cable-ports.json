@@ -1,0 +1,169 @@
+{
+  "unconnected": [
+    {"op": "create_part", "name": "ControllerBox"},
+    {"op": "add_sketch", "plane": "Top", "name": "Base"},
+    {"op": "add_rectangle", "sketch": "Base", "cx": 0.0, "cy": 0.0, "width": 20.0, "height": 20.0},
+    {"op": "extrude", "name": "Body", "sketch": "Base", "profile": 1, "depth": 20.0, "endCondition": "blind"},
+    {"op": "create_part", "name": "ServoBox"},
+    {"op": "add_sketch", "plane": "Top", "name": "SBase"},
+    {"op": "add_rectangle", "sketch": "SBase", "cx": 0.0, "cy": 0.0, "width": 20.0, "height": 20.0},
+    {"op": "extrude", "name": "SBody", "sketch": "SBase", "profile": 1, "depth": 20.0, "endCondition": "blind"},
+    {"op": "create_assembly", "name": "CableTestAsm"},
+    {
+      "op": "insert_occurrence",
+      "assembly": "CableTestAsm",
+      "part": "ControllerBox",
+      "name": "Ctrl",
+      "translation": [0, 0, 0]
+    },
+    {"op": "ground_occurrence", "assembly": "CableTestAsm", "instance": "Ctrl"},
+    {"op": "set_collision", "assembly": "CableTestAsm", "instance": "Ctrl", "enabled": true},
+    {
+      "op": "insert_occurrence",
+      "assembly": "CableTestAsm",
+      "part": "ServoBox",
+      "name": "Servo",
+      "translation": [60, 0, 0]
+    },
+    {"op": "ground_occurrence", "assembly": "CableTestAsm", "instance": "Servo"},
+    {"op": "set_collision", "assembly": "CableTestAsm", "instance": "Servo", "enabled": true},
+    {"op": "set_mech_rules", "checkCables": true, "checkBom": false},
+    {
+      "op": "add_mount_interface",
+      "part": "ControllerBox",
+      "name": "BusOut",
+      "kind": "cable_port",
+      "role": "port",
+      "connectorType": "Molex_3P",
+      "required": true,
+      "origin": [10, 0, 10],
+      "axis": [1, 0, 0],
+      "uAxis": [0, 0, 1],
+      "size": [6, 6, 8]
+    },
+    {
+      "op": "add_mount_interface",
+      "part": "ServoBox",
+      "name": "BusIn",
+      "kind": "cable_port",
+      "role": "port",
+      "connectorType": "DuPont_3P",
+      "required": true,
+      "origin": [-10, 0, 10],
+      "axis": [-1, 0, 0],
+      "uAxis": [0, 0, 1],
+      "size": [6, 6, 8]
+    }
+  ],
+  "mismatched": [
+    {
+      "op": "add_mech_connection",
+      "assembly": "CableTestAsm",
+      "name": "ServoBus",
+      "kind": "cable",
+      "a": {"instance": "Ctrl", "interface": "BusOut"},
+      "b": {"instance": "Servo", "interface": "BusIn"},
+      "maxLengthMm": 100,
+      "flex": true,
+      "ribbon": true
+    }
+  ],
+  "short": [
+    {
+      "op": "add_mount_interface",
+      "part": "ServoBox",
+      "name": "BusIn",
+      "kind": "cable_port",
+      "role": "port",
+      "connectorType": "Molex_3P",
+      "required": true,
+      "origin": [-10, 0, 10],
+      "axis": [-1, 0, 0],
+      "uAxis": [0, 0, 1],
+      "size": [6, 6, 8]
+    },
+    {
+      "op": "add_mech_connection",
+      "assembly": "CableTestAsm",
+      "name": "ServoBus",
+      "kind": "cable",
+      "a": {"instance": "Ctrl", "interface": "BusOut"},
+      "b": {"instance": "Servo", "interface": "BusIn"},
+      "maxLengthMm": 35,
+      "flex": true,
+      "ribbon": true
+    }
+  ],
+  "valid": [
+    {
+      "op": "add_mech_connection",
+      "assembly": "CableTestAsm",
+      "name": "ServoBus",
+      "kind": "cable",
+      "a": {"instance": "Ctrl", "interface": "BusOut"},
+      "b": {"instance": "Servo", "interface": "BusIn"},
+      "maxLengthMm": 65,
+      "flex": true,
+      "ribbon": true
+    }
+  ],
+  "obstacle": [
+    {"op": "create_part", "name": "CableObstacle"},
+    {"op": "add_sketch", "plane": "Top", "name": "ObsBase"},
+    {"op": "add_rectangle", "sketch": "ObsBase", "cx": 0.0, "cy": 0.0, "width": 10.0, "height": 10.0},
+    {"op": "extrude", "name": "ObsBody", "sketch": "ObsBase", "profile": 1, "depth": 10.0, "endCondition": "blind"},
+    {
+      "op": "insert_occurrence",
+      "assembly": "CableTestAsm",
+      "part": "CableObstacle",
+      "name": "Obs1",
+      "translation": [30, 0, 5]
+    },
+    {"op": "ground_occurrence", "assembly": "CableTestAsm", "instance": "Obs1"},
+    {"op": "set_collision", "assembly": "CableTestAsm", "instance": "Obs1", "enabled": true}
+  ],
+  "guide": [
+    {
+      "op": "add_mech_connection",
+      "assembly": "CableTestAsm",
+      "name": "ServoBus",
+      "kind": "cable",
+      "a": {"instance": "Ctrl", "interface": "BusOut"},
+      "b": {"instance": "Servo", "interface": "BusIn"},
+      "maxLengthMm": 120,
+      "flex": true,
+      "ribbon": true,
+      "guides": [{"instance": "Ctrl", "point": [30, 14, 10]}]
+    }
+  ],
+  "bendLimit": [
+    {
+      "op": "add_mech_connection",
+      "assembly": "CableTestAsm",
+      "name": "ServoBus",
+      "kind": "cable",
+      "a": {"instance": "Ctrl", "interface": "BusOut"},
+      "b": {"instance": "Servo", "interface": "BusIn"},
+      "maxLengthMm": 120,
+      "minBendRadiusMm": 40,
+      "flex": true,
+      "ribbon": true,
+      "guides": [{"instance": "Ctrl", "point": [30, 14, 10]}]
+    }
+  ],
+  "blockedPlug": [
+    {"op": "create_part", "name": "Blocker"},
+    {"op": "add_sketch", "plane": "Top", "name": "BBase"},
+    {"op": "add_rectangle", "sketch": "BBase", "cx": 0.0, "cy": 0.0, "width": 4.0, "height": 4.0},
+    {"op": "extrude", "name": "BBody", "sketch": "BBase", "profile": 1, "depth": 4.0, "endCondition": "blind"},
+    {
+      "op": "insert_occurrence",
+      "assembly": "CableTestAsm",
+      "part": "Blocker",
+      "name": "Blocker1",
+      "translation": [13, 0, 8]
+    },
+    {"op": "ground_occurrence", "assembly": "CableTestAsm", "instance": "Blocker1"},
+    {"op": "set_collision", "assembly": "CableTestAsm", "instance": "Blocker1", "enabled": true}
+  ]
+}

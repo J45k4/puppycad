@@ -1,0 +1,356 @@
+[
+  {
+    "fixture": "face-sketch.pcad",
+    "format": "stl",
+    "solid": {"bounds": [-40.0, 46.0, -30.0, 30.0, 0.0, 20.0], "volume": 94702.841259},
+    "surfaces": [[1.123, 2.234, [0.0, 12.0]], [43.213, 1.234, [5.0, 15.0]]]
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/3/targetId": "plane-front"},
+    "format": "stl",
+    "solid": {"bounds": [-40.0, 46.0, 0.0, 20.0, -30.0, 30.0], "volume": 94702.841259}
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/3/targetId": "plane-right"},
+    "format": "stl",
+    "solid": {"bounds": [0.0, 20.0, -40.0, 46.0, -30.0, 30.0], "volume": 94702.841259}
+  },
+  {
+    "fixture": "face-sketch.pcad",
+    "set": {"/items/0/data/cad/nodes/4/p0": {"x": 40, "y": 30}, "/items/0/data/cad/nodes/4/p1": {"x": -40, "y": -30}},
+    "format": "stl",
+    "solid": {"bounds": [-46.0, 40.0, -30.0, 30.0, 0.0, 20.0], "volume": 94702.841259}
+  },
+  {
+    "fixture": "face-sketch.pcad",
+    "set": {"/items/0/data/cad/nodes/5/endCondition": "symmetric"},
+    "format": "stl",
+    "solid": {"bounds": [-40.0, 46.0, -30.0, 30.0, -10.0, 10.0], "volume": 94702.841259},
+    "surfaces": [[1.123, 2.234, [-10.0, 2.0]]]
+  },
+  {
+    "fixture": "face-sketch.pcad",
+    "set": {"/items/0/data/cad/nodes/5/flip": true},
+    "format": "stl",
+    "solid": {"bounds": [-40.0, 46.0, -30.0, 30.0, -20.0, 0.0], "volume": 94702.841259},
+    "surfaces": [[1.123, 2.234, [-20.0, -8.0]]]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+        {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+        {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+        {
+          "id": "native-sketch-1",
+          "type": "sketch",
+          "name": "Block sketch",
+          "targetId": "plane-top",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "id": "native-entity-1",
+          "type": "sketchCornerRectangle",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": -40, "y": -30},
+          "p1": {"x": 40, "y": 30}
+        },
+        {
+          "id": "extrude-1",
+          "type": "extrude",
+          "name": "Block",
+          "sketchId": "native-sketch-1",
+          "profileId": "native-sketch-1-profile-1",
+          "operation": "newBody",
+          "depth": 20
+        },
+        {
+          "id": "inactive",
+          "type": "extrude",
+          "name": "Block",
+          "sketchId": "native-sketch-1",
+          "profileId": "native-sketch-1-profile-1",
+          "operation": "newBody",
+          "depth": 20,
+          "suppressed": true
+        },
+        {
+          "id": "face-extrude-1-extrude-1-solid-face-6",
+          "type": "face",
+          "sourceId": "extrude-1",
+          "faceId": "extrude-1-solid-face-6"
+        },
+        {
+          "id": "native-sketch-2",
+          "type": "sketch",
+          "name": "Top face sketch",
+          "targetId": "face-extrude-1-extrude-1-solid-face-6",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "id": "native-entity-2",
+          "type": "sketchPrimitive",
+          "sketchId": "native-sketch-2",
+          "primitive": {"id": "native-entity-2", "type": "circle", "center": {"x": 0, "y": 0}, "radius": 10, "segments": 32}
+        },
+        {
+          "id": "extrude-2",
+          "type": "extrude",
+          "name": "Pocket",
+          "sketchId": "native-sketch-2",
+          "profileId": "native-sketch-2-profile-1",
+          "operation": "cut",
+          "depth": 8
+        },
+        {
+          "id": "face-extrude-1-extrude-1-solid-face-2",
+          "type": "face",
+          "sourceId": "extrude-1",
+          "faceId": "extrude-1-solid-face-2"
+        },
+        {
+          "id": "native-sketch-3",
+          "type": "sketch",
+          "name": "Side face sketch",
+          "targetId": "face-extrude-1-extrude-1-solid-face-2",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "id": "native-entity-3",
+          "type": "sketchCornerRectangle",
+          "sketchId": "native-sketch-3",
+          "p0": {"x": 20, "y": 5},
+          "p1": {"x": 40, "y": 15}
+        },
+        {
+          "id": "extrude-3",
+          "type": "extrude",
+          "name": "Boss",
+          "sketchId": "native-sketch-3",
+          "profileId": "native-sketch-3-profile-1",
+          "operation": "join",
+          "depth": 6
+        }
+      ]
+    },
+    "format": "stl",
+    "reject": "Boolean extrusion needs an active target body"
+  },
+  {
+    "remove": ["/items/0/data/cad/nodes/6/suppressed"],
+    "set": {
+      "/items/0/data/cad/nodes/5": {
+        "id": "hole",
+        "type": "sketchPrimitive",
+        "sketchId": "native-sketch-1",
+        "primitive": {"id": "hole", "type": "circle", "center": {"x": 0, "y": 0}, "radius": 10, "segments": 4}
+      },
+      "/items/0/data/cad/nodes/6/id": "extrude-1",
+      "/items/0/data/cad/nodes/10/suppressed": true,
+      "/items/0/data/cad/nodes/11/faceId": "extrude-1-solid-face-5",
+      "/items/0/data/cad/nodes/13/p0": {"x": 4, "y": 4},
+      "/items/0/data/cad/nodes/13/p1": {"x": 8, "y": 8},
+      "/items/0/data/cad/nodes/14/operation": "newBody"
+    },
+    "format": "stl",
+    "solid": {"bounds": [-40.0, 40.0, -30.0, 30.0, 0.0, 20.0], "volume": 92000.001081}
+  },
+  {
+    "fixture": "face-sketch.pcad",
+    "set": {"/items/0/data/cad/nodes/5/depth": 26},
+    "format": "stl",
+    "solid": {"bounds": [-40.0, 46.0, -30.0, 30.0, 0.0, 26.0], "volume": 123502.841259},
+    "surfaces": [[1.123, 2.234, [0.0, 18.0]], [43.213, 1.234, [5.0, 15.0]]]
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/9/flip": true},
+    "format": "stl",
+    "solid": {"bounds": [-40.0, 46.0, -30.0, 30.0, 0.0, 26.0], "volume": 126000.0},
+    "surfaces": [[1.123, 2.234, [0.0, 26.0]], [43.213, 1.234, [5.0, 15.0]]]
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/9/flip": false, "/items/0/data/cad/nodes/9/endCondition": "symmetric"},
+    "format": "stl",
+    "solid": {"bounds": [-40.0, 46.0, -30.0, 30.0, 0.0, 26.0], "volume": 124751.420629},
+    "surfaces": [[1.123, 2.234, [0.0, 22.0]], [43.213, 1.234, [5.0, 15.0]]]
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/9/endCondition": "through-all", "/items/0/data/cad/nodes/9/targetId": "extrude-1"},
+    "format": "stl",
+    "solid": {"bounds": [-40.0, 46.0, -30.0, 30.0, 0.0, 26.0], "volume": 117884.234463},
+    "surfaces": [[1.123, 2.234, []], [43.213, 1.234, [5.0, 15.0]]]
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/9/endCondition": "up-to-body"},
+    "format": "stl",
+    "solid": {"bounds": [-40.0, 46.0, -30.0, 30.0, 0.0, 26.0], "volume": 117884.234378},
+    "surfaces": [[1.123, 2.234, []], [43.213, 1.234, [5.0, 15.0]]]
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/faceId": "extrude-1-solid-face-5", "/items/0/data/cad/nodes/9/endCondition": "blind"},
+    "format": "stl",
+    "solid": {"bounds": [-40.0, 46.0, -30.0, 30.0, 0.0, 26.0], "volume": 123502.84131},
+    "surfaces": [[1.123, 2.234, [8.0, 26.0]], [43.213, 1.234, [5.0, 15.0]]]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+        {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+        {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+        {
+          "id": "native-sketch-1",
+          "type": "sketch",
+          "name": "Block sketch",
+          "targetId": "plane-top",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "id": "native-entity-1",
+          "type": "sketchCornerRectangle",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": -40, "y": -30},
+          "p1": {"x": 40, "y": 30}
+        },
+        {
+          "id": "extrude-1",
+          "type": "extrude",
+          "name": "Block",
+          "sketchId": "native-sketch-1",
+          "profileId": "native-sketch-1-profile-1",
+          "operation": "newBody",
+          "depth": 26
+        },
+        {
+          "id": "face-extrude-1-extrude-1-solid-face-6",
+          "type": "face",
+          "sourceId": "extrude-1",
+          "faceId": "extrude-1-solid-face-5"
+        },
+        {
+          "id": "native-sketch-2",
+          "type": "sketch",
+          "name": "Top face sketch",
+          "targetId": "face-extrude-1-extrude-1-solid-face-6",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "id": "native-entity-2",
+          "type": "sketchPrimitive",
+          "sketchId": "native-sketch-2",
+          "primitive": {"id": "native-entity-2", "type": "circle", "center": {"x": 0, "y": 0}, "radius": 10, "segments": 32}
+        },
+        {
+          "id": "extrude-2",
+          "type": "extrude",
+          "name": "Pocket",
+          "sketchId": "native-sketch-2",
+          "profileId": "native-sketch-2-profile-1",
+          "operation": "cut",
+          "depth": 8,
+          "flip": false,
+          "endCondition": "blind",
+          "targetId": "extrude-1"
+        },
+        {
+          "id": "face-extrude-1-extrude-1-solid-face-2",
+          "type": "face",
+          "sourceId": "extrude-1",
+          "faceId": "extrude-1-solid-face-2"
+        },
+        {
+          "id": "native-sketch-3",
+          "type": "sketch",
+          "name": "Side face sketch",
+          "targetId": "face-extrude-1-extrude-1-solid-face-2",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "id": "native-entity-3",
+          "type": "sketchCornerRectangle",
+          "sketchId": "native-sketch-3",
+          "p0": {"x": 20, "y": 5},
+          "p1": {"x": 40, "y": 15}
+        },
+        {
+          "id": "extrude-3",
+          "type": "extrude",
+          "name": "Boss",
+          "sketchId": "native-sketch-3",
+          "profileId": "native-sketch-3-profile-1",
+          "operation": "join",
+          "depth": 6
+        },
+        {"id": "boss-top", "type": "face", "sourceId": "extrude-3", "faceId": "extrude-3-solid-face-6"},
+        {
+          "id": "child",
+          "type": "sketch",
+          "name": "Side face sketch",
+          "targetId": "boss-top",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "id": "child-rect",
+          "type": "sketchCornerRectangle",
+          "sketchId": "child",
+          "p0": {"x": 24, "y": 7},
+          "p1": {"x": 33, "y": 10}
+        },
+        {
+          "id": "child-cut",
+          "type": "extrude",
+          "name": "Boss",
+          "sketchId": "child",
+          "profileId": "child-profile-1",
+          "operation": "cut",
+          "depth": 2
+        }
+      ]
+    },
+    "format": "stl",
+    "solid": {"bounds": [-40.0, 46.0, -30.0, 30.0, 0.0, 26.0], "volume": 123448.84131}
+  },
+  {
+    "fixture": "face-sketch.pcad",
+    "set": {
+      "/items/0/data/cad/nodes/5/depth": 26,
+      "/items/0/data/cad/nodes/6/faceId": "extrude-1-solid-face-5",
+      "/items/0/data/cad/nodes/9/flip": false,
+      "/items/0/data/cad/nodes/9/endCondition": "blind",
+      "/items/0/data/cad/nodes/9/targetId": "extrude-1",
+      "/items/0/data/tree/rollbackIndex": 2
+    },
+    "format": "stl",
+    "solid": {"bounds": [-40.0, 40.0, -30.0, 30.0, 0.0, 26.0], "volume": 122302.84131}
+  },
+  {
+    "remove": ["/items/0/data/tree/rollbackIndex"],
+    "set": {"/items/0/data/cad/nodes/5/suppressed": false, "/items/0/data/cad/nodes/6/faceId": "extrude-1-solid-face-99"},
+    "format": "stl",
+    "reject": "Face does not exist on its supporting extrusion"
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/faceId": "other-solid-face-6"},
+    "format": "stl",
+    "reject": "Invalid extrusion face id"
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/5/suppressed": true, "/items/0/data/cad/nodes/6/faceId": "extrude-1-solid-face-6"},
+    "format": "stl",
+    "reject": "Supporting extrusion is missing, suppressed or later in the tree"
+  }
+]

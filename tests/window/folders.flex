@@ -1,0 +1,102 @@
+import "../support/window-checks.flex";
+
+fn before_all() {return ui_setup("990x720x24");}
+fn after_all() {return ui_cleanup();}
+
+fn folder_translation(doc) {return tc_get(doc,"items/2/items/1/data/instances/0/transform/translation");}
+
+fn test_inline_rename_nested_folders_and_drag_to_assembly() {
+    let dnd_path=tc_path("inline-folders-dnd.pcad");
+    ui_open(dnd_path,"Click two rectangle corners",1);
+    ui_click(70,212);
+    ui_verify("Selected Front");
+    ui_click(306,55);
+    tc_wait(150);
+    ui_click(340,117);
+    ui_verify("Click the rectangle center");
+    ui_click(306,55);
+    tc_wait(150);
+    ui_click(340,89);
+    ui_verify("Click two rectangle corners");
+    ui_click(460,320);
+    ui_click(620,440);
+    ui_verify("Sketch edited");
+    ui_key("x");
+    ui_verify("Extrusion");
+    ui_key("Return");
+    ui_verify("Extrusion 1");
+    ui_key("Shift_L+a");
+    ui_verify("Assembly 1");
+    ui_key("Shift_L+a");
+    ui_verify("Assembly 2");
+    // Expanded Part 1 still occupies the first six tree rows.
+    ui_clicks(80,316,3,1);
+    ui_verify("Selected Assembly 1");
+    ui_key("Down");
+    ui_key("Return");
+    ui_verify("Rename Assembly 1");
+    ui_shot("rename-inline-tree.png");
+    ui_type("main frame");
+    ui_key("Return");
+    ui_verify("Renamed to main frame");
+    ui_clicks(80,342,1,2);
+    ui_verify("Rename Assembly 2");
+    ui_type("sub assembly");
+    ui_click(500,350);
+    ui_verify("Renamed to sub assembly");
+    ui_click(80,342);
+    ui_verify("Opened sub assembly");
+    ui_key("F2");
+    ui_verify("Rename sub assembly");
+    ui_type("discard");
+    ui_key("Escape");
+    ui_verify("Edit cancelled");
+    ui_clicks(100,440,3,1);
+    tc_wait(150);
+    ui_click(130,508);
+    ui_verify("Created Folder 1");
+    ui_clicks(100,440,3,1);
+    tc_wait(150);
+    ui_click(130,508);
+    ui_verify("Created Folder 2 in Folder 1");
+    ui_clicks(90,368,1,2);
+    ui_verify("Rename Folder 1");
+    ui_type("assemblies");
+    ui_key("Return");
+    ui_verify("Renamed to assemblies");
+    ui_drag(1,80,316,90,368);
+    ui_verify("Moved main frame to assemblies");
+    ui_drag_begin(1,80,160);ui_pointer(560,360);ui_sync(140);
+    let preview=ui_frame("dnd-3d-preview.png");
+    ft_gt(cg_count(ui_green_points(preview,270,4,1)),80,"live part preview");
+    image_free(preview);ui_drag_end(1);
+    ui_verify("Inserted Part 1 into sub assembly");
+    ui_drag(1,80,160,100,420);
+    ui_verify("Inserted Part 1 into main frame");
+    ui_click(931,55);
+    ui_verify("View fitted");
+    ft_eq(ui_pixel("save-icon-unsaved.png",154,66),0xffb238,"amber unsaved indicator");
+    ui_save();
+    ft_ok(ui_pixel("save-icon-clean.png",154,66)!=0xffb238,"save indicator cleared");
+    let before=folder_translation(tc_document(dnd_path));
+    let img=ui_frame("asm-move-before.png");let center=ui_green_center(ui_green_points(img,270,4,0),0,960);
+    image_free(img);let gx=load64(center);let gy=load64(center+8);
+    ui_drag(1,gx,gy,(gx+90),(gy-60));
+    ui_verify("Moved");
+    ui_save();
+    ft_ok(!tc_equal(folder_translation(tc_document(dnd_path)),before),"drag moved occurrence");
+    ui_key("Control_L+z");
+    tc_wait(150);
+    ui_save();
+    let doc=tc_document(dnd_path);let folder=tc_one(j_get(doc,"items"),"kind","folder");
+    tc_fields(folder,"{\"name\":\"assemblies\"}");
+    tc_fields(tc_row(folder,"items",0),"{\"kind\":\"folder\",\"name\":\"Folder 2\"}");
+    let main=tc_row(folder,"items",1);tc_fields(main,"{\"type\":\"assembly\",\"name\":\"main frame\"}");
+    ft_eq(cg_j_count(tc_get(main,"data/instances")),1,"one main occurrence");
+    tc_expect(folder_translation(doc),before,"undo restored placement");
+    let sub=tc_one(j_get(doc,"items"),"name","sub assembly");
+    ft_eq(cg_j_count(tc_get(sub,"data/instances")),1,"one subassembly occurrence");
+    ui_key("Escape");
+    ui_closed();
+    return 0;
+}

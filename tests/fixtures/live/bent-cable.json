@@ -1,0 +1,15 @@
+{
+  "ops": [
+    {"op": "create_part", "name": "CableHarness", "color": "#cc3322", "material": "pvc"},
+    {
+      "op": "add_pipe_sweep",
+      "part": "CableHarness",
+      "name": "BatteryLead",
+      "points": [[0, 0, 0], [20, 0, 0], [20, 25, 0], [20, 25, 18]],
+      "diameterMm": 3.0,
+      "bendRadiusMm": 4.0,
+      "segments": 12
+    }
+  ],
+  "save": true
+}

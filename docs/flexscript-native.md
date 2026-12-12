@@ -945,19 +945,74 @@ and the mated instances' world transforms. Fastened, revolute, prismatic
 instance's rigid group and any world-fastened groups grounded. **Solve**
 records the computed placements as one undoable edit. Save writes them back
 to the open file. A set of conflicting mates produces an evaluation error.
-The regression compiles the same native entry point as the editor, reads the
-saved fixtures under `tests/fixtures/`, checks STL and 3MF topology, bounds and volume, and exercises rejected
-edits and failed writes. It accepts the same `FLEX_COMPILER` and
-`FLEXSCRIPT_LIB` environment variables as the build above.
 
-For the native window regression, build the Flexscript executable at the
-path above with `./build.sh`. With Xvfb, xauth, xprop, libXtst,
-Mesa llvmpipe, ImageMagick and Pillow installed, run
-`python3 tests/window.py`. The harness starts an authenticated headless X server,
-removes inherited desktop display connections and uses two llvmpipe threads
-at low scheduling priority. It edits and reopens temporary drawings, compares
-GUI exports against fresh CLI exports, and writes screenshots to `workdir/flexscript/`.
-It finds Xvfb on PATH or at `workdir/flexscript/headless/Xvfb`.
+## Regression tests
+
+Run `./build.sh test` from the repository root on x86-64 Linux. The build uses
+the same SDK and compiler as the editor, including any `FLEXSCRIPT_LIB` and
+`FLEX_COMPILER` overrides. It compiles the SDK's `flextest` runner and builds
+the web application and server when the selected tests use them. The CAD
+patches for JSON field removal and curved chamfers apply to a temporary copy
+of the SDK. The SDK checkout stays unchanged.
+
+```sh
+./build.sh test --list
+./build.sh test tests/project*.flex -v
+./build.sh test tests/window --filter extrusion -v
+./build.sh test tests/pcb*.flex tests/esp32_servo_stress.flex -v
+./build.sh test --filter requirements --json
+```
+
+The runner discovers zero-argument `fn test_*()` functions in `tests/`.
+Use `-v` for individual results and skips. The final runner summary counts
+files. The timeout defaults to 360,000 ms per file and can be overridden
+with `--timeout`. Use `--keep-temp` when debugging a crash.
+
+The model tests exercise the public CAD library and the native executable.
+They check round trips, rejected edits, failed writes, and STL and 3MF
+topology, bounds and volume. Install `unzip` and libxml2 for 3MF inspection,
+and `/usr/bin/ffmpeg` for the turntable GIF check.
+The geometry cases in `tests/fixtures/geometry/` start with a drawing and
+apply successive `set` and `remove` operations to its fields and array
+indices. Each case records the expected edit, report, solid measurements
+or rejection.
+
+The window and live-editor suites need Xvfb, xauth, libX11, libXtst, SDL2,
+Mesa EGL/OpenGL with llvmpipe, Fontconfig, FreeType, HarfBuzz and libpng.
+See the [CI workflow](../.github/workflows/ci.yml) for the Ubuntu packages.
+The harness starts a private authenticated Xvfb display, clears Wayland
+connections, and uses software rendering with two llvmpipe threads. It finds
+Xvfb on PATH or at `workdir/flexscript/headless/Xvfb`. Tests use temporary
+drawings and sockets and save screenshots under `workdir/flexscript/`.
+MCP parity tests launch both the native server and the existing Python 3
+compatibility bridge. The tests and their assertions run in Flexscript.
+
+The browser tests use the Chromium DevTools protocol with SwiftShader.
+Install Chromium or Google Chrome, or set `CHROME_BIN` to an executable.
+If neither browser is found these two cases are skipped. CI requires a
+browser. The FlexDB tests use a private loopback server and temporary
+database and run independently of Chromium.
+
+### Optional integration data
+
+```sh
+PUPPYCAD_TEST_OCCT=1 ./build.sh test tests/project*.flex -v
+PUPPYCAD_TEST_HARDWARE=1 ./build.sh test tests/hardware -v
+```
+
+The STEP cross-check uses Open CASCADE's `DRAWEXE` on PATH to validate solids
+and measure exported volumes and bounds. `PUPPYCAD_TEST_FREECAD` is accepted
+as an alias for the same check.
+
+Hardware tests use temporary copies of local PuppyBot designs. They are
+skipped by default. When enabled, a missing input or a failed mechanical
+check fails the test. Set `PUPPYCAD_HARDWARE_DIR` to change the input root
+from `workdir/`. The full hardware suite reads these paths under that root.
+
+- `puppybot.pcad`
+- `puppybot-designs/cm5-native/puppybot-cm5-native.pcad`
+- `puppybot-designs/cm5-stack/puppybot-cm5.pcad` and `cm5-stack.pcad` in the same folder
+- `puppybot-designs/cm5-stack/PuppyBot.pretty/` with the `USB_C_Receptacle_HRO_TYPE-C-31-M-12_Edge.kicad_mod` and `ESP32-S3-WROOM-1_Edge.kicad_mod` footprints
 
 ## Netlist & Electrical Rules Check (ERC)
 
@@ -1000,7 +1055,7 @@ Under **Electrical → Circuit** (or **Schematics**) in the Design tree—or via
 
 Under **Electrical → PCB** (or **Boards**) in the Design tree—or via the **PCB** button inside the Circuit workspace—PuppyCAD opens a full-viewport 2-layer interactive PCB layout canvas backed by `project.electrical.boards` (compatible with both native v4 projects and Biscuit Studio files such as `tests/fixtures/sensor-unit.pcad`):
 
-- **Footprint library & Capacity Mesh Autorouter (`Auto-Route` / `generate_pcb` / `auto_route_pcb`)**: Places footprints (`0603`, `0603_LED`, `0805`, `1206`, `SOT-223`, `SOT-23-6`, `SOIC-8`, `TQFP-32`, `DIP-8`, `ESP32-WROOM`, `USB_C`, `JST_PH_2`/`JST_PH_3`, `PinHeader_1x02`/`1x03`/`1x04`/`2x02`, SDK THT/SMD footprints, and parametric multi-pin fallback) inside a millimeter board outline with M3 mounting holes, stitches copper-zone nets across all 2 or 4 layers (`F.Cu`, `In1.Cu`, `In2.Cu`, `B.Cu`) with local BFS escape-to-zone and Stage 4c rip-up-and-reroute fallbacks, and runs a multi-stage Capacity Mesh & Hypergraph autorouter pipeline (`src/pcb-autorouter.flex`): adaptive quadtree space subdivision into `CapacityMeshNode` regions, boundary port edge graph, hypergraph A* with negotiated congestion & selective rip-up, topological crossing unraveling & uniform port distribution, guided + weighted 4-layer 0°/45°/90° A* with 2-hop angled fine-pitch escape fanouts, compact fine-pitch escape vias (`0.35/0.15 mm`), SMD pad-entry neck-down (`0.15 mm` validated by DRC), detailed rip-up-and-reroute with Steiner T-junctions, octilinear trace simplification & redundant via elimination, exact rectangular-pad obstacle avoidance, optional `preserveExisting` fixed-route preservation, automatic multi-seed fallback when `seed: 0, seeds: 1` leaves unrouted connections (plus explicit `seed` / `seeds` multi-start scoring), and an interactive **`Race`** configurable `cols × rows` side-by-side live race view (`src/pcb.flex` / `src/pcb-autorouter.flex`, defaulting to `4×4` = 16 seeds with live `2x2` / `3x2` / `4x4` / `8x8` / `12x12` layout buttons, or any `seeds` / `cols` / `rows` up to `16×16 = 256` via MCP). On native Linux, both multi-seed `auto_route_pcb` (with early stop on first 100%-routed seed) and live `Race` views (`paused: false`) run in parallel across CPU cores via `fork()` + `MAP_SHARED` shared-memory tiles, falling back automatically to single-threaded stepping in WASM web builds. Seeds run live through Capacity Mesh → Congestion → Routing → Polishing, highlight the best winner, and can be clicked to apply (`Finish Now`, `Apply Best`, `New Seeds`, `Cancel` / `Esc` / `Enter`).
+- **Footprint library & Capacity Mesh Autorouter (`Auto-Route` / `generate_pcb` / `auto_route_pcb`)**: Places footprints (`0603`, `0603_LED`, `0805`, `1206`, `SOT-223`, `SOT-23-6`, `SOIC-8`, `TQFP-32`, `DIP-8`, `ESP32-WROOM`, `USB_C`, `JST_PH_2`/`JST_PH_3`, `PinHeader_1x02`/`1x03`/`1x04`/`2x02`, SDK THT/SMD footprints, and parametric multi-pin fallback) inside a millimeter board outline with M3 mounting holes, stitches copper-zone nets across all 2 or 4 layers (`F.Cu`, `In1.Cu`, `In2.Cu`, `B.Cu`) with local BFS escape-to-zone and Stage 4c rip-up-and-reroute fallbacks, and runs a multi-stage Capacity Mesh & Hypergraph autorouter pipeline (`src/pcb-autorouter.flex`): adaptive quadtree space subdivision into `CapacityMeshNode` regions, boundary port edge graph, hypergraph A* with negotiated congestion & selective rip-up, topological crossing unraveling & uniform port distribution, guided + weighted 4-layer 0°/45°/90° A* with 2-hop angled fine-pitch escape fanouts, compact fine-pitch escape vias (`0.35/0.15 mm`), SMD pad-entry neck-down (`0.15 mm` validated by DRC), detailed rip-up-and-reroute with Steiner T-junctions, octilinear trace simplification & redundant via elimination, exact rectangular-pad obstacle avoidance, optional `preserveExisting` fixed-route preservation, automatic multi-seed fallback when `seed: 0, seeds: 1` leaves unrouted connections or exceeds the differential-pair skew limit (plus explicit `seed` / `seeds` multi-start scoring), and an interactive **`Race`** configurable `cols × rows` side-by-side live race view (`src/pcb.flex` / `src/pcb-autorouter.flex`, defaulting to `4×4` = 16 seeds with live `2x2` / `3x2` / `4x4` / `8x8` / `12x12` layout buttons, or any `seeds` / `cols` / `rows` up to `16×16 = 256` via MCP). On native Linux, both multi-seed `auto_route_pcb` (automatic fallback stops once a fully connected route meets the differential-pair skew limit) and live `Race` views (`paused: false`) run in parallel across CPU cores via `fork()` + `MAP_SHARED` shared-memory tiles, falling back automatically to single-threaded stepping in WASM web builds. Seeds run live through Capacity Mesh → Congestion → Routing → Polishing, highlight the best winner, and can be clicked to apply (`Finish Now`, `Apply Best`, `New Seeds`, `Cancel` / `Esc` / `Enter`).
 - A board with `copperLayerCount` set to 4 exports `In1.Cu` and `In2.Cu` alongside the two outer layers. Track and zone layer names are preserved in the KiCad file. The default stack has two copper layers. Set `assemblyShowRouting` to false to hide traces, vias and copper fills in assembly views while keeping solder lands and packages visible. The PCB editor retains the routing.
 - An optional board `stackup` lists the physical copper and dielectric layers from front to back. Each row has a positive `thickness` in millimetres. Dielectric rows also give a `type` of `core` or `prepreg`. Optional `material` and `epsilonR` fields carry the material name and relative permittivity. Two-layer boards use three rows and four-layer boards use seven. Set `impedanceControlled` to true to export KiCad's dielectric constraint flag with this stack.
 - A copper zone can set a positive integer `priority` to take precedence over a lower-priority fill on the same layer when KiCad refills the board. The default priority is zero.
@@ -1008,7 +1063,7 @@ Under **Electrical → PCB** (or **Boards**) in the Design tree—or via the **P
 - The Hirose `DF40HC(3.0)-100DS-0.4V` footprint has two rows of 50 surface-mount lands on a 0.4 mm pitch and a recessed 3D housing. To inspect a board stack, open its mechanical assembly. Each linked PCB uses its own occurrence transform, so the assembly can show the carrier and daughterboard together.
 - **Interactive editing, cross-selection & navigation**: Selecting a component or net in **Design → Electrical** highlights it and frames the camera directly onto it when the 2D PCB viewer, 3D PCB viewer, synced 3D Part/Assembly viewport, or Circuit schematic is active (right-click **Show on PCB** jumps straight to the PCB layout; clicking an unrelated 3D Part row opens the Circuit inspector). Clicking a footprint, track, or 3D component package in the 2D PCB, 3D PCB, or synced 3D Part/Assembly viewport selects and highlights the component/net in place and unfolds/scrolls to its matching row in the Design tree. Scroll the mouse wheel in the 2D PCB editor for cursor-anchored zoom up to `5000%` with an adaptive fine dot grid down to `0.1 mm`, and drag a marquee box on empty 2D PCB canvas (hold **Shift** to add), **`Shift+Click`** footprints to toggle selection, or press **`Ctrl+A`** to select all footprints; drag or **Arrow**-nudge selected footprints together snapped to `0.5 mm`, press **`R`** to rotate 90°, **`F`** to flip front/back (`F.Cu`/`B.Cu`), **`L`** to toggle active copper layer (or click **Layers** in the header to solo `All` / `F.Cu` / `B.Cu`, switch `[Use]` routing layer, or toggle `F.Cu Copper`, `B.Cu Copper`, `Vias & Drills`, `Zones`, `F.Silk`, `B.Silk`, `FR-4 Board`, and `Ratsnest & DRC`), `**T`** to route tracks interactively (or press **`V`** mid-route to drop a via and switch layers), **`V`** to place standalone vias, **`X`** (or **Text**) to place custom silkscreen markings (`board.texts` on `F.SilkS`/`B.SilkS` — click to select/drag, **`R`** rotate, **`F`** flip front/back, **`Enter`/`F2`** edit text, **`Delete`** remove), **`Delete`** to remove a selected track, and **`Escape`** to clear selection / cancel route / return to **Select**. Live cyan **ratsnest airwires** track unrouted pad pairs and red rings highlight real-time **DRC** violations in the status bar.
 - **3D PCB View (`3D` button / key `3`)**: Renders inside PuppyCAD's unified 3D viewport (shared camera, **View Cube**, and **Views** dropdown) showing the drilled green FR-4 substrate with gold-collared mounting holes, raised `F.Cu`/`B.Cu` copper traces, pads, vias, copper zones, crisp vector-stroke `F.SilkS`/`B.SilkS` silkscreen markings & component reference designators, and 3D component packages (`ESP32-WROOM` RF shield + gold PCB antenna, `USB_C` metallic shell + recessed tongue, `JST_PH` shrouded connectors, `0603`/`0805`/`1206` passives, `SOT-223`, `SOT-23-6`, `TQFP`/`SOIC`/`DIP` ICs with pins, domed `LED`s, and `PinHeader` shrouds/pins), with a shared **Layers** selector (**Layers** button or **`L`** key) to inspect individual layers or hide the FR-4 board and silkscreen for X-ray copper/via inspection. Hovering any component package or copper trace/via/pad in the 2D PCB, 3D PCB, or synced 3D Part/Assembly viewport highlights the hovered component (outline/wireframe box + surface highlight) or net live, and clicking selects and syncs the component or net with the **Electrical** tree. Left-drag or right-drag to orbit freely (with edge rim-roll and surface-pivot orbiting), middle-drag for 1:1 cursor-anchored pan, scroll to zoom smoothly toward the cursor down to close-up component detail, press **`O`** (or click the **Persp / Ortho** footer pill) to toggle Orthographic vs Perspective, press **`Home`** / **Fit** to re-center, use **`0`–`6`**, **Arrow keys**, **Top** / **Bottom** / **Iso**, or the **View Cube** to orient views, and inspect or drive the camera via `--live` / MCP (`cad_status`, `cad_apply`, `cad_screenshot`).
-- **3D Part & Assembly Sync (`Sync 3D` / `sync_pcb_to_3d` / Design-tree Drag-and-Drop & Rename)**: Rename the top-level **Electrical** design (`project.electrical.name`), PCB boards, schematic sheets, nets, or net classes directly in the Design tree (via right-click **Rename**, double-click, or `F2`) or via MCP `rename` (automatically keeping default-named single boards and linked 3D PCB parts in sync). Drag any **Electrical**, **PCB**, or board row from the Design tree onto an **Assembly** row or straight into an active Assembly's 3D viewport (showing a live green 3D PCB ghost preview with collision detection)—or right-click and choose **Add to assembly** / **Sync to 3D part**—to create/reuse the linked native v4 3D **Part** (`pcbBoardId`) and insert an occurrence in one undo step. Both the synced Part and any Assembly containing it automatically render the full 3D copper traces, pads, vias, and components in the 3D viewport (while still supporting mates, collision sweeps, `cad_measure`, and `.step`/`.stl`/`.3mf` export). Validated end-to-end by `tests/esp32_servo_stress.py` (23-component ESP32-S3 USB-C + Li-Ion BMS + UART serial servo board with 0 ERC/DRC errors and STEP assembly export).
+- **3D Part & Assembly Sync (`Sync 3D` / `sync_pcb_to_3d` / Design-tree Drag-and-Drop & Rename)**: Rename the top-level **Electrical** design (`project.electrical.name`), PCB boards, schematic sheets, nets, or net classes directly in the Design tree (via right-click **Rename**, double-click, or `F2`) or via MCP `rename` (automatically keeping default-named single boards and linked 3D PCB parts in sync). Drag any **Electrical**, **PCB**, or board row from the Design tree onto an **Assembly** row or straight into an active Assembly's 3D viewport (showing a live green 3D PCB ghost preview with collision detection)—or right-click and choose **Add to assembly** / **Sync to 3D part**—to create/reuse the linked native v4 3D **Part** (`pcbBoardId`) and insert an occurrence in one undo step. Both the synced Part and any Assembly containing it automatically render the full 3D copper traces, pads, vias, and components in the 3D viewport (while still supporting mates, collision sweeps, `cad_measure`, and `.step`/`.stl`/`.3mf` export). Validated end-to-end by [the ESP32 regression](../tests/esp32_servo_stress.flex) (23-component ESP32-S3 USB-C + Li-Ion BMS + UART serial servo board with 0 ERC/DRC errors and STEP assembly export).
 
 ## Bill of Materials (BOM) & COTS Component Lists
 
@@ -1105,6 +1160,6 @@ PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check e
   - Open `/project/<id>?live=1` (legacy `/?project=<id>` links also canonicalize to `/project/<id>`, and web-created designs receive random project IDs) or toggle **Live ON** in the **Live** pill to join the room's real-time SSE channel: remote edits from collaborators or AI agents hot-swap in-place via `puppy_web_sync_doc` without resetting the camera and record into the **Edit History** sidebar with `Agent`/`You` badges; local edits auto-push to FlexDB.
   - Connect an AI agent directly to the server via `puppycad --mcp --server http://127.0.0.1:8080 --project <slug>` (adds `cad_catalog_list` & `cad_catalog_open` plus all `cad_status`/`cad_inspect`/`cad_query`/`cad_measure`/`cad_apply`/`cad_set_doc`/`cad_export` tools) or one-shot CLI `puppycad --live --server http://127.0.0.1:8080 --project <slug> catalog|status|inspect|query|measure|apply|set-doc`.
 - **Verification**:
-  - `python3 tests/web_flexdb.py` tests static/WASM serving, FlexDB CRUD + >4 KiB external blobs + restart durability, and headless Chromium WebGL2/WebGPU rendering.
-  - `REV=$(cat flexscript-sdk.rev) && FLEXSCRIPT_LIB="$PWD/workdir/flexscript/sdk/$REV/libs" ./workdir/flexscript/flextest --compiler "$PWD/workdir/flexscript/sdk/$REV/flexscript" -v tests/multiplayer_catalog.flex` tests Catalog search/filter/meta/thumbnail/duplicate, live AI agent CLI/MCP edits, and real-time SSE `doc_update` + `presence` broadcasting natively in Flexscript (`libs/test`).
+  - `./build.sh test tests/web_flexdb.flex tests/web_browser.flex -v` tests static and WASM serving, FlexDB inline and external blobs across restarts, and headless Chromium with WebGL2 and WebGPU.
+  - `./build.sh test tests/multiplayer_catalog.flex -v` tests catalog search, filters, metadata, thumbnails, duplication, live CLI/MCP edits and SSE broadcasts for document updates and presence.
 

@@ -1,0 +1,71 @@
+{
+  "ops": [
+    {"op": "create_part", "name": "BasePart"},
+    {"op": "add_sketch", "plane": "Top", "name": "B"},
+    {"op": "add_rectangle", "sketch": "B", "cx": 0.0, "cy": 0.0, "width": 30.0, "height": 30.0},
+    {"op": "extrude", "name": "BBody", "sketch": "B", "profile": 1, "depth": 10.0, "endCondition": "blind"},
+    {"op": "create_part", "name": "ArmPart"},
+    {"op": "add_sketch", "plane": "Top", "name": "A"},
+    {"op": "add_rectangle", "sketch": "A", "cx": 30.0, "cy": 0.0, "width": 70.0, "height": 16.0},
+    {"op": "extrude", "name": "ABody", "sketch": "A", "profile": 1, "depth": 10.0, "endCondition": "blind"},
+    {"op": "create_assembly", "name": "HingeAsm"},
+    {"op": "insert_occurrence", "assembly": "HingeAsm", "part": "BasePart", "name": "Base", "translation": [0, 0, 0]},
+    {"op": "ground_occurrence", "assembly": "HingeAsm", "instance": "Base"},
+    {
+      "op": "insert_occurrence",
+      "assembly": "HingeAsm",
+      "part": "ArmPart",
+      "name": "Arm",
+      "translation": [0, 0, 12],
+      "color": "#f97316"
+    },
+    {
+      "op": "add_mate",
+      "assembly": "HingeAsm",
+      "name": "ArmPivot",
+      "type": "revolute",
+      "a": {"instance": "Base", "position": [0, 0, 11], "rotation": [0, 0, 0]},
+      "b": {"instance": "Arm", "position": [0, 0, -1], "rotation": [0, 0, 0]},
+      "limits": [-90, 90]
+    },
+    {"op": "set_mech_rules", "checkCables": true, "checkBom": false, "checkSupport": false},
+    {
+      "op": "add_mount_interface",
+      "part": "BasePart",
+      "name": "BasePort",
+      "kind": "cable_port",
+      "role": "port",
+      "connectorType": "Molex_3P",
+      "required": true,
+      "origin": [0, -15, 5],
+      "axis": [0, -1, 0],
+      "uAxis": [0, 0, 1],
+      "size": [6, 6, 8]
+    },
+    {
+      "op": "add_mount_interface",
+      "part": "ArmPart",
+      "name": "ArmPort",
+      "kind": "cable_port",
+      "role": "port",
+      "connectorType": "Molex_3P",
+      "required": true,
+      "origin": [55, -8, 5],
+      "axis": [0, -1, 0],
+      "uAxis": [0, 0, 1],
+      "size": [6, 6, 8]
+    },
+    {
+      "op": "add_mech_connection",
+      "assembly": "HingeAsm",
+      "name": "ArmCable",
+      "kind": "cable",
+      "a": {"instance": "Base", "interface": "BasePort"},
+      "b": {"instance": "Arm", "interface": "ArmPort"},
+      "lengthMm": 68,
+      "flex": true,
+      "ribbon": true
+    },
+    {"op": "set_camera", "preset": "top", "pan": [25, 0, 12], "zoom": 130}
+  ]
+}

@@ -1,0 +1,494 @@
+[
+  {
+    "fixture": "revolve-loft-finish.pcad",
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 7910.00003},
+      {"name": "Body 2", "bounds": [-50.0, 50.0, -50.0, 50.0, 0.0, 10.0], "volume": 28093.006117},
+      {"name": "Body 3", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 4858.78751}
+    ]
+  },
+  {"format": "step", "solids": 3},
+  {
+    "set": {
+      "/items/0/data/cad": {
+        "nodes": [
+          {"id": "plane-top", "name": "Top", "plane": "XY", "type": "referencePlane"},
+          {"id": "plane-front", "name": "Front", "plane": "XZ", "type": "referencePlane"},
+          {"id": "plane-right", "name": "Right", "plane": "YZ", "type": "referencePlane"},
+          {
+            "dimensions": [],
+            "id": "native-sketch-1",
+            "name": "Sketch 1",
+            "relations": [],
+            "targetId": "plane-top",
+            "type": "sketch",
+            "variables": []
+          },
+          {
+            "depth": 20.0,
+            "id": "native-extrude-1",
+            "name": "Extrusion 1",
+            "operation": "newBody",
+            "profileId": "native-sketch-1-profile-1",
+            "sketchId": "native-sketch-1",
+            "type": "extrude"
+          },
+          {
+            "id": "native-entity-1",
+            "p0": {"x": 0.0, "y": 0.0},
+            "p1": {"x": 20.0, "y": 20.0},
+            "sketchId": "native-sketch-1",
+            "type": "sketchCornerRectangle"
+          },
+          {
+            "dimensions": [],
+            "id": "other-sketch",
+            "name": "Sketch 1",
+            "relations": [],
+            "targetId": "plane-top",
+            "type": "sketch",
+            "variables": []
+          },
+          {
+            "id": "other-rect",
+            "p0": {"x": 30, "y": 0},
+            "p1": {"x": 40, "y": 20},
+            "sketchId": "other-sketch",
+            "type": "sketchCornerRectangle"
+          },
+          {
+            "depth": 10,
+            "id": "other",
+            "name": "Other",
+            "operation": "newBody",
+            "profileId": "other-sketch-profile-1",
+            "sketchId": "other-sketch",
+            "type": "extrude"
+          },
+          {
+            "id": "native-edge-finish-1",
+            "name": "Chamfer 1",
+            "type": "edgeFinish",
+            "kind": "chamfer",
+            "edges": [{"a": [0, 0, 20], "b": [20, 0, 20], "normals": [[0, -1, 0], [0, 0, 1]]}],
+            "distance": 3
+          },
+          {
+            "depth": 12,
+            "id": "higher",
+            "name": "Joined",
+            "operation": "join",
+            "profileId": "other-sketch-profile-1",
+            "sketchId": "other-sketch",
+            "type": "extrude"
+          }
+        ],
+        "rootNodeIds": [
+          "plane-top",
+          "plane-front",
+          "plane-right",
+          "native-sketch-1",
+          "native-extrude-1",
+          "other-sketch",
+          "other",
+          "native-edge-finish-1",
+          "higher"
+        ]
+      },
+      "/items/0/data/tree/orderedNodeIds": ["native-sketch-1", "native-extrude-1", "other-sketch", "other", "native-edge-finish-1", "higher"]
+    },
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 7910.00003},
+      {"name": "Body 2", "bounds": [30.0, 40.0, 0.0, 20.0, 0.0, 12.0], "volume": 2400.0}
+    ]
+  },
+  {
+    "fixture": "tangent-arc.pcad",
+    "set": {
+      "/items/0/data/cad/nodes/3/relations": [],
+      "/items/0/data/cad/nodes/4": {
+        "depth": 20.0,
+        "id": "native-extrude-1",
+        "name": "Extrusion 1",
+        "operation": "newBody",
+        "profileId": "native-sketch-1-profile-1",
+        "sketchId": "native-sketch-1",
+        "type": "extrude"
+      },
+      "/items/0/data/cad/nodes/5": {
+        "id": "native-entity-1",
+        "p0": {"x": 0.0, "y": 0.0},
+        "p1": {"x": 20.0, "y": 20.0},
+        "sketchId": "native-sketch-1",
+        "type": "sketchCornerRectangle"
+      },
+      "/items/0/data/cad/nodes/6": {
+        "id": "native-edge-finish-1",
+        "name": "Chamfer 1",
+        "type": "edgeFinish",
+        "kind": "chamfer",
+        "edges": [{"a": [0, 0, 20], "b": [20, 0, 20], "normals": [[0, -1, 0], [0, 0, 1]]}],
+        "distance": 2.125
+      },
+      "/items/0/data/cad/rootNodeIds": ["plane-top", "plane-front", "plane-right", "native-sketch-1", "native-extrude-1", "native-edge-finish-1"],
+      "/items/0/data/tree/orderedNodeIds": ["native-sketch-1", "native-extrude-1", "native-edge-finish-1"],
+      "/items/0/name": "puppycad-feature-fixture-1690451-1791009778571280224"
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 7954.843743}]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/6/edges": [
+        {"a": [0, 0, 20], "b": [20, 0, 20], "normals": [[0, -1, 0], [0, 0, 1]]},
+        {"a": [0, 0, 20], "b": [0, 20, 20], "normals": [[-1, 0, 0], [0, 0, 1]]}
+      ]
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 7914.445329}]
+  },
+  {
+    "set": {
+      "/items/0/data/cad": {
+        "nodes": [
+          {"id": "plane-top", "name": "Top", "plane": "XY", "type": "referencePlane"},
+          {"id": "plane-front", "name": "Front", "plane": "XZ", "type": "referencePlane"},
+          {"id": "plane-right", "name": "Right", "plane": "YZ", "type": "referencePlane"},
+          {
+            "dimensions": [],
+            "id": "native-sketch-1",
+            "name": "Sketch 1",
+            "relations": [],
+            "targetId": "plane-top",
+            "type": "sketch",
+            "variables": []
+          },
+          {
+            "depth": 20.0,
+            "id": "native-extrude-1",
+            "name": "Extrusion 1",
+            "operation": "newBody",
+            "profileId": "native-sketch-1-profile-1",
+            "sketchId": "native-sketch-1",
+            "type": "extrude"
+          },
+          {
+            "faceId": "native-extrude-1-solid-face-6",
+            "id": "face-native-extrude-1-native-extrude-1-solid-face-6",
+            "sourceId": "native-extrude-1",
+            "type": "face"
+          },
+          {
+            "dimensions": [],
+            "id": "native-sketch-3",
+            "name": "Sketch 3",
+            "relations": [],
+            "targetId": "face-native-extrude-1-native-extrude-1-solid-face-6",
+            "type": "sketch",
+            "variables": []
+          },
+          {
+            "id": "native-entity-1",
+            "p0": {"x": 0.0, "y": 0.0},
+            "p1": {"x": 20.0, "y": 20.0},
+            "sketchId": "native-sketch-1",
+            "type": "sketchCornerRectangle"
+          },
+          {
+            "id": "native-entity-1-3",
+            "sketchId": "native-sketch-3",
+            "type": "sketchCornerRectangle",
+            "p0": {"x": 0, "y": 0},
+            "p1": {"x": 10, "y": 20}
+          },
+          {
+            "id": "raised",
+            "name": "Step",
+            "type": "extrude",
+            "operation": "join",
+            "depth": 10,
+            "sketchId": "native-sketch-3",
+            "profileId": "native-sketch-3-profile-1"
+          },
+          {
+            "id": "native-edge-finish-1",
+            "name": "Chamfer 1",
+            "type": "edgeFinish",
+            "kind": "chamfer",
+            "edges": [{"a": [10, 0, 20], "b": [10, 20, 20], "normals": [[1, 0, 0], [0, 0, 1]]}],
+            "distance": 2.125
+          }
+        ],
+        "rootNodeIds": [
+          "plane-top",
+          "plane-front",
+          "plane-right",
+          "native-sketch-1",
+          "native-extrude-1",
+          "native-sketch-3",
+          "raised",
+          "native-edge-finish-1"
+        ]
+      },
+      "/items/0/data/tree/orderedNodeIds": ["native-sketch-1", "native-extrude-1", "native-sketch-3", "raised", "native-edge-finish-1"]
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, -0.02, 20.02, 0.0, 30.0], "volume": 10045.265259}]
+  },
+  {
+    "fixture": "tangent-arc.pcad",
+    "set": {
+      "/items/0/data/cad/nodes/3/relations": [],
+      "/items/0/data/cad/nodes/4": {
+        "depth": 20.0,
+        "id": "native-extrude-1",
+        "name": "Extrusion 1",
+        "operation": "newBody",
+        "profileId": "native-sketch-1-profile-1",
+        "sketchId": "native-sketch-1",
+        "type": "extrude"
+      },
+      "/items/0/data/cad/nodes/5": {
+        "id": "native-entity-1",
+        "p0": {"x": 0.0, "y": 0.0},
+        "p1": {"x": 20.0, "y": 20.0},
+        "sketchId": "native-sketch-1",
+        "type": "sketchCornerRectangle"
+      },
+      "/items/0/data/cad/nodes/6": {
+        "id": "native-edge-finish-1",
+        "name": "Fillet 1",
+        "type": "edgeFinish",
+        "kind": "fillet",
+        "edges": [{"a": [0, 0, 20], "b": [20, 0, 20], "normals": [[0, -1, 0], [0, 0, 1]]}],
+        "radius": 2.125
+      },
+      "/items/0/data/cad/rootNodeIds": ["plane-top", "plane-front", "plane-right", "native-sketch-1", "native-extrude-1", "native-edge-finish-1"],
+      "/items/0/data/tree/orderedNodeIds": ["native-sketch-1", "native-extrude-1", "native-edge-finish-1"],
+      "/items/0/name": "puppycad-feature-fixture-1690451-1791009778571280224"
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 7980.504883}]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/6/edges": [
+        {"a": [0, 0, 20], "b": [20, 0, 20], "normals": [[0, -1, 0], [0, 0, 1]]},
+        {"a": [0, 0, 20], "b": [0, 20, 20], "normals": [[-1, 0, 0], [0, 0, 1]]}
+      ]
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 7963.063742}]
+  },
+  {
+    "set": {
+      "/items/0/data/cad": {
+        "nodes": [
+          {"id": "plane-top", "name": "Top", "plane": "XY", "type": "referencePlane"},
+          {"id": "plane-front", "name": "Front", "plane": "XZ", "type": "referencePlane"},
+          {"id": "plane-right", "name": "Right", "plane": "YZ", "type": "referencePlane"},
+          {
+            "dimensions": [],
+            "id": "native-sketch-1",
+            "name": "Sketch 1",
+            "relations": [],
+            "targetId": "plane-top",
+            "type": "sketch",
+            "variables": []
+          },
+          {
+            "depth": 20.0,
+            "id": "native-extrude-1",
+            "name": "Extrusion 1",
+            "operation": "newBody",
+            "profileId": "native-sketch-1-profile-1",
+            "sketchId": "native-sketch-1",
+            "type": "extrude"
+          },
+          {
+            "faceId": "native-extrude-1-solid-face-6",
+            "id": "face-native-extrude-1-native-extrude-1-solid-face-6",
+            "sourceId": "native-extrude-1",
+            "type": "face"
+          },
+          {
+            "dimensions": [],
+            "id": "native-sketch-3",
+            "name": "Sketch 3",
+            "relations": [],
+            "targetId": "face-native-extrude-1-native-extrude-1-solid-face-6",
+            "type": "sketch",
+            "variables": []
+          },
+          {
+            "id": "native-entity-1",
+            "p0": {"x": 0.0, "y": 0.0},
+            "p1": {"x": 20.0, "y": 20.0},
+            "sketchId": "native-sketch-1",
+            "type": "sketchCornerRectangle"
+          },
+          {
+            "id": "native-entity-1-3",
+            "sketchId": "native-sketch-3",
+            "type": "sketchCornerRectangle",
+            "p0": {"x": 0, "y": 0},
+            "p1": {"x": 10, "y": 20}
+          },
+          {
+            "id": "raised",
+            "name": "Step",
+            "type": "extrude",
+            "operation": "join",
+            "depth": 10,
+            "sketchId": "native-sketch-3",
+            "profileId": "native-sketch-3-profile-1"
+          },
+          {
+            "id": "native-edge-finish-1",
+            "name": "Fillet 1",
+            "type": "edgeFinish",
+            "kind": "fillet",
+            "edges": [{"a": [10, 0, 20], "b": [10, 20, 20], "normals": [[1, 0, 0], [0, 0, 1]]}],
+            "radius": 2.125
+          }
+        ],
+        "rootNodeIds": [
+          "plane-top",
+          "plane-front",
+          "plane-right",
+          "native-sketch-1",
+          "native-extrude-1",
+          "native-sketch-3",
+          "raised",
+          "native-edge-finish-1"
+        ]
+      },
+      "/items/0/data/tree/orderedNodeIds": ["native-sketch-1", "native-extrude-1", "native-sketch-3", "raised", "native-edge-finish-1"]
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, -0.02, 20.02, 0.0, 30.0], "volume": 10019.552781}]
+  },
+  {
+    "fixture": "tangent-arc.pcad",
+    "set": {
+      "/items/0/data/cad/nodes/3/relations": [],
+      "/items/0/data/cad/nodes/4": {
+        "depth": 20.0,
+        "id": "native-extrude-1",
+        "name": "Extrusion 1",
+        "operation": "newBody",
+        "profileId": "native-sketch-1-profile-1",
+        "sketchId": "native-sketch-1",
+        "type": "extrude"
+      },
+      "/items/0/data/cad/nodes/5": {
+        "id": "native-entity-1",
+        "p0": {"x": 0.0, "y": 0.0},
+        "p1": {"x": 20.0, "y": 20.0},
+        "sketchId": "native-sketch-1",
+        "type": "sketchCornerRectangle"
+      },
+      "/items/0/data/cad/nodes/6": {
+        "id": "native-edge-finish-1",
+        "name": "Fillet 1",
+        "type": "edgeFinish",
+        "kind": "fillet",
+        "edges": [
+          {"a": [0, 0, 20], "b": [20, 0, 20], "normals": [[0, -1, 0], [0, 0, 1]]},
+          {"a": [0, 0, 20], "b": [0, 20, 20], "normals": [[-1, 0, 0], [0, 0, 1]]}
+        ],
+        "radius": 2.125
+      },
+      "/items/0/data/cad/rootNodeIds": ["plane-top", "plane-front", "plane-right", "native-sketch-1", "native-extrude-1", "native-edge-finish-1"],
+      "/items/0/data/tree/orderedNodeIds": ["native-sketch-1", "native-extrude-1", "native-edge-finish-1"],
+      "/items/0/name": "puppycad-feature-fixture-1690451-1791009778571280224"
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 7963.063742}]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/6/edges": [
+        {"a": [20, 20, 20], "b": [0, 20, 20], "normals": [[0, 1, 0], [0, 0, 1]]},
+        {"a": [20, 20, 20], "b": [20, 0, 20], "normals": [[1, 0, 0], [0, 0, 1]]}
+      ]
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 7963.063718}]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/5/p0/x": 480.0,
+      "/items/0/data/cad/nodes/5/p1/x": 500.0,
+      "/items/0/data/cad/nodes/6/edges": [{"a": [480, 0, 20], "b": [500, 0, 20], "normals": [[0, -1, 0], [0, 0, 1]]}],
+      "/items/0/data/cad/nodes/6/radius": 3
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [480.0, 500.0, 0.0, 20.0, 0.0, 20.0], "volume": 7961.144697}]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/5/p0/x": 0.0,
+      "/items/0/data/cad/nodes/5/p1/x": 32,
+      "/items/0/data/cad/nodes/6": {
+        "id": "native-edge-finish-1",
+        "name": "Chamfer 1",
+        "type": "edgeFinish",
+        "kind": "chamfer",
+        "edges": [{"a": [20, 0, 20], "b": [0, 0, 20], "normals": [[0, 0, 1], [0, -1, 0]]}],
+        "distance": 3
+      }
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 32.0, 0.0, 20.0, 0.0, 20.0], "volume": 12656.000048}]
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/suppressed": true},
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 32.0, 0.0, 20.0, 0.0, 20.0], "volume": 12800.0}]
+  },
+  {
+    "remove": ["/items/0/data/cad/nodes/6/suppressed"],
+    "set": {"/items/0/data/tree/rollbackIndex": 1},
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 32.0, 0.0, 20.0, 0.0, 20.0], "volume": 12800.0}]
+  },
+  {
+    "remove": ["/items/0/data/tree/rollbackIndex"],
+    "set": {"/items/0/data/cad/nodes/6/distance": 0},
+    "format": "3mf",
+    "reject": "Edge finish size must be positive"
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/6/edges/0/a/2": 22,
+      "/items/0/data/cad/nodes/6/edges/0/b/2": 22,
+      "/items/0/data/cad/nodes/6/distance": 2
+    },
+    "format": "3mf",
+    "reject": "Finished edge no longer exists"
+  },
+  {"set": {"/items/0/data/cad/nodes/6/edges": []}, "format": "3mf", "reject": "Select at least one edge"},
+  {
+    "set": {
+      "/items/0/data/cad/nodes/5": {
+        "id": "native-entity-1",
+        "sketchId": "native-sketch-1",
+        "type": "sketchPrimitive",
+        "primitive": {"id": "native-entity-1", "type": "circle", "center": {"x": 0, "y": 0}, "radius": 10, "segments": 32}
+      },
+      "/items/0/data/cad/nodes/6/edges": [
+        {
+          "a": [10, 0, 20],
+          "b": [9.807852804032304, 1.9509032201612824, 20],
+          "normals": [[0, 0, 1], [0.9951847266721969, 0.0980171403295606, 0]]
+        }
+      ],
+      "/items/0/data/cad/nodes/6/distance": 3
+    },
+    "format": "3mf",
+    "reject": "Only straight edges between planar faces can be finished"
+  }
+]

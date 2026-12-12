@@ -1,0 +1,391 @@
+{
+  "setup": [
+    {
+      "op": "set_mech_rules",
+      "minClearanceMm": 0.2,
+      "seatingToleranceMm": 0.5,
+      "alignmentToleranceMm": 0.5,
+      "minWallMm": 2.0,
+      "checkSupport": true,
+      "checkBom": false
+    },
+    {"op": "create_part", "name": "BasePlate"},
+    {"op": "add_sketch", "plane": "Top", "name": "BodySketch"},
+    {"op": "add_rectangle", "sketch": "BodySketch", "cx": 0.0, "cy": 0.0, "width": 40.0, "height": 40.0},
+    {"op": "extrude", "name": "BodyPad", "sketch": "BodySketch", "profile": 1, "depth": 4.0, "endCondition": "blind"},
+    {"op": "add_sketch", "plane": "Top", "name": "HoleSk0"},
+    {"op": "add_circle", "sketch": "HoleSk0", "cx": -10.0, "cy": -10.0, "radius": 1.6, "segments": 16},
+    {
+      "op": "extrude",
+      "name": "HoleCut0",
+      "sketch": "HoleSk0",
+      "profile": 1,
+      "depth": 6.0,
+      "operation": "cut",
+      "endCondition": "through-all"
+    },
+    {"op": "add_sketch", "plane": "Top", "name": "HoleSk1"},
+    {"op": "add_circle", "sketch": "HoleSk1", "cx": 10.0, "cy": -10.0, "radius": 1.6, "segments": 16},
+    {
+      "op": "extrude",
+      "name": "HoleCut1",
+      "sketch": "HoleSk1",
+      "profile": 1,
+      "depth": 6.0,
+      "operation": "cut",
+      "endCondition": "through-all"
+    },
+    {"op": "add_sketch", "plane": "Top", "name": "HoleSk2"},
+    {"op": "add_circle", "sketch": "HoleSk2", "cx": -10.0, "cy": 10.0, "radius": 1.6, "segments": 16},
+    {
+      "op": "extrude",
+      "name": "HoleCut2",
+      "sketch": "HoleSk2",
+      "profile": 1,
+      "depth": 6.0,
+      "operation": "cut",
+      "endCondition": "through-all"
+    },
+    {"op": "add_sketch", "plane": "Top", "name": "HoleSk3"},
+    {"op": "add_circle", "sketch": "HoleSk3", "cx": 10.0, "cy": 10.0, "radius": 1.6, "segments": 16},
+    {
+      "op": "extrude",
+      "name": "HoleCut3",
+      "sketch": "HoleSk3",
+      "profile": 1,
+      "depth": 6.0,
+      "operation": "cut",
+      "endCondition": "through-all"
+    },
+    {"op": "create_part", "name": "TopPlate"},
+    {"op": "add_sketch", "plane": "Top", "name": "BodySketch"},
+    {"op": "add_rectangle", "sketch": "BodySketch", "cx": 0.0, "cy": 0.0, "width": 40.0, "height": 40.0},
+    {"op": "extrude", "name": "BodyPad", "sketch": "BodySketch", "profile": 1, "depth": 4.0, "endCondition": "blind"},
+    {"op": "add_sketch", "plane": "Top", "name": "HoleSk0"},
+    {"op": "add_circle", "sketch": "HoleSk0", "cx": -10.0, "cy": -10.0, "radius": 1.6, "segments": 16},
+    {
+      "op": "extrude",
+      "name": "HoleCut0",
+      "sketch": "HoleSk0",
+      "profile": 1,
+      "depth": 6.0,
+      "operation": "cut",
+      "endCondition": "through-all"
+    },
+    {"op": "add_sketch", "plane": "Top", "name": "HoleSk1"},
+    {"op": "add_circle", "sketch": "HoleSk1", "cx": 10.0, "cy": -10.0, "radius": 1.6, "segments": 16},
+    {
+      "op": "extrude",
+      "name": "HoleCut1",
+      "sketch": "HoleSk1",
+      "profile": 1,
+      "depth": 6.0,
+      "operation": "cut",
+      "endCondition": "through-all"
+    },
+    {"op": "add_sketch", "plane": "Top", "name": "HoleSk2"},
+    {"op": "add_circle", "sketch": "HoleSk2", "cx": -10.0, "cy": 10.0, "radius": 1.6, "segments": 16},
+    {
+      "op": "extrude",
+      "name": "HoleCut2",
+      "sketch": "HoleSk2",
+      "profile": 1,
+      "depth": 6.0,
+      "operation": "cut",
+      "endCondition": "through-all"
+    },
+    {"op": "add_sketch", "plane": "Top", "name": "HoleSk3"},
+    {"op": "add_circle", "sketch": "HoleSk3", "cx": 10.0, "cy": 10.0, "radius": 1.6, "segments": 16},
+    {
+      "op": "extrude",
+      "name": "HoleCut3",
+      "sketch": "HoleSk3",
+      "profile": 1,
+      "depth": 6.0,
+      "operation": "cut",
+      "endCondition": "through-all"
+    },
+    {
+      "op": "add_mount_interface",
+      "part": "BasePlate",
+      "name": "TopMount",
+      "kind": "bolt_pattern",
+      "role": "clearance",
+      "thread": "M3",
+      "thicknessMm": 4.0,
+      "origin": [0, 0, 4.0],
+      "axis": [0, 0, 1],
+      "uAxis": [1, 0, 0],
+      "grid": [20.0, 20.0]
+    },
+    {
+      "op": "add_mount_interface",
+      "part": "TopPlate",
+      "name": "BottomMount",
+      "kind": "bolt_pattern",
+      "role": "clearance",
+      "thread": "M3",
+      "thicknessMm": 4.0,
+      "origin": [0, 0, 0.0],
+      "axis": [0, 0, -1],
+      "uAxis": [1, 0, 0],
+      "grid": [20.0, 20.0]
+    },
+    {"op": "create_assembly", "name": "TestAsm"},
+    {"op": "insert_occurrence", "assembly": "TestAsm", "part": "BasePlate", "name": "BaseInst", "translation": [0, 0, 0]},
+    {"op": "ground_occurrence", "assembly": "TestAsm", "instance": "BaseInst"},
+    {"op": "set_collision", "assembly": "TestAsm", "instance": "BaseInst", "enabled": true},
+    {"op": "insert_occurrence", "assembly": "TestAsm", "part": "TopPlate", "name": "TopInst", "translation": [0, 0, 4.0]},
+    {"op": "set_collision", "assembly": "TestAsm", "instance": "TopInst", "enabled": true},
+    {
+      "op": "add_mech_connection",
+      "assembly": "TestAsm",
+      "name": "BaseToTop",
+      "kind": "bolted",
+      "a": {"instance": "BaseInst", "interface": "TopMount"},
+      "b": {"instance": "TopInst", "interface": "BottomMount"},
+      "fastener": "M3x10"
+    }
+  ],
+  "threadMismatch": [
+    {
+      "op": "add_mount_interface",
+      "part": "TopPlate",
+      "name": "BottomMount",
+      "kind": "bolt_pattern",
+      "role": "clearance",
+      "thread": "M2",
+      "thicknessMm": 4.0,
+      "origin": [0, 0, 0.0],
+      "axis": [0, 0, -1],
+      "uAxis": [1, 0, 0],
+      "grid": [20.0, 20.0]
+    }
+  ],
+  "restoreThread": [
+    {
+      "op": "add_mount_interface",
+      "part": "TopPlate",
+      "name": "BottomMount",
+      "kind": "bolt_pattern",
+      "role": "clearance",
+      "thread": "M3",
+      "thicknessMm": 4.0,
+      "origin": [0, 0, 0.0],
+      "axis": [0, 0, -1],
+      "uAxis": [1, 0, 0],
+      "grid": [20.0, 20.0]
+    }
+  ],
+  "moveTop": [{"op": "move_occurrence", "assembly": "TestAsm", "instance": "TopInst", "translation": [3.0, 0, 4.0]}],
+  "reseatTop": [{"op": "move_occurrence", "assembly": "TestAsm", "instance": "TopInst", "translation": [0, 0, 4.0]}],
+  "thinWall": [
+    {"op": "create_part", "name": "ThinWallPlate"},
+    {"op": "add_sketch", "plane": "Top", "name": "BodySketch"},
+    {"op": "add_rectangle", "sketch": "BodySketch", "cx": 0.0, "cy": 0.0, "width": 40.0, "height": 40.0},
+    {"op": "extrude", "name": "BodyPad", "sketch": "BodySketch", "profile": 1, "depth": 4.0, "endCondition": "blind"},
+    {"op": "add_sketch", "plane": "Top", "name": "HoleSk0"},
+    {"op": "add_circle", "sketch": "HoleSk0", "cx": 18.0, "cy": 18.0, "radius": 1.6, "segments": 16},
+    {
+      "op": "extrude",
+      "name": "HoleCut0",
+      "sketch": "HoleSk0",
+      "profile": 1,
+      "depth": 6.0,
+      "operation": "cut",
+      "endCondition": "through-all"
+    },
+    {
+      "op": "add_mount_interface",
+      "part": "ThinWallPlate",
+      "name": "ThinMount",
+      "kind": "bolt_pattern",
+      "role": "clearance",
+      "thread": "M3",
+      "thicknessMm": 4.0,
+      "origin": [0, 0, 4.0],
+      "axis": [0, 0, 1],
+      "uAxis": [1, 0, 0],
+      "holes": [[18.0, 18.0]]
+    },
+    {
+      "op": "add_mount_interface",
+      "part": "ThinWallPlate",
+      "name": "ThinBottom",
+      "kind": "bolt_pattern",
+      "role": "clearance",
+      "thread": "M3",
+      "thicknessMm": 4.0,
+      "origin": [0, 0, 0.0],
+      "axis": [0, 0, -1],
+      "uAxis": [1, 0, 0],
+      "holes": [[18.0, 18.0]]
+    },
+    {
+      "op": "insert_occurrence",
+      "assembly": "TestAsm",
+      "part": "ThinWallPlate",
+      "name": "ThinInst",
+      "translation": [80.0, 0, 0]
+    },
+    {
+      "op": "insert_occurrence",
+      "assembly": "TestAsm",
+      "part": "ThinWallPlate",
+      "name": "ThinInst2",
+      "translation": [80.0, 0, 4.0]
+    },
+    {
+      "op": "add_mech_connection",
+      "assembly": "TestAsm",
+      "name": "ThinConn",
+      "kind": "bolted",
+      "a": {"instance": "ThinInst", "interface": "ThinMount"},
+      "b": {"instance": "ThinInst2", "interface": "ThinBottom"}
+    }
+  ],
+  "removeThinPlate": [
+    {"op": "remove_mech_connection", "assembly": "TestAsm", "connection": "ThinConn"},
+    {"op": "remove_occurrence", "assembly": "TestAsm", "instance": "ThinInst"},
+    {"op": "remove_occurrence", "assembly": "TestAsm", "instance": "ThinInst2"}
+  ],
+  "missingHole": [
+    {"op": "create_part", "name": "SolidPlate"},
+    {"op": "add_sketch", "plane": "Top", "name": "BodySketch"},
+    {"op": "add_rectangle", "sketch": "BodySketch", "cx": 0.0, "cy": 0.0, "width": 40.0, "height": 40.0},
+    {"op": "extrude", "name": "BodyPad", "sketch": "BodySketch", "profile": 1, "depth": 4.0, "endCondition": "blind"},
+    {
+      "op": "add_mount_interface",
+      "part": "SolidPlate",
+      "name": "SolidMount",
+      "kind": "bolt_pattern",
+      "role": "clearance",
+      "thread": "M3",
+      "thicknessMm": 4.0,
+      "origin": [0, 0, 0.0],
+      "axis": [0, 0, -1],
+      "uAxis": [1, 0, 0],
+      "grid": [20.0, 20.0]
+    },
+    {
+      "op": "insert_occurrence",
+      "assembly": "TestAsm",
+      "part": "SolidPlate",
+      "name": "SolidInst",
+      "translation": [0, 0, 4.0]
+    },
+    {
+      "op": "add_mech_connection",
+      "assembly": "TestAsm",
+      "name": "SolidConn",
+      "kind": "bolted",
+      "a": {"instance": "BaseInst", "interface": "TopMount"},
+      "b": {"instance": "SolidInst", "interface": "SolidMount"}
+    }
+  ],
+  "overhang": [
+    {"op": "remove_mech_connection", "assembly": "TestAsm", "connection": "SolidConn"},
+    {"op": "remove_occurrence", "assembly": "TestAsm", "instance": "SolidInst"},
+    {"op": "remove_mount_interface", "part": "SolidPlate", "interface": "SolidMount"},
+    {
+      "op": "add_mount_interface",
+      "part": "BasePlate",
+      "name": "TopMount",
+      "kind": "bolt_pattern",
+      "role": "threaded",
+      "thread": "M3",
+      "thicknessMm": 4.0,
+      "origin": [0, 0, 4.0],
+      "axis": [0, 0, 1],
+      "uAxis": [1, 0, 0],
+      "grid": [60.0, 60.0]
+    },
+    {
+      "op": "add_mount_interface",
+      "part": "TopPlate",
+      "name": "BottomMount",
+      "kind": "bolt_pattern",
+      "role": "clearance",
+      "thread": "M3",
+      "thicknessMm": 4.0,
+      "origin": [0, 0, 0.0],
+      "axis": [0, 0, -1],
+      "uAxis": [1, 0, 0],
+      "grid": [60.0, 60.0]
+    }
+  ],
+  "restoreMounts": [
+    {
+      "op": "add_mount_interface",
+      "part": "BasePlate",
+      "name": "TopMount",
+      "kind": "bolt_pattern",
+      "role": "clearance",
+      "thread": "M3",
+      "thicknessMm": 4.0,
+      "origin": [0, 0, 4.0],
+      "axis": [0, 0, 1],
+      "uAxis": [1, 0, 0],
+      "grid": [20.0, 20.0]
+    },
+    {
+      "op": "add_mount_interface",
+      "part": "TopPlate",
+      "name": "BottomMount",
+      "kind": "bolt_pattern",
+      "role": "clearance",
+      "thread": "M3",
+      "thicknessMm": 4.0,
+      "origin": [0, 0, 0.0],
+      "axis": [0, 0, -1],
+      "uAxis": [1, 0, 0],
+      "grid": [20.0, 20.0]
+    }
+  ],
+  "unsupported": [
+    {
+      "op": "insert_occurrence",
+      "assembly": "TestAsm",
+      "part": "SolidPlate",
+      "name": "FloaterInst",
+      "translation": [80.0, 0, 0]
+    },
+    {"op": "set_collision", "assembly": "TestAsm", "instance": "FloaterInst", "enabled": true},
+    {"op": "set_mech_rules", "checkSupport": true, "checkBom": true}
+  ],
+  "removeFloater": [
+    {"op": "remove_occurrence", "assembly": "TestAsm", "instance": "FloaterInst"},
+    {"op": "set_mech_rules", "checkSupport": true, "checkBom": false}
+  ],
+  "pivot": [
+    {"op": "create_part", "name": "ArmBar"},
+    {"op": "add_sketch", "plane": "Top", "name": "ArmSketch"},
+    {"op": "add_rectangle", "sketch": "ArmSketch", "cx": 18.0, "cy": 0.0, "width": 44.0, "height": 8.0},
+    {"op": "extrude", "name": "ArmPad", "sketch": "ArmSketch", "profile": 1, "depth": 4.0, "endCondition": "blind"},
+    {"op": "create_part", "name": "ObstaclePost"},
+    {"op": "add_sketch", "plane": "Top", "name": "PostSketch"},
+    {"op": "add_rectangle", "sketch": "PostSketch", "cx": 0.0, "cy": 0.0, "width": 8.0, "height": 8.0},
+    {"op": "extrude", "name": "PostPad", "sketch": "PostSketch", "profile": 1, "depth": 20.0, "endCondition": "blind"},
+    {"op": "insert_occurrence", "assembly": "TestAsm", "part": "ArmBar", "name": "ArmInst", "translation": [0, 0, 10.0]},
+    {"op": "set_collision", "assembly": "TestAsm", "instance": "ArmInst", "enabled": true},
+    {
+      "op": "insert_occurrence",
+      "assembly": "TestAsm",
+      "part": "ObstaclePost",
+      "name": "PostInst",
+      "translation": [0, 25.0, 4.0]
+    },
+    {"op": "set_collision", "assembly": "TestAsm", "instance": "PostInst", "enabled": true},
+    {
+      "op": "add_mate",
+      "assembly": "TestAsm",
+      "name": "ArmPivot",
+      "type": "revolute",
+      "a": {"instance": "TopInst", "position": [0, 0, 4.0]},
+      "b": {"instance": "ArmInst", "position": [0, 0, 0.0]}
+    },
+    {"op": "set_mate_limits", "assembly": "TestAsm", "mate": "ArmPivot", "min": 0.0, "max": 120.0}
+  ],
+  "clearPost": [{"op": "move_occurrence", "assembly": "TestAsm", "instance": "PostInst", "translation": [0, 60.0, 4.0]}],
+  "intersectPost": [{"op": "move_occurrence", "assembly": "TestAsm", "instance": "PostInst", "translation": [25.0, 0.0, 10.0]}]
+}

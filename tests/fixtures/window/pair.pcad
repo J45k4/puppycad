@@ -1,0 +1,14 @@
+{
+  "format": "puppycorp.pcad",
+  "schema_version": 1,
+  "units": "mm",
+  "nodes": [{"id": "plate", "type": "box", "size": [40, 30, 5]}],
+  "parts": [{"id": "plate", "node": "plate", "name": "Plate"}],
+  "assembly": {
+    "instances": [{"id": "lower", "part": "plate", "name": "Lower plate"}, {"id": "upper", "part": "plate", "name": "Upper plate"}],
+    "mates": [
+      {"id": "ground", "type": "fixed", "parent": "world", "child": "lower"},
+      {"id": "stack", "type": "fixed", "parent": "lower", "child": "upper", "parent_frame": {"position": [18, 0, 12]}}
+    ]
+  }
+}

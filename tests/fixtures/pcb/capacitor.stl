@@ -1,0 +1,86 @@
+solid test_pkg
+  facet normal 0 0 1
+    outer loop
+      vertex -2.5000 -2.5000 0.0000
+      vertex 2.5000 2.5000 0.0000
+      vertex 2.5000 -2.5000 0.0000
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -2.5000 -2.5000 0.0000
+      vertex -2.5000 2.5000 0.0000
+      vertex 2.5000 2.5000 0.0000
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -2.5000 -2.5000 4.5000
+      vertex 2.5000 -2.5000 4.5000
+      vertex 2.5000 2.5000 4.5000
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -2.5000 -2.5000 4.5000
+      vertex 2.5000 2.5000 4.5000
+      vertex -2.5000 2.5000 4.5000
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -2.5000 -2.5000 0.0000
+      vertex 2.5000 -2.5000 0.0000
+      vertex 2.5000 -2.5000 4.5000
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -2.5000 -2.5000 0.0000
+      vertex 2.5000 -2.5000 4.5000
+      vertex -2.5000 -2.5000 4.5000
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 2.5000 -2.5000 0.0000
+      vertex 2.5000 2.5000 0.0000
+      vertex 2.5000 2.5000 4.5000
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 2.5000 -2.5000 0.0000
+      vertex 2.5000 2.5000 4.5000
+      vertex 2.5000 -2.5000 4.5000
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 2.5000 2.5000 0.0000
+      vertex -2.5000 2.5000 0.0000
+      vertex -2.5000 2.5000 4.5000
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex 2.5000 2.5000 0.0000
+      vertex -2.5000 2.5000 4.5000
+      vertex 2.5000 2.5000 4.5000
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -2.5000 2.5000 0.0000
+      vertex -2.5000 -2.5000 0.0000
+      vertex -2.5000 -2.5000 4.5000
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -2.5000 2.5000 0.0000
+      vertex -2.5000 -2.5000 4.5000
+      vertex -2.5000 2.5000 4.5000
+    endloop
+  endfacet
+endsolid test_pkg

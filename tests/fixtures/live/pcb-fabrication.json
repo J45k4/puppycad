@@ -1,0 +1,108 @@
+{
+  "shield": {
+    "ops": [
+      {"op": "add_sketch", "plane": "XY"},
+      {"op": "add_rectangle", "cx": 0.0, "cy": 0.0, "width": 10.0, "height": 8.0},
+      {"op": "extrude", "depth": 3.0}
+    ],
+    "save": true
+  },
+  "board": [
+    {"op": "add_component", "reference": "J1", "value": "CONN_10P", "footprint": "PinHeader_1x04"},
+    {"op": "add_component", "reference": "C1", "value": "100uF", "footprint": "1206"},
+    {"op": "add_component", "reference": "U1", "value": "MCU_QFP", "footprint": "SOIC-8"},
+    {"op": "add_component", "reference": "U2", "value": "RF_MOD", "footprint": "SOIC-8"},
+    {"op": "add_net", "name": "VCC"},
+    {"op": "add_net", "name": "GND"},
+    {"op": "add_net", "name": "SIG_IN1"},
+    {"op": "add_net", "name": "SIG_IN2"},
+    {"op": "connect_pin", "component": "J1", "pin": "1", "net": "VCC"},
+    {"op": "connect_pin", "component": "J1", "pin": "2", "net": "GND"},
+    {"op": "connect_pin", "component": "C1", "pin": "1", "net": "VCC"},
+    {"op": "connect_pin", "component": "C1", "pin": "2", "net": "GND"},
+    {"op": "connect_pin", "component": "U1", "pin": "1", "net": "SIG_IN1"},
+    {"op": "connect_pin", "component": "U2", "pin": "1", "net": "SIG_IN2"},
+    {"op": "generate_pcb", "width": 70.0, "height": 50.0, "autoRoute": false},
+    {"op": "set_board_stackup", "copperLayerCount": 4},
+    {"op": "place_footprint", "component": "J1", "at": [15.0, 25.0], "rotation": 0, "side": "front"},
+    {"op": "place_footprint", "component": "C1", "at": [30.0, 25.0], "rotation": 45, "side": "front"},
+    {"op": "place_footprint", "component": "U1", "at": [45.0, 25.0], "rotation": 0, "side": "front"},
+    {"op": "place_footprint", "component": "U2", "at": [55.0, 25.0], "rotation": 0, "side": "back"},
+    {"op": "add_mounting_hole", "at": [4.0, 4.0], "diameter": 3.2},
+    {"op": "add_mounting_hole", "at": [66.0, 46.0], "diameter": 3.2},
+    {"op": "add_copper_zone", "net": "GND", "layer": "In1.Cu"},
+    {"op": "add_copper_zone", "net": "VCC", "layer": "In2.Cu"},
+    {"op": "add_track", "net": "VCC", "layer": "F.Cu", "start": [15.0, 25.0], "end": [30.0, 25.0], "width": 0.5},
+    {"op": "add_track", "net": "SIG_IN1", "layer": "In1.Cu", "start": [20.0, 12.0], "end": [50.0, 12.0], "width": 0.35},
+    {"op": "add_track", "net": "SIG_IN2", "layer": "In2.Cu", "start": [20.0, 38.0], "end": [50.0, 38.0], "width": 0.35},
+    {"op": "add_track", "net": "GND", "layer": "B.Cu", "start": [15.0, 20.0], "end": [55.0, 20.0], "width": 0.4},
+    {"op": "add_via", "net": "SIG_IN1", "at": [20.0, 12.0], "diameter": 0.8, "drill": 0.4},
+    {"op": "add_via", "net": "SIG_IN2", "at": [50.0, 38.0], "diameter": 0.8, "drill": 0.4},
+    {
+      "op": "add_pcb_text",
+      "text": "PUPPY-FAB-TEST",
+      "at": [35.0, 44.0],
+      "layer": "F.SilkS",
+      "size": 1.6,
+      "thickness": 0.2
+    }
+  ],
+  "models": [
+    {
+      "op": "set_footprint_model",
+      "component": "J1",
+      "stlPath": "connector.stl",
+      "color": "#2b3038",
+      "material": "plastic",
+      "offsetMm": [0.0, 0.0, 0.1]
+    },
+    {"op": "set_footprint_model", "component": "C1", "stlPath": "capacitor.stl", "color": "#c9964c", "material": "copper"},
+    {
+      "op": "set_footprint_model",
+      "component": "U1",
+      "stepPath": "pkg.step",
+      "color": "#9ca6b0",
+      "material": "aluminum",
+      "rotationDeg": [0.0, 0.0, 15.0]
+    },
+    {"op": "set_footprint_model", "component": "U2", "partId": "", "color": "#556878", "material": "steel"},
+    {
+      "op": "set_footprint_model",
+      "component": "U2",
+      "parts": [
+        {
+          "color": "#2b3038",
+          "material": "plastic",
+          "vertices": [
+            [-2.0, -2.0, 0.0],
+            [2.0, -2.0, 0.0],
+            [2.0, 2.0, 0.0],
+            [-2.0, 2.0, 0.0],
+            [-2.0, -2.0, 1.5],
+            [2.0, -2.0, 1.5],
+            [2.0, 2.0, 1.5],
+            [-2.0, 2.0, 1.5]
+          ],
+          "triangles": [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]
+        },
+        {
+          "color": "#e2b856",
+          "material": "gold",
+          "vertices": [
+            [-0.5, -0.5, 1.5],
+            [0.5, -0.5, 1.5],
+            [0.5, 0.5, 1.5],
+            [-0.5, 0.5, 1.5],
+            [-0.5, -0.5, 3.0],
+            [0.5, -0.5, 3.0],
+            [0.5, 0.5, 3.0],
+            [-0.5, 0.5, 3.0]
+          ],
+          "triangles": [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]
+        }
+      ],
+      "path": "test-multi.step"
+    },
+    {"op": "open_pcb", "open": true, "view": "3d", "preset": "iso", "visibleLayers": "all", "showLayers": true}
+  ]
+}

@@ -1,0 +1,275 @@
+{
+  "setup": [
+    {
+      "op": "set_mech_rules",
+      "minClearanceMm": 0.2,
+      "seatingToleranceMm": 0.5,
+      "alignmentToleranceMm": 0.5,
+      "minWallMm": 2.0,
+      "checkSupport": true,
+      "checkBom": false,
+      "checkRevoluteJoints": true,
+      "requirePhysicalConnections": true
+    },
+    {"op": "create_part", "name": "BaseFrame"},
+    {"op": "add_sketch", "plane": "Top", "name": "BaseFrame_Sk"},
+    {"op": "add_rectangle", "sketch": "BaseFrame_Sk", "cx": 0.0, "cy": 0.0, "width": 30.0, "height": 30.0},
+    {
+      "op": "extrude",
+      "name": "BaseFrame_Pad",
+      "sketch": "BaseFrame_Sk",
+      "profile": 1,
+      "depth": 4.0,
+      "endCondition": "blind"
+    },
+    {"op": "add_sketch", "plane": "Top", "name": "BaseFrame_HoleSk"},
+    {"op": "add_circle", "sketch": "BaseFrame_HoleSk", "cx": 0.0, "cy": 0.0, "radius": 1.6, "segments": 16},
+    {
+      "op": "extrude",
+      "name": "BaseFrame_HoleCut",
+      "sketch": "BaseFrame_HoleSk",
+      "profile": 1,
+      "depth": 6.0,
+      "operation": "cut",
+      "endCondition": "through-all"
+    },
+    {"op": "create_part", "name": "ArmLink"},
+    {"op": "add_sketch", "plane": "Top", "name": "ArmLink_Sk"},
+    {"op": "add_rectangle", "sketch": "ArmLink_Sk", "cx": 0.0, "cy": 0.0, "width": 30.0, "height": 30.0},
+    {"op": "extrude", "name": "ArmLink_Pad", "sketch": "ArmLink_Sk", "profile": 1, "depth": 4.0, "endCondition": "blind"},
+    {"op": "add_sketch", "plane": "Top", "name": "ArmLink_HoleSk"},
+    {"op": "add_circle", "sketch": "ArmLink_HoleSk", "cx": 0.0, "cy": 0.0, "radius": 4.0, "segments": 16},
+    {
+      "op": "extrude",
+      "name": "ArmLink_HoleCut",
+      "sketch": "ArmLink_HoleSk",
+      "profile": 1,
+      "depth": 6.0,
+      "operation": "cut",
+      "endCondition": "through-all"
+    },
+    {"op": "create_part", "name": "BareBracket"},
+    {"op": "add_sketch", "plane": "Top", "name": "BareBracket_Sk"},
+    {"op": "add_rectangle", "sketch": "BareBracket_Sk", "cx": 0.0, "cy": 0.0, "width": 14.0, "height": 14.0},
+    {
+      "op": "extrude",
+      "name": "BareBracket_Pad",
+      "sketch": "BareBracket_Sk",
+      "profile": 1,
+      "depth": 4.0,
+      "endCondition": "blind"
+    },
+    {
+      "op": "add_mount_interface",
+      "part": "BaseFrame",
+      "name": "PivotBase",
+      "kind": "bore",
+      "role": "thru",
+      "holeDiameterMm": 3.2,
+      "thicknessMm": 4.0,
+      "origin": [0, 0, 4.0],
+      "axis": [0, 0, 1],
+      "uAxis": [1, 0, 0]
+    },
+    {
+      "op": "add_mount_interface",
+      "part": "ArmLink",
+      "name": "PivotArm",
+      "kind": "bore",
+      "role": "bore",
+      "holeDiameterMm": 8.0,
+      "thicknessMm": 4.0,
+      "origin": [0, 0, 0.0],
+      "axis": [0, 0, -1],
+      "uAxis": [1, 0, 0]
+    },
+    {"op": "create_assembly", "name": "JointAsm"},
+    {"op": "insert_occurrence", "assembly": "JointAsm", "part": "BaseFrame", "name": "BaseInst", "translation": [0, 0, 0]},
+    {"op": "ground_occurrence", "assembly": "JointAsm", "instance": "BaseInst"},
+    {"op": "set_collision", "assembly": "JointAsm", "instance": "BaseInst", "enabled": true},
+    {"op": "insert_occurrence", "assembly": "JointAsm", "part": "ArmLink", "name": "ArmInst", "translation": [0, 0, 4.3]},
+    {"op": "set_collision", "assembly": "JointAsm", "instance": "ArmInst", "enabled": true},
+    {
+      "op": "insert_occurrence",
+      "assembly": "JointAsm",
+      "part": "BareBracket",
+      "name": "BracketInst",
+      "translation": [20.0, 0, 4.0]
+    },
+    {"op": "set_collision", "assembly": "JointAsm", "instance": "BracketInst", "enabled": true},
+    {
+      "op": "add_mate",
+      "assembly": "JointAsm",
+      "name": "ArmRev",
+      "type": "revolute",
+      "a": {"instance": "BaseInst", "position": [0, 0, 4.3]},
+      "b": {"instance": "ArmInst", "position": [0, 0, 0.0]}
+    },
+    {
+      "op": "add_mate",
+      "assembly": "JointAsm",
+      "name": "FastenBracket",
+      "type": "fasten",
+      "a": {"instance": "BaseInst", "position": [20.0, 0, 4.0]},
+      "b": {"instance": "BracketInst", "position": [0, 0, 0.0]}
+    }
+  ],
+  "removeBracket": [{"op": "remove_occurrence", "assembly": "JointAsm", "instance": "BracketInst"}],
+  "loosePivot": [
+    {"op": "remove_mate", "assembly": "JointAsm", "mate": "ArmRev"},
+    {
+      "op": "add_mate",
+      "assembly": "JointAsm",
+      "name": "ArmRev",
+      "type": "revolute",
+      "a": {"instance": "BaseInst", "position": [0, 0, 4.0]},
+      "b": {"instance": "ArmInst", "position": [0, 0, 0.0]}
+    },
+    {
+      "op": "add_mech_connection",
+      "assembly": "JointAsm",
+      "name": "ArmJoint",
+      "kind": "revolute_joint",
+      "mate": "ArmRev",
+      "pivot": "bearing_pivot",
+      "bearingMpn": "F693ZZ",
+      "bearingCount": 1,
+      "boreDiaMm": 10.0,
+      "drive": "passive",
+      "a": {"instance": "BaseInst", "interface": "PivotBase"},
+      "b": {"instance": "ArmInst", "interface": "PivotArm"}
+    }
+  ],
+  "twoBearings": [
+    {"op": "remove_mate", "assembly": "JointAsm", "mate": "ArmRev"},
+    {
+      "op": "add_mate",
+      "assembly": "JointAsm",
+      "name": "ArmRev",
+      "type": "revolute",
+      "a": {"instance": "BaseInst", "position": [0, 0, 4.3]},
+      "b": {"instance": "ArmInst", "position": [0, 0, 0.0]}
+    },
+    {
+      "op": "add_mech_connection",
+      "assembly": "JointAsm",
+      "name": "ArmJoint",
+      "kind": "revolute_joint",
+      "mate": "ArmRev",
+      "pivot": "bearing_pivot",
+      "bearingMpn": "F693ZZ",
+      "bearingCount": 2,
+      "boreDiaMm": 8.0,
+      "retention": "nyloc_nut",
+      "drive": "passive",
+      "a": {"instance": "BaseInst", "interface": "PivotBase"},
+      "b": {"instance": "ArmInst", "interface": "PivotArm"}
+    },
+    {"op": "set_mech_rules", "checkBom": true}
+  ],
+  "stockHardware": [
+    {
+      "op": "add_bom_item",
+      "name": "F693ZZ Flanged Bearing",
+      "part_number": "F693ZZ",
+      "quantity": 2,
+      "category": "Hardware"
+    },
+    {"op": "add_bom_item", "name": "M3 Nyloc Nut", "part_number": "DIN-985-M3", "quantity": 1, "category": "Hardware"}
+  ],
+  "customPivot": [
+    {
+      "op": "add_mech_connection",
+      "assembly": "JointAsm",
+      "name": "ArmJoint",
+      "kind": "revolute_joint",
+      "mate": "ArmRev",
+      "pivot": "PrintedBossPivot",
+      "drive": "passive",
+      "a": {"instance": "BaseInst", "interface": "PivotBase"},
+      "b": {"instance": "ArmInst", "interface": "PivotArm"}
+    }
+  ],
+  "registerPivot": [
+    {
+      "op": "add_joint_type",
+      "name": "PrintedBossPivot",
+      "radial": "integrated_boss",
+      "minClearanceMm": 0.2,
+      "maxGapMm": 0.5,
+      "retention": "washer_screw",
+      "shear": "exempt",
+      "bomHardware": []
+    },
+    {"op": "remove_mate", "assembly": "JointAsm", "mate": "ArmRev"},
+    {
+      "op": "add_mate",
+      "assembly": "JointAsm",
+      "name": "ArmRev",
+      "type": "revolute",
+      "a": {"instance": "BaseInst", "position": [0, 0, 4.8]},
+      "b": {"instance": "ArmInst", "position": [0, 0, 0.0]}
+    }
+  ],
+  "closeGap": [
+    {"op": "remove_mate", "assembly": "JointAsm", "mate": "ArmRev"},
+    {
+      "op": "add_mate",
+      "assembly": "JointAsm",
+      "name": "ArmRev",
+      "type": "revolute",
+      "a": {"instance": "BaseInst", "position": [0, 0, 4.3]},
+      "b": {"instance": "ArmInst", "position": [0, 0, 0.0]}
+    }
+  ],
+  "unregisterPivot": [{"op": "remove_joint_type", "name": "PrintedBossPivot"}],
+  "printInPlace": [
+    {
+      "op": "add_mech_connection",
+      "assembly": "JointAsm",
+      "name": "ArmJoint",
+      "kind": "revolute_joint",
+      "mate": "ArmRev",
+      "pivot": "print_in_place",
+      "drive": "passive",
+      "a": {"instance": "BaseInst", "interface": "PivotBase"},
+      "b": {"instance": "ArmInst", "interface": "PivotArm"}
+    }
+  ],
+  "flexure": [
+    {
+      "op": "add_mech_connection",
+      "assembly": "JointAsm",
+      "name": "ArmJoint",
+      "kind": "revolute_joint",
+      "mate": "ArmRev",
+      "pivot": "custom",
+      "radial": "flexure",
+      "allowZeroGap": true,
+      "retention": "flexure",
+      "shear": "exempt",
+      "drive": "passive",
+      "bomHardware": [],
+      "a": {"instance": "BaseInst", "interface": "PivotBase"},
+      "b": {"instance": "ArmInst", "interface": "PivotArm"}
+    }
+  ],
+  "bearingPivot": [
+    {
+      "op": "add_mech_connection",
+      "assembly": "JointAsm",
+      "name": "ArmJoint",
+      "kind": "revolute_joint",
+      "mate": "ArmRev",
+      "pivot": "bearing_pivot",
+      "bearingMpn": "F693ZZ",
+      "bearingCount": 2,
+      "boreDiaMm": 8.0,
+      "retention": "nyloc_nut",
+      "drive": "passive",
+      "a": {"instance": "BaseInst", "interface": "PivotBase"},
+      "b": {"instance": "ArmInst", "interface": "PivotArm"}
+    },
+    {"op": "open_mrc", "open": true, "filter": "connections", "select": "ArmJoint"}
+  ]
+}

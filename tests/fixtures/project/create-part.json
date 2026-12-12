@@ -1,0 +1,6 @@
+[
+  {"op": "create_part", "name": "CliTestBlock"},
+  {"op": "add_sketch", "plane": "Top"},
+  {"op": "add_rectangle", "cx": 0.0, "cy": 0.0, "width": 20.0, "height": 10.0},
+  {"op": "extrude", "operation": "newBody", "depth": 8.0}
+]

@@ -1,0 +1,120 @@
+[
+  {
+    "fixture": "assembly.pcad",
+    "set": {
+      "/items/2/data/instances": [
+        {"id": "arm-1", "partId": "part-arm", "name": "Upper arm"},
+        {
+          "id": "arm-2",
+          "partId": "part-arm",
+          "name": "Forearm",
+          "transform": {"translation": {"x": 30, "y": -12, "z": 7}, "rotation": {"x": 10, "y": 20, "z": 35}}
+        }
+      ],
+      "/items/2/data/connectors": [
+        {"id": "arm1-end", "instanceId": "arm-1", "position": {"x": 0, "y": 10, "z": 5}},
+        {"id": "arm2-pin", "instanceId": "arm-2", "position": {"x": 0, "y": -10, "z": 0}}
+      ],
+      "/items/2/data/mates": [
+        {
+          "id": "mate-elbow",
+          "name": "Elbow",
+          "type": "revolute",
+          "a": {"instanceId": "arm-1", "connectorId": "arm1-end"},
+          "b": {"instanceId": "arm-2", "connectorId": "arm2-pin"}
+        }
+      ],
+      "/items/2/data/actuators": [],
+      "/selectedPath/0": 2
+    },
+    "format": "3mf",
+    "title": "Arm assembly",
+    "bodies": [
+      {"name": "Upper arm", "bounds": [-5.0, 5.0, -20.0, 20.0, 0.0, 5.0], "volume": 2000.0},
+      {"name": "Forearm", "bounds": [-6.818978, 10.641262, -0.771252, 40.402608, 5.0, 10.0], "volume": 2000.000599}
+    ]
+  },
+  {
+    "set": {
+      "/items/2/data/connectors/0/position": {"x": 0, "y": 0, "z": 0},
+      "/items/2/data/connectors/1/position/y": 0,
+      "/items/2/data/mates/0/type": "prismatic"
+    },
+    "format": "3mf",
+    "title": "Arm assembly",
+    "bodies": [
+      {"name": "Upper arm", "bounds": [-5.0, 5.0, -20.0, 20.0, 0.0, 5.0], "volume": 2000.0},
+      {"name": "Forearm", "bounds": [-5.0, 5.0, -20.0, 20.0, 7.823821, 12.823821], "volume": 2000.0}
+    ]
+  },
+  {
+    "set": {"/items/2/data/connectors/0/position/z": 10, "/items/2/data/mates/0/type": "planar"},
+    "format": "3mf",
+    "title": "Arm assembly",
+    "bodies": [
+      {"name": "Upper arm", "bounds": [-5.0, 5.0, -20.0, 20.0, 0.0, 5.0], "volume": 2000.0},
+      {"name": "Forearm", "bounds": [13.984206, 45.963696, -30.993242, 7.019368, 10.0, 15.0], "volume": 2000.000444}
+    ]
+  },
+  {
+    "set": {
+      "/items/2/data/connectors/0/position": {"x": 3, "y": 4, "z": 5},
+      "/items/2/data/connectors/1/position": {"x": -1, "y": 0, "z": 2},
+      "/items/2/data/mates/0/type": "ball"
+    },
+    "format": "3mf",
+    "title": "Arm assembly",
+    "bodies": [
+      {"name": "Upper arm", "bounds": [-5.0, 5.0, -20.0, 20.0, 0.0, 5.0], "volume": 2000.0},
+      {
+        "name": "Forearm",
+        "bounds": [-12.808778, 19.103737, -2.30209, 12.518535, -12.997672, 23.016943],
+        "volume": 1999.999391
+      }
+    ]
+  },
+  {
+    "set": {
+      "/items/2/data/instances": [
+        {"id": "arm-1", "partId": "part-arm", "name": "Upper arm"},
+        {"id": "arm-2", "partId": "part-arm", "name": "Forearm", "transform": {"translation": {"x": 30, "y": 5, "z": 3}}},
+        {"id": "tool", "name": "Tool", "partId": "part-arm"}
+      ],
+      "/items/2/data/connectors": [
+        {"id": "ground-0", "instanceId": null, "position": {"x": 10, "y": 25, "z": 8}},
+        {"id": "ground-10", "instanceId": null, "position": {"x": 10, "y": 35, "z": 8}},
+        {"id": "pin-0", "instanceId": "arm-2", "position": {"x": 0, "y": 0, "z": 0}},
+        {"id": "pin-10", "instanceId": "arm-2", "position": {"x": 0, "y": 10, "z": 0}},
+        {"id": "tool-base", "instanceId": "tool", "position": {"x": 0, "y": 0, "z": 0}}
+      ],
+      "/items/2/data/mates": [
+        {
+          "id": "lock",
+          "type": "fasten",
+          "a": {"instanceId": "arm-2", "connectorId": "pin-10"},
+          "b": {"instanceId": "tool", "connectorId": "tool-base"}
+        },
+        {
+          "id": "ball-1",
+          "type": "ball",
+          "a": {"instanceId": null, "connectorId": "ground-0"},
+          "b": {"instanceId": "arm-2", "connectorId": "pin-0"}
+        },
+        {
+          "id": "ball-2",
+          "type": "ball",
+          "a": {"instanceId": null, "connectorId": "ground-10"},
+          "b": {"instanceId": "arm-2", "connectorId": "pin-10"}
+        }
+      ]
+    },
+    "format": "3mf",
+    "title": "Arm assembly",
+    "bodies": [
+      {"name": "Upper arm", "bounds": [-5.0, 5.0, -20.0, 20.0, 0.0, 5.0], "volume": 2000.0},
+      {"name": "Forearm", "bounds": [5.0, 15.0, 5.0, 45.0, 8.0, 13.0], "volume": 2000.0},
+      {"name": "Tool", "bounds": [5.0, 15.0, 15.0, 55.0, 8.0, 13.0], "volume": 2000.0}
+    ]
+  },
+  {"set": {"/items/2/data/connectors/1/position/y": 38}, "format": "3mf", "reject": "Conflicting assembly mates"}
+]

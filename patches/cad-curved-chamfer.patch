@@ -1,0 +1,11 @@
+--- a/cad/project-edge.flex
++++ b/cad/project-edge.flex
+@@ -608,7 +608,7 @@
+         let a=cg_v(0,n,cg_dot(n,p));let b=cg_v(0,m,cg_dot(m,p));
+         if !rounded {
+             let setback=size*sine/1000000000;
+-            let pl=cet_slice_plane(a,b,5000000000,5000000000,setback,0);
++            let pl=cet_slice_plane(a,b,500000000,500000000,setback,0);
+             out=cc_clip(out,load64(pl),load64(pl+8));
+         }else {
+             let s=1;

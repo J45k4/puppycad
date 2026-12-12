@@ -1,0 +1,237 @@
+[
+  {
+    "fixture": "revolve-loft-finish.pcad",
+    "set": {
+      "/items/0/data/cad": {
+        "nodes": [
+          {"id": "plane-top", "name": "Top", "plane": "XY", "type": "referencePlane"},
+          {"id": "plane-front", "name": "Front", "plane": "XZ", "type": "referencePlane"},
+          {"id": "plane-right", "name": "Right", "plane": "YZ", "type": "referencePlane"},
+          {
+            "dimensions": [],
+            "id": "native-sketch-1",
+            "name": "Sketch 1",
+            "relations": [],
+            "targetId": "plane-top",
+            "type": "sketch",
+            "variables": []
+          },
+          {
+            "depth": 20.0,
+            "id": "native-extrude-1",
+            "name": "Extrusion 1",
+            "operation": "newBody",
+            "profileId": "native-sketch-1-profile-1",
+            "sketchId": "native-sketch-1",
+            "type": "extrude"
+          },
+          {
+            "faceId": "native-extrude-1-solid-face-6",
+            "id": "face-native-extrude-1-native-extrude-1-solid-face-6",
+            "sourceId": "native-extrude-1",
+            "type": "face"
+          },
+          {
+            "dimensions": [],
+            "id": "native-sketch-3",
+            "name": "Sketch 3",
+            "relations": [],
+            "targetId": "face-native-extrude-1-native-extrude-1-solid-face-6",
+            "type": "sketch",
+            "variables": []
+          },
+          {
+            "id": "native-loft-1",
+            "name": "Loft 1",
+            "operation": "newBody",
+            "profiles": [
+              {"profileId": "native-sketch-1-profile-1", "sketchId": "native-sketch-1"},
+              {"profileId": "native-sketch-3-profile-1", "sketchId": "native-sketch-3"}
+            ],
+            "type": "loft"
+          },
+          {
+            "id": "native-entity-1",
+            "p0": {"x": 0.0, "y": 0.0},
+            "p1": {"x": 20.0, "y": 20.0},
+            "sketchId": "native-sketch-1",
+            "type": "sketchCornerRectangle"
+          },
+          {
+            "id": "native-entity-1-3",
+            "primitive": {"center": {"x": 10.0, "y": 10.0}, "id": "native-entity-1-3", "radius": 6.0, "segments": 64, "type": "circle"},
+            "sketchId": "native-sketch-3",
+            "type": "sketchPrimitive"
+          }
+        ],
+        "rootNodeIds": [
+          "plane-top",
+          "plane-front",
+          "plane-right",
+          "native-sketch-1",
+          "native-extrude-1",
+          "native-sketch-3",
+          "native-loft-1"
+        ]
+      },
+      "/items/0/data/tree/orderedNodeIds": ["native-sketch-1", "native-extrude-1", "native-sketch-3", "native-loft-1"]
+    },
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0},
+      {"name": "Body 2", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 4858.78751}
+    ]
+  },
+  {"format": "step", "solids": 2},
+  {
+    "set": {
+      "/items/0/data/cad/nodes/7/profiles": [
+        {"profileId": "native-sketch-3-profile-1", "sketchId": "native-sketch-3"},
+        {"profileId": "native-sketch-1-profile-1", "sketchId": "native-sketch-1"}
+      ]
+    },
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0},
+      {"name": "Body 2", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 4387.211756}
+    ]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/7/profiles": [
+        {"profileId": "native-sketch-1-profile-1", "sketchId": "native-sketch-1"},
+        {"profileId": "native-sketch-3-profile-1", "sketchId": "native-sketch-3"}
+      ],
+      "/items/0/data/cad/nodes/7/suppressed": true
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0}]
+  },
+  {
+    "remove": ["/items/0/data/cad/nodes/7/suppressed"],
+    "set": {"/items/0/data/tree/rollbackIndex": 1},
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0}]
+  },
+  {
+    "remove": ["/items/0/data/tree/rollbackIndex"],
+    "set": {
+      "/items/0/data/cad/nodes/7/operation": "join",
+      "/items/0/data/cad/nodes/9/primitive/radius": 14,
+      "/items/0/data/cad/nodes/9/primitive/segments": 8
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [-4.0, 24.0, -4.0, 24.0, 0.0, 20.0], "volume": 9563.398794}]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/6/targetId": "plane-front",
+      "/items/0/data/cad/nodes/7/operation": "newBody",
+      "/items/0/data/cad/nodes/9/primitive": {"center": {"x": 10, "y": -30}, "id": "native-entity-1-3", "radius": 6, "segments": 16, "type": "circle"}
+    },
+    "format": "3mf",
+    "bodies": [
+      {"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 8000.0},
+      {"name": "Body 2", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 36.0], "volume": 5572.844015}
+    ]
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/9/primitive/center/y": 0},
+    "format": "3mf",
+    "reject": "Loft profile is edge-on to the loft direction"
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/9/primitive/center/y": -1},
+    "format": "3mf",
+    "reject": "Loft surface intersects itself"
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/6/targetId": "plane-top", "/items/0/data/cad/nodes/9/primitive/center/y": 10},
+    "format": "3mf",
+    "reject": "Loft profiles must not share a centre"
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/7/operation": "cut"},
+    "format": "3mf",
+    "reject": "Loft operation must be newBody or join"
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "name": "Top", "plane": "XY", "type": "referencePlane"},
+        {"id": "plane-front", "name": "Front", "plane": "XZ", "type": "referencePlane"},
+        {"id": "plane-right", "name": "Right", "plane": "YZ", "type": "referencePlane"},
+        {
+          "dimensions": [],
+          "id": "native-sketch-1",
+          "name": "Sketch 1",
+          "relations": [],
+          "targetId": "plane-top",
+          "type": "sketch",
+          "variables": []
+        },
+        {
+          "depth": 20.0,
+          "id": "native-extrude-1",
+          "name": "Extrusion 1",
+          "operation": "newBody",
+          "profileId": "native-sketch-1-profile-1",
+          "sketchId": "native-sketch-1",
+          "type": "extrude"
+        },
+        {
+          "faceId": "native-extrude-1-solid-face-6",
+          "id": "face-native-extrude-1-native-extrude-1-solid-face-6",
+          "sourceId": "native-extrude-1",
+          "type": "face"
+        },
+        {
+          "dimensions": [],
+          "id": "native-sketch-3",
+          "name": "Sketch 3",
+          "relations": [],
+          "targetId": "plane-top",
+          "type": "sketch",
+          "variables": []
+        },
+        {
+          "id": "native-loft-1",
+          "name": "Loft 1",
+          "operation": "newBody",
+          "profiles": [
+            {"profileId": "native-sketch-1-profile-1", "sketchId": "native-sketch-1"},
+            {"profileId": "native-sketch-3-profile-1", "sketchId": "native-sketch-3"}
+          ],
+          "type": "loft"
+        },
+        {
+          "id": "native-entity-1",
+          "p0": {"x": 0.0, "y": 0.0},
+          "p1": {"x": 20.0, "y": 20.0},
+          "sketchId": "native-sketch-1",
+          "type": "sketchCornerRectangle"
+        },
+        {
+          "id": "native-entity-1-3",
+          "primitive": {"center": {"x": 10, "y": 10}, "id": "native-entity-1-3", "radius": 6, "segments": 16, "type": "circle"},
+          "sketchId": "native-sketch-3",
+          "type": "sketchPrimitive"
+        },
+        {
+          "type": "sketchCornerRectangle",
+          "id": "inner",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 4, "y": 6},
+          "p1": {"x": 8, "y": 10}
+        }
+      ]
+    },
+    "format": "3mf",
+    "reject": "Loft profiles cannot have holes"
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/7/profiles": [{"profileId": "native-sketch-1-profile-1", "sketchId": "native-sketch-1"}]},
+    "format": "3mf",
+    "reject": "Loft needs exactly two profiles"
+  }
+]

@@ -1,0 +1,112 @@
+{
+  "version": 4,
+  "revision": 0,
+  "items": [
+    {
+      "id": "native-part-1",
+      "type": "part",
+      "name": "Equal profile",
+      "data": {
+        "features": [],
+        "cad": {
+          "nodes": [
+            {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+            {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+            {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+            {
+              "id": "native-sketch-1",
+              "type": "sketch",
+              "name": "Constrained sketch",
+              "targetId": "plane-top",
+              "relations": [
+                {
+                  "id": "left-start",
+                  "type": "fixed",
+                  "anchor": {"entityId": "native-entity-1", "point": "p0"},
+                  "position": {"x": 0, "y": 0}
+                },
+                {
+                  "id": "right-start",
+                  "type": "fixed",
+                  "anchor": {"entityId": "native-entity-3", "point": "center"},
+                  "position": {"x": 0, "y": 30}
+                },
+                {"id": "horizontal", "type": "horizontal", "entityId": "native-entity-1"},
+                {"id": "upright", "type": "perpendicular", "a": "native-entity-1", "b": "native-entity-2"},
+                {
+                  "id": "at-datum",
+                  "type": "coincident",
+                  "a": {"entityId": "native-entity-3", "point": "center"},
+                  "b": {"entityId": "native-entity-2", "point": "p0"}
+                },
+                {
+                  "id": "diagonal-start",
+                  "type": "coincident",
+                  "a": {"entityId": "native-entity-1", "point": "p1"},
+                  "b": {"entityId": "native-entity-4", "point": "p0"}
+                },
+                {
+                  "id": "diagonal-end",
+                  "type": "coincident",
+                  "a": {"entityId": "native-entity-2", "point": "p1"},
+                  "b": {"entityId": "native-entity-4", "point": "p1"}
+                },
+                {
+                  "id": "tail-start",
+                  "type": "coincident",
+                  "a": {"entityId": "native-entity-2", "point": "p0"},
+                  "b": {"entityId": "native-entity-5", "point": "p0"}
+                },
+                {
+                  "id": "tail-end",
+                  "type": "coincident",
+                  "a": {"entityId": "native-entity-1", "point": "p0"},
+                  "b": {"entityId": "native-entity-5", "point": "p1"}
+                }
+              ],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "native-entity-1",
+              "type": "sketchLine",
+              "sketchId": "native-sketch-1",
+              "p0": {"x": 0, "y": 0},
+              "p1": {"x": 20, "y": 0}
+            },
+            {
+              "id": "native-entity-2",
+              "type": "sketchLine",
+              "sketchId": "native-sketch-1",
+              "p0": {"x": 0, "y": 30},
+              "p1": {"x": 0, "y": 40}
+            },
+            {
+              "id": "native-entity-3",
+              "type": "sketchPrimitive",
+              "sketchId": "native-sketch-1",
+              "primitive": {"id": "native-entity-3", "type": "point", "center": {"x": 0, "y": 30}, "construction": true}
+            },
+            {
+              "id": "native-entity-4",
+              "type": "sketchLine",
+              "sketchId": "native-sketch-1",
+              "p0": {"x": 20, "y": 0},
+              "p1": {"x": 0, "y": 40}
+            },
+            {
+              "id": "native-entity-5",
+              "type": "sketchLine",
+              "sketchId": "native-sketch-1",
+              "p0": {"x": 0, "y": 30},
+              "p1": {"x": 0, "y": 0}
+            }
+          ],
+          "rootNodeIds": ["plane-top", "plane-front", "plane-right", "native-sketch-1"]
+        },
+        "tree": {"orderedNodeIds": ["native-sketch-1"], "dirtySketchIds": []}
+      }
+    }
+  ],
+  "selectedPath": [0]
+}

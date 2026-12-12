@@ -1,0 +1,1144 @@
+[
+  {
+    "fixture": "dimensions.pcad",
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [{"id": "point", "center": {"x": 10.0, "y": 30.0}}, {"id": "origin", "center": {"x": 0.0, "y": 0.0}}],
+      "distances": [
+        {
+          "id": "dist",
+          "type": "distance",
+          "a": {"entityId": "line", "point": "p0"},
+          "b": {"entityId": "point", "point": "center"},
+          "value": 31.622776601683793,
+          "reference": true,
+          "from": {"x": 0.0, "y": 0.0},
+          "to": {"x": 10.0, "y": 30.0},
+          "measured": 31.622777
+        },
+        {
+          "id": "dx",
+          "type": "distance",
+          "a": {"entityId": "line", "point": "p1"},
+          "b": {"entityId": "point", "point": "center"},
+          "axis": "x",
+          "value": -40.8,
+          "from": {"x": 50.8, "y": 0.0},
+          "to": {"x": 10.0, "y": 30.0},
+          "measured": -40.8
+        },
+        {
+          "id": "oy",
+          "type": "distance",
+          "a": {"entityId": "origin", "point": "center"},
+          "b": {"entityId": "point", "point": "center"},
+          "axis": "y",
+          "value": 30,
+          "expression": "#w + 4.6 mm",
+          "from": {"x": 0.0, "y": 0.0},
+          "to": {"x": 10.0, "y": 30.0},
+          "measured": 30.0
+        }
+      ],
+      "lines": [{"id": "line", "length": 50.8, "p0": {"x": 0.0, "y": 0.0}, "p1": {"x": 50.8, "y": 0.0}, "expression": "#w * 2"}],
+      "degrees_of_freedom": 3,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "center",
+    "target": "point",
+    "value": {"x": 20, "y": 40},
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes/4/p0/x": 10.0,
+        "/items/0/data/cad/nodes/4/p1/x": 60.8,
+        "/items/0/data/cad/nodes/5/primitive/center/x": 20.0
+      }
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [{"id": "point", "center": {"x": 20.0, "y": 30.0}}, {"id": "origin", "center": {"x": 0.0, "y": 0.0}}],
+      "distances": [
+        {
+          "id": "dist",
+          "type": "distance",
+          "a": {"entityId": "line", "point": "p0"},
+          "b": {"entityId": "point", "point": "center"},
+          "value": 31.622776601683793,
+          "reference": true,
+          "from": {"x": 10.0, "y": 0.0},
+          "to": {"x": 20.0, "y": 30.0},
+          "measured": 31.622777
+        },
+        {
+          "id": "dx",
+          "type": "distance",
+          "a": {"entityId": "line", "point": "p1"},
+          "b": {"entityId": "point", "point": "center"},
+          "axis": "x",
+          "value": -40.8,
+          "from": {"x": 60.8, "y": 0.0},
+          "to": {"x": 20.0, "y": 30.0},
+          "measured": -40.8
+        },
+        {
+          "id": "oy",
+          "type": "distance",
+          "a": {"entityId": "origin", "point": "center"},
+          "b": {"entityId": "point", "point": "center"},
+          "axis": "y",
+          "value": 30,
+          "expression": "#w + 4.6 mm",
+          "from": {"x": 0.0, "y": 0.0},
+          "to": {"x": 20.0, "y": 30.0},
+          "measured": 30.0
+        }
+      ],
+      "lines": [{"id": "line", "length": 50.8, "p0": {"x": 10.0, "y": 0.0}, "p1": {"x": 60.8, "y": 0.0}, "expression": "#w * 2"}],
+      "degrees_of_freedom": 3,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "fixture": "dimensions.pcad",
+    "sketch": "native-sketch-1",
+    "command": "center",
+    "target": "origin",
+    "value": {"x": 20, "y": 40},
+    "reject": "Sketch point is fixed"
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "variable",
+    "target": "w",
+    "value": {"name": "w", "expression": "2 cm"},
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes/3/relations/0/value": 40.0,
+        "/items/0/data/cad/nodes/3/relations/1/value": 24.613005,
+        "/items/0/data/cad/nodes/3/relations/3/value": 24.6,
+        "/items/0/data/cad/nodes/3/variables/0/expression": "2 cm",
+        "/items/0/data/cad/nodes/4/p1/x": 40.0,
+        "/items/0/data/cad/nodes/5/primitive/center": {"x": -0.8, "y": 24.6}
+      }
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [{"id": "point", "center": {"x": -0.8, "y": 24.6}}, {"id": "origin", "center": {"x": 0.0, "y": 0.0}}],
+      "distances": [
+        {
+          "id": "dist",
+          "type": "distance",
+          "a": {"entityId": "line", "point": "p0"},
+          "b": {"entityId": "point", "point": "center"},
+          "value": 24.613005,
+          "reference": true,
+          "from": {"x": 0.0, "y": 0.0},
+          "to": {"x": -0.8, "y": 24.6},
+          "measured": 24.613005
+        },
+        {
+          "id": "dx",
+          "type": "distance",
+          "a": {"entityId": "line", "point": "p1"},
+          "b": {"entityId": "point", "point": "center"},
+          "axis": "x",
+          "value": -40.8,
+          "from": {"x": 40.0, "y": 0.0},
+          "to": {"x": -0.8, "y": 24.6},
+          "measured": -40.8
+        },
+        {
+          "id": "oy",
+          "type": "distance",
+          "a": {"entityId": "origin", "point": "center"},
+          "b": {"entityId": "point", "point": "center"},
+          "axis": "y",
+          "value": 24.6,
+          "expression": "#w + 4.6 mm",
+          "from": {"x": 0.0, "y": 0.0},
+          "to": {"x": -0.8, "y": 24.6},
+          "measured": 24.6
+        }
+      ],
+      "lines": [{"id": "line", "length": 40.0, "p0": {"x": 0.0, "y": 0.0}, "p1": {"x": 40.0, "y": 0.0}, "expression": "#w * 2"}],
+      "degrees_of_freedom": 3,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "fixture": "dimensions.pcad",
+    "sketch": "native-sketch-1",
+    "command": "distance",
+    "target": "dx",
+    "value": "-32 mm",
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes/3/relations/1/value": 35.403955,
+        "/items/0/data/cad/nodes/3/relations/2/value": -32.0,
+        "/items/0/data/cad/nodes/3/relations/2/expression": "-32 mm",
+        "/items/0/data/cad/nodes/5/primitive/center/x": 18.8
+      }
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [{"id": "point", "center": {"x": 18.8, "y": 30.0}}, {"id": "origin", "center": {"x": 0.0, "y": 0.0}}],
+      "distances": [
+        {
+          "id": "dist",
+          "type": "distance",
+          "a": {"entityId": "line", "point": "p0"},
+          "b": {"entityId": "point", "point": "center"},
+          "value": 35.403955,
+          "reference": true,
+          "from": {"x": 0.0, "y": 0.0},
+          "to": {"x": 18.8, "y": 30.0},
+          "measured": 35.403955
+        },
+        {
+          "id": "dx",
+          "type": "distance",
+          "a": {"entityId": "line", "point": "p1"},
+          "b": {"entityId": "point", "point": "center"},
+          "axis": "x",
+          "value": -32.0,
+          "expression": "-32 mm",
+          "from": {"x": 50.8, "y": 0.0},
+          "to": {"x": 18.8, "y": 30.0},
+          "measured": -32.0
+        },
+        {
+          "id": "oy",
+          "type": "distance",
+          "a": {"entityId": "origin", "point": "center"},
+          "b": {"entityId": "point", "point": "center"},
+          "axis": "y",
+          "value": 30,
+          "expression": "#w + 4.6 mm",
+          "from": {"x": 0.0, "y": 0.0},
+          "to": {"x": 18.8, "y": 30.0},
+          "measured": 30.0
+        }
+      ],
+      "lines": [{"id": "line", "length": 50.8, "p0": {"x": 0.0, "y": 0.0}, "p1": {"x": 50.8, "y": 0.0}, "expression": "#w * 2"}],
+      "degrees_of_freedom": 3,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "distance",
+    "target": "dist",
+    "value": "39",
+    "reject": "Reference distance is measured"
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "reference",
+    "target": "dx",
+    "value": null,
+    "edit": {
+      "remove": ["/items/0/data/cad/nodes/3/relations/2/expression"],
+      "set": {"/items/0/data/cad/nodes/3/relations/2/reference": true}
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [{"id": "point", "center": {"x": 18.8, "y": 30.0}}, {"id": "origin", "center": {"x": 0.0, "y": 0.0}}],
+      "distances": [
+        {
+          "id": "dist",
+          "type": "distance",
+          "a": {"entityId": "line", "point": "p0"},
+          "b": {"entityId": "point", "point": "center"},
+          "value": 35.403955,
+          "reference": true,
+          "from": {"x": 0.0, "y": 0.0},
+          "to": {"x": 18.8, "y": 30.0},
+          "measured": 35.403955
+        },
+        {
+          "id": "dx",
+          "type": "distance",
+          "a": {"entityId": "line", "point": "p1"},
+          "b": {"entityId": "point", "point": "center"},
+          "axis": "x",
+          "value": -32.0,
+          "reference": true,
+          "from": {"x": 50.8, "y": 0.0},
+          "to": {"x": 18.8, "y": 30.0},
+          "measured": -32.0
+        },
+        {
+          "id": "oy",
+          "type": "distance",
+          "a": {"entityId": "origin", "point": "center"},
+          "b": {"entityId": "point", "point": "center"},
+          "axis": "y",
+          "value": 30,
+          "expression": "#w + 4.6 mm",
+          "from": {"x": 0.0, "y": 0.0},
+          "to": {"x": 18.8, "y": 30.0},
+          "measured": 30.0
+        }
+      ],
+      "lines": [{"id": "line", "length": 50.8, "p0": {"x": 0.0, "y": 0.0}, "p1": {"x": 50.8, "y": 0.0}, "expression": "#w * 2"}],
+      "degrees_of_freedom": 4,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "reference",
+    "target": "dx",
+    "value": null,
+    "edit": {"remove": ["/items/0/data/cad/nodes/3/relations/2/reference"]}
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [{"id": "point", "center": {"x": 18.8, "y": 30.0}}, {"id": "origin", "center": {"x": 0.0, "y": 0.0}}],
+      "distances": [
+        {
+          "id": "dist",
+          "type": "distance",
+          "a": {"entityId": "line", "point": "p0"},
+          "b": {"entityId": "point", "point": "center"},
+          "value": 35.403955,
+          "reference": true,
+          "from": {"x": 0.0, "y": 0.0},
+          "to": {"x": 18.8, "y": 30.0},
+          "measured": 35.403955
+        },
+        {
+          "id": "dx",
+          "type": "distance",
+          "a": {"entityId": "line", "point": "p1"},
+          "b": {"entityId": "point", "point": "center"},
+          "axis": "x",
+          "value": -32.0,
+          "from": {"x": 50.8, "y": 0.0},
+          "to": {"x": 18.8, "y": 30.0},
+          "measured": -32.0
+        },
+        {
+          "id": "oy",
+          "type": "distance",
+          "a": {"entityId": "origin", "point": "center"},
+          "b": {"entityId": "point", "point": "center"},
+          "axis": "y",
+          "value": 30,
+          "expression": "#w + 4.6 mm",
+          "from": {"x": 0.0, "y": 0.0},
+          "to": {"x": 18.8, "y": 30.0},
+          "measured": 30.0
+        }
+      ],
+      "lines": [{"id": "line", "length": 50.8, "p0": {"x": 0.0, "y": 0.0}, "p1": {"x": 50.8, "y": 0.0}, "expression": "#w * 2"}],
+      "degrees_of_freedom": 3,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "fixture": "splines.pcad",
+    "set": {
+      "/items/0/name": "Dimensions",
+      "/items/0/data/cad/nodes/3/name": "Dimension sketch",
+      "/items/0/data/cad/nodes/3/relations": [
+        {
+          "id": "dist",
+          "type": "distance",
+          "a": {"entityId": "origin", "point": "center"},
+          "b": {"entityId": "point", "point": "center"},
+          "value": 31.622776601683793,
+          "reference": true
+        },
+        {
+          "id": "origin-fixed",
+          "type": "fixed",
+          "anchor": {"entityId": "origin", "point": "center"},
+          "position": {"x": 0, "y": 0},
+          "fixation": "origin"
+        }
+      ],
+      "/items/0/data/cad/nodes/3/variables": [{"name": "w", "kind": "length", "expression": "1 in"}],
+      "/items/0/data/cad/nodes/4": {
+        "id": "point",
+        "type": "sketchPrimitive",
+        "sketchId": "native-sketch-1",
+        "primitive": {"id": "point", "type": "point", "center": {"x": 10, "y": 30}}
+      },
+      "/items/0/data/cad/nodes/5": {
+        "id": "origin",
+        "type": "sketchPrimitive",
+        "sketchId": "native-sketch-1",
+        "primitive": {"id": "origin", "type": "point", "center": {"x": 0, "y": 0}, "construction": true}
+      }
+    },
+    "sketch": "native-sketch-1",
+    "command": "reference",
+    "target": "dist",
+    "value": null,
+    "edit": {
+      "remove": ["/items/0/data/cad/nodes/3/relations/0/reference"],
+      "set": {"/items/0/data/cad/nodes/3/relations/0/value": 31.622777}
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "distance",
+    "target": "dist",
+    "value": "2 in",
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes/3/relations/0/value": 50.8,
+        "/items/0/data/cad/nodes/3/relations/0/expression": "2 in",
+        "/items/0/data/cad/nodes/4/primitive/center": {"x": 16.06437, "y": 48.193112}
+      }
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [{"id": "point", "center": {"x": 16.06437, "y": 48.193112}}, {"id": "origin", "center": {"x": 0.0, "y": 0.0}}],
+      "distances": [
+        {
+          "id": "dist",
+          "type": "distance",
+          "a": {"entityId": "origin", "point": "center"},
+          "b": {"entityId": "point", "point": "center"},
+          "value": 50.8,
+          "expression": "2 in",
+          "from": {"x": 0.0, "y": 0.0},
+          "to": {"x": 16.06437, "y": 48.193112},
+          "measured": 50.8
+        }
+      ],
+      "lines": [],
+      "degrees_of_freedom": 1,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "center",
+    "target": "point",
+    "value": {"x": -3, "y": 4},
+    "edit": {"set": {"/items/0/data/cad/nodes/4/primitive/center": {"x": -30.48, "y": 40.64}}}
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [{"id": "point", "center": {"x": -30.48, "y": 40.64}}, {"id": "origin", "center": {"x": 0.0, "y": 0.0}}],
+      "distances": [
+        {
+          "id": "dist",
+          "type": "distance",
+          "a": {"entityId": "origin", "point": "center"},
+          "b": {"entityId": "point", "point": "center"},
+          "value": 50.8,
+          "expression": "2 in",
+          "from": {"x": 0.0, "y": 0.0},
+          "to": {"x": -30.48, "y": 40.64},
+          "measured": 50.8
+        }
+      ],
+      "lines": [],
+      "degrees_of_freedom": 1,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "fixture": "dimensions.pcad",
+    "set": {"/items/0/data/cad/nodes/3/relations/2/axis": "z", "/items/0/data/cad/nodes/3/relations/2/value": 10},
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "reject": "Invalid point distance"
+  },
+  {
+    "fixture": "dimensions.pcad",
+    "set": {"/items/0/data/cad/nodes/3/relations/2/value": 99},
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "reject": "Point distance disagrees with saved geometry: dx"
+  },
+  {
+    "fixture": "constrained-plate.pcad",
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [],
+      "distances": [],
+      "lines": [
+        {"id": "bottom", "length": 20.0, "p0": {"x": 0.0, "y": 0.0}, "p1": {"x": 20.0, "y": 0.0}},
+        {"id": "right", "length": 10.0, "p0": {"x": 20.0, "y": 0.0}, "p1": {"x": 20.0, "y": 10.0}},
+        {"id": "top", "length": 20.0, "p0": {"x": 20.0, "y": 10.0}, "p1": {"x": 0.0, "y": 10.0}},
+        {"id": "left", "length": 10.0, "p0": {"x": 0.0, "y": 10.0}, "p1": {"x": 0.0, "y": 0.0}}
+      ],
+      "degrees_of_freedom": 0,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "length",
+    "target": "bottom",
+    "value": 32.125,
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes/4/p1/x": 32.125,
+        "/items/0/data/cad/nodes/6/p0/x": 32.125,
+        "/items/0/data/cad/nodes/6/p1/x": 32.125,
+        "/items/0/data/cad/nodes/8/p0/x": 32.125,
+        "/items/0/data/cad/nodes/12/constraint/value": 32.125
+      }
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [],
+      "distances": [],
+      "lines": [
+        {"id": "bottom", "length": 32.125, "p0": {"x": 0.0, "y": 0.0}, "p1": {"x": 32.125, "y": 0.0}},
+        {"id": "right", "length": 10.0, "p0": {"x": 32.125, "y": 0.0}, "p1": {"x": 32.125, "y": 10.0}},
+        {"id": "top", "length": 32.125, "p0": {"x": 32.125, "y": 10.0}, "p1": {"x": 0.0, "y": 10.0}},
+        {"id": "left", "length": 10.0, "p0": {"x": 0.0, "y": 10.0}, "p1": {"x": 0.0, "y": 0.0}}
+      ],
+      "degrees_of_freedom": 0,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/3/variables": [
+        {"name": "span", "kind": "length", "expression": "#inch / 2"},
+        {"name": "inch", "kind": "length", "expression": "1 in"}
+      ],
+      "/items/0/data/cad/nodes/12/name": "Driving width"
+    },
+    "sketch": "native-sketch-1",
+    "command": "expression",
+    "target": "bottom",
+    "value": "#span * 2 + 6.725 mm",
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes": [
+          {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+          {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+          {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+          {
+            "id": "native-sketch-1",
+            "type": "sketch",
+            "name": "Outline",
+            "targetId": "plane-top",
+            "relations": [
+              {
+                "id": "join-bottom",
+                "type": "coincident",
+                "a": {"entityId": "bottom", "point": "p1"},
+                "b": {"entityId": "right", "point": "p0"}
+              },
+              {
+                "id": "join-right",
+                "type": "coincident",
+                "a": {"entityId": "right", "point": "p1"},
+                "b": {"entityId": "top", "point": "p0"}
+              },
+              {
+                "id": "join-top",
+                "type": "coincident",
+                "a": {"entityId": "top", "point": "p1"},
+                "b": {"entityId": "left", "point": "p0"}
+              },
+              {
+                "id": "join-left",
+                "type": "coincident",
+                "a": {"entityId": "left", "point": "p1"},
+                "b": {"entityId": "bottom", "point": "p0"}
+              },
+              {
+                "id": "origin",
+                "type": "fixed",
+                "anchor": {"entityId": "bottom", "point": "p0"},
+                "position": {"x": 0, "y": 0}
+              },
+              {"id": "height", "type": "length", "value": 10, "entityId": "right"},
+              {
+                "type": "length",
+                "entityId": "bottom",
+                "value": 32.125,
+                "name": "Driving width",
+                "id": "width",
+                "expression": "#span * 2 + 6.725 mm"
+              }
+            ],
+            "variables": [
+              {"name": "span", "kind": "length", "expression": "#inch / 2"},
+              {"name": "inch", "kind": "length", "expression": "1 in"}
+            ],
+            "dimensions": []
+          },
+          {
+            "id": "bottom",
+            "type": "sketchLine",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 0, "y": 0},
+            "p1": {"x": 32.125, "y": 0}
+          },
+          {
+            "id": "axis-bottom",
+            "type": "sketchConstraint",
+            "sketchId": "native-sketch-1",
+            "constraint": {"type": "horizontal", "entityId": "bottom"}
+          },
+          {
+            "id": "right",
+            "type": "sketchLine",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 32.125, "y": 0},
+            "p1": {"x": 32.125, "y": 10}
+          },
+          {
+            "id": "axis-right",
+            "type": "sketchConstraint",
+            "sketchId": "native-sketch-1",
+            "constraint": {"type": "vertical", "entityId": "right"}
+          },
+          {
+            "id": "top",
+            "type": "sketchLine",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 32.125, "y": 10},
+            "p1": {"x": 0, "y": 10}
+          },
+          {
+            "id": "axis-top",
+            "type": "sketchConstraint",
+            "sketchId": "native-sketch-1",
+            "constraint": {"type": "horizontal", "entityId": "top"}
+          },
+          {
+            "id": "left",
+            "type": "sketchLine",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 0, "y": 10},
+            "p1": {"x": 0, "y": 0}
+          },
+          {
+            "id": "axis-left",
+            "type": "sketchConstraint",
+            "sketchId": "native-sketch-1",
+            "constraint": {"type": "vertical", "entityId": "left"}
+          },
+          {
+            "id": "plate",
+            "type": "extrude",
+            "name": "Plate",
+            "depth": 5,
+            "operation": "newBody",
+            "sketchId": "native-sketch-1",
+            "profileId": "native-sketch-1-profile-1"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [],
+      "distances": [],
+      "lines": [
+        {
+          "id": "bottom",
+          "length": 32.125,
+          "p0": {"x": 0.0, "y": 0.0},
+          "p1": {"x": 32.125, "y": 0.0},
+          "expression": "#span * 2 + 6.725 mm"
+        },
+        {"id": "right", "length": 10.0, "p0": {"x": 32.125, "y": 0.0}, "p1": {"x": 32.125, "y": 10.0}},
+        {"id": "top", "length": 32.125, "p0": {"x": 32.125, "y": 10.0}, "p1": {"x": 0.0, "y": 10.0}},
+        {"id": "left", "length": 10.0, "p0": {"x": 0.0, "y": 10.0}, "p1": {"x": 0.0, "y": 0.0}}
+      ],
+      "degrees_of_freedom": 0,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "expression",
+    "target": "bottom",
+    "value": " 3.2125e1 ",
+    "edit": {"remove": ["/items/0/data/cad/nodes/3/relations/6/expression"]}
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [],
+      "distances": [],
+      "lines": [
+        {"id": "bottom", "length": 32.125, "p0": {"x": 0.0, "y": 0.0}, "p1": {"x": 32.125, "y": 0.0}},
+        {"id": "right", "length": 10.0, "p0": {"x": 32.125, "y": 0.0}, "p1": {"x": 32.125, "y": 10.0}},
+        {"id": "top", "length": 32.125, "p0": {"x": 32.125, "y": 10.0}, "p1": {"x": 0.0, "y": 10.0}},
+        {"id": "left", "length": 10.0, "p0": {"x": 0.0, "y": 10.0}, "p1": {"x": 0.0, "y": 0.0}}
+      ],
+      "degrees_of_freedom": 0,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/3/relations/6/expression": "#span * 2 + 6.725 mm"},
+    "sketch": "native-sketch-1",
+    "command": "expression",
+    "target": "bottom",
+    "value": "1mm + 2",
+    "reject": "Addition and subtraction require matching units"
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "expression",
+    "target": "bottom",
+    "value": "1 / 0",
+    "reject": "Cannot divide by zero"
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "expression",
+    "target": "bottom",
+    "value": "#missing",
+    "reject": "Unknown sketch variable: #missing"
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "expression",
+    "target": "bottom",
+    "value": "45 deg",
+    "reject": "Incompatible dimension units"
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "expression",
+    "target": "bottom",
+    "value": "1mm * 1mm",
+    "reject": "Multiplication needs a dimensionless operand"
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "expression",
+    "target": "bottom",
+    "value": "1e999",
+    "reject": "Dimension must be finite"
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "variable",
+    "target": "inch",
+    "value": {"name": "unit", "expression": "2 cm"},
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes/3/relations/6/value": 26.725,
+        "/items/0/data/cad/nodes/3/variables": [
+          {"name": "span", "kind": "length", "expression": "#unit / 2"},
+          {"name": "unit", "kind": "length", "expression": "2 cm"}
+        ],
+        "/items/0/data/cad/nodes/4/p1/x": 26.725,
+        "/items/0/data/cad/nodes/6/p0/x": 26.725,
+        "/items/0/data/cad/nodes/6/p1/x": 26.725,
+        "/items/0/data/cad/nodes/8/p0/x": 26.725
+      }
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [],
+      "distances": [],
+      "lines": [
+        {
+          "id": "bottom",
+          "length": 26.725,
+          "p0": {"x": 0.0, "y": 0.0},
+          "p1": {"x": 26.725, "y": 0.0},
+          "expression": "#span * 2 + 6.725 mm"
+        },
+        {"id": "right", "length": 10.0, "p0": {"x": 26.725, "y": 0.0}, "p1": {"x": 26.725, "y": 10.0}},
+        {"id": "top", "length": 26.725, "p0": {"x": 26.725, "y": 10.0}, "p1": {"x": 0.0, "y": 10.0}},
+        {"id": "left", "length": 10.0, "p0": {"x": 0.0, "y": 10.0}, "p1": {"x": 0.0, "y": 0.0}}
+      ],
+      "degrees_of_freedom": 0,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "variable",
+    "target": "unit",
+    "value": {"name": "unit", "expression": ""},
+    "reject": "Unknown sketch variable: #unit"
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "variable",
+    "target": "unit",
+    "value": {"name": "unit", "expression": "#span"},
+    "reject": "Cyclic sketch variable: #span"
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "variable",
+    "target": "unit",
+    "value": {"name": "span", "expression": "1 in"},
+    "reject": "Duplicate sketch variable: #span"
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "variable",
+    "target": "",
+    "value": {"name": "shaft", "expression": "(pi / 2) rad"},
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes/3/variables": [
+          {"name": "span", "kind": "length", "expression": "#unit / 2"},
+          {"name": "unit", "kind": "length", "expression": "2 cm"},
+          {"name": "shaft", "expression": "(pi / 2) rad", "kind": "angle"}
+        ]
+      }
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "variable",
+    "target": "shaft",
+    "value": {"name": "shaft", "expression": ""},
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes/3/variables": [
+          {"name": "span", "kind": "length", "expression": "#unit / 2"},
+          {"name": "unit", "kind": "length", "expression": "2 cm"}
+        ]
+      }
+    }
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/3/relations/6/value": 32.125,
+      "/items/0/data/cad/nodes/3/variables": [
+        {"name": "span", "kind": "length", "expression": "#inch / 2"},
+        {"name": "inch", "kind": "length", "expression": "1 in"}
+      ],
+      "/items/0/data/cad/nodes/4/p1/x": 32.125,
+      "/items/0/data/cad/nodes/6/p0/x": 32.125,
+      "/items/0/data/cad/nodes/6/p1/x": 32.125,
+      "/items/0/data/cad/nodes/8/p0/x": 32.125
+    },
+    "format": "3mf",
+    "title": "Constrained plate",
+    "bodies": [{"name": "Plate", "bounds": [0.0, 32.125, 0.0, 10.0, 0.0, 5.0], "volume": 1606.25}]
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/4/p1/x": 31},
+    "format": "3mf",
+    "reject": "Dimension expression disagrees with saved value: width"
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/3/relations/6/value": 19, "/items/0/data/cad/nodes/4/p1/x": 32.125},
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "reject": "Dimension expression disagrees with saved value: width"
+  },
+  {
+    "fixture": "constrained-plate.pcad",
+    "set": {
+      "/items/0/data/cad/nodes/3/variables": [
+        {"name": "span", "kind": "length", "expression": "#inch / 2"},
+        {"name": "inch", "kind": "length", "expression": "1 in"}
+      ],
+      "/items/0/data/cad/nodes/4/p1/x": 32.125,
+      "/items/0/data/cad/nodes/6/p0/x": 32.125,
+      "/items/0/data/cad/nodes/6/p1/x": 32.125,
+      "/items/0/data/cad/nodes/8/p0/x": 32.125,
+      "/items/0/data/cad/nodes/12/constraint/value": 32.125,
+      "/items/0/data/cad/nodes/12/name": "Driving width"
+    },
+    "format": "3mf",
+    "title": "Constrained plate",
+    "bodies": [{"name": "Plate", "bounds": [0.0, 32.125, 0.0, 10.0, 0.0, 5.0], "volume": 1606.25}]
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "p0",
+    "target": "bottom",
+    "value": {"x": 1, "y": 1},
+    "reject": "Line endpoint is fixed"
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "length",
+    "target": "bottom",
+    "value": 0,
+    "reject": "Line length must be from 0.01 to 5000 mm"
+  },
+  {
+    "fixture": "graph-constrained-line.pcad",
+    "set": {"/items/0/data/cad/nodes/6/constraint/type": "vertical"},
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "reject": "Line has coincident endpoints"
+  },
+  {
+    "fixture": "splines.pcad",
+    "set": {
+      "/items/0/name": "Constrained line",
+      "/items/0/data/cad/nodes/3/name": "Constrained sketch",
+      "/items/0/data/cad/nodes/4": {
+        "id": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-",
+        "type": "sketchLine",
+        "sketchId": "native-sketch-1",
+        "p0": {"x": 20, "y": 5},
+        "p1": {"x": -20, "y": 5}
+      },
+      "/items/0/data/cad/nodes/5": {
+        "id": "horizontal-1",
+        "type": "sketchConstraint",
+        "sketchId": "native-sketch-1",
+        "constraint": {
+          "type": "horizontal",
+          "entityId": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-"
+        }
+      }
+    },
+    "sketch": "native-sketch-1",
+    "command": "length",
+    "target": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-",
+    "value": 50.5,
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes/3/relations": [
+          {
+            "type": "length",
+            "entityId": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-",
+            "id": "native-line-length-1",
+            "value": 50.5
+          }
+        ],
+        "/items/0/data/cad/nodes/4/p1/x": -30.5
+      }
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "length",
+    "target": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-",
+    "value": 60.25,
+    "edit": {"set": {"/items/0/data/cad/nodes/3/relations/0/value": 60.25, "/items/0/data/cad/nodes/4/p1/x": -40.25}}
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "p0",
+    "target": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-",
+    "value": {"x": 22, "y": 11},
+    "edit": {}
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [],
+      "distances": [],
+      "lines": [
+        {
+          "id": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-",
+          "length": 60.25,
+          "p0": {"x": 20.0, "y": 5.0},
+          "p1": {"x": -40.25, "y": 5.0}
+        }
+      ],
+      "degrees_of_freedom": 2,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/3/relations": [], "/items/0/data/cad/nodes/4/p1/x": -20},
+    "sketch": "native-sketch-1",
+    "command": "p1",
+    "target": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-",
+    "value": {"x": -42, "y": 11},
+    "edit": {"set": {"/items/0/data/cad/nodes/4/p1/x": -42.0}}
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [],
+      "distances": [],
+      "lines": [
+        {
+          "id": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-",
+          "length": 62.0,
+          "p0": {"x": 20.0, "y": 5.0},
+          "p1": {"x": -42.0, "y": 5.0}
+        }
+      ],
+      "degrees_of_freedom": 3,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/3/relations": [
+        {
+          "type": "coincident",
+          "id": "corner",
+          "a": {"entityId": "native-entity-1", "point": "p1"},
+          "b": {"entityId": "second", "point": "p1"}
+        }
+      ],
+      "/items/0/data/cad/nodes/4/id": "native-entity-1",
+      "/items/0/data/cad/nodes/4/p0": {"x": -50, "y": 20},
+      "/items/0/data/cad/nodes/4/p1": {"x": 50, "y": 20},
+      "/items/0/data/cad/nodes/5": {
+        "type": "sketchLine",
+        "id": "second",
+        "sketchId": "native-sketch-1",
+        "p0": {"x": 50, "y": 60},
+        "p1": {"x": 50, "y": 20}
+      }
+    },
+    "sketch": "native-sketch-1",
+    "command": "p1",
+    "target": "native-entity-1",
+    "value": {"x": 56, "y": 28},
+    "edit": {
+      "set": {"/items/0/data/cad/nodes/4/p1": {"x": 56.0, "y": 28.0}, "/items/0/data/cad/nodes/5/p1": {"x": 56.0, "y": 28.0}}
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [],
+      "distances": [],
+      "lines": [
+        {"id": "native-entity-1", "length": 106.301458, "p0": {"x": -50.0, "y": 20.0}, "p1": {"x": 56.0, "y": 28.0}},
+        {"id": "second", "length": 32.557641, "p0": {"x": 50.0, "y": 60.0}, "p1": {"x": 56.0, "y": 28.0}}
+      ],
+      "degrees_of_freedom": 6,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/4/p1": {"x": 50, "y": 20}, "/items/0/data/cad/nodes/5/p1": {"x": 50, "y": 20}},
+    "sketch": "native-sketch-1",
+    "command": "p1",
+    "target": "second",
+    "value": {"x": 56, "y": 28},
+    "edit": {
+      "set": {"/items/0/data/cad/nodes/4/p1": {"x": 56.0, "y": 28.0}, "/items/0/data/cad/nodes/5/p1": {"x": 56.0, "y": 28.0}}
+    }
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [],
+      "distances": [],
+      "lines": [
+        {"id": "native-entity-1", "length": 106.301458, "p0": {"x": -50.0, "y": 20.0}, "p1": {"x": 56.0, "y": 28.0}},
+        {"id": "second", "length": 32.557641, "p0": {"x": 50.0, "y": 60.0}, "p1": {"x": 56.0, "y": 28.0}}
+      ],
+      "degrees_of_freedom": 6,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/3/relations": [],
+      "/items/0/data/cad/nodes/4/p1": {"x": 50, "y": 20},
+      "/items/0/data/cad/nodes/5": {
+        "id": "length-1",
+        "type": "sketchConstraint",
+        "sketchId": "native-sketch-1",
+        "constraint": {"type": "lineLength", "entityId": "native-entity-1", "value": 100}
+      }
+    },
+    "sketch": "native-sketch-1",
+    "command": "p1",
+    "target": "native-entity-1",
+    "value": {"x": 74, "y": 25.5},
+    "edit": {"set": {"/items/0/data/cad/nodes/4/p1": {"x": 49.901778, "y": 24.431127}}}
+  },
+  {
+    "sketch": "native-sketch-1",
+    "command": "inspect",
+    "report": {
+      "points": [],
+      "distances": [],
+      "lines": [
+        {
+          "id": "native-entity-1",
+          "length": 100.000001,
+          "p0": {"x": -50.0, "y": 20.0},
+          "p1": {"x": 49.901778, "y": 24.431127}
+        }
+      ],
+      "degrees_of_freedom": 3,
+      "redundant_constraints": []
+    }
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/3/relations": [
+        {
+          "type": "length",
+          "entityId": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-",
+          "id": "native-line-length-1",
+          "value": 60.25
+        },
+        {
+          "id": "pin-end",
+          "type": "fixed",
+          "anchor": {
+            "entityId": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-",
+            "point": "p1"
+          },
+          "position": {"x": -40.25, "y": 5}
+        }
+      ],
+      "/items/0/data/cad/nodes/4/id": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-",
+      "/items/0/data/cad/nodes/4/p0": {"x": 20, "y": 5},
+      "/items/0/data/cad/nodes/4/p1": {"x": -40.25, "y": 5},
+      "/items/0/data/cad/nodes/5/id": "horizontal-1",
+      "/items/0/data/cad/nodes/5/constraint": {
+        "type": "horizontal",
+        "entityId": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-"
+      }
+    },
+    "sketch": "native-sketch-1",
+    "command": "length",
+    "target": "segment-with-a-long-stable-id-segment-with-a-long-stable-id-segment-with-a-long-stable-id-",
+    "value": 66,
+    "reject": "Line end is fixed"
+  }
+]

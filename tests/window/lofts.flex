@@ -1,0 +1,107 @@
+import "../support/window-checks.flex";
+
+fn before_all() {return ui_setup("990x720x24");}
+fn after_all() {return ui_cleanup();}
+
+fn test_loft_profiles_and_moving_support_plane() {
+    let path=tc_path("Two-section loft.pcad");
+    let fixture=ui_fixture("loft-source.pcad");ui_copy(fixture,path);
+    ui_open(path,"Click two rectangle corners",0);
+    ui_click(490,20);
+    ui_verify("First loft profile 1");
+    ui_key("Escape");
+    ui_verify("Loft cancelled");
+    ui_key("9");
+    ui_click(65,55);
+    ui_verify("Sketch 1  |  First loft profile 1");
+    ui_click(300,55);
+    ui_verify("Sketch 3  |  Second loft profile 1");
+    ui_click(65,55);
+    ui_click(300,55);
+    ui_verify("different sketch");
+    ui_key("Tab");
+    ui_verify("Sketch 3  |  Second loft profile 1");
+    ui_shot("loft-profiles.png");
+    ui_click(300,55);
+    ui_verify("Loft created");
+    ui_key("Control_L+z");
+    ui_verify("Sketch 3");
+    ui_key("Control_L+y");
+    ui_verify("|  Solid");
+    ui_save();
+    ui_key("Escape");
+    ui_closed();
+    let expected=ui_revision(tc_load(fixture));let data=tc_get(expected,"items/0/data");
+    let feature=tc_json("{\"id\":\"native-loft-1\",\"name\":\"Loft 1\",\"operation\":\"newBody\",\"profiles\":[{\"profileId\":\"native-sketch-1-profile-1\",\"sketchId\":\"native-sketch-1\"},{\"profileId\":\"native-sketch-3-profile-1\",\"sketchId\":\"native-sketch-3\"}],\"type\":\"loft\"}");
+    j_add(tc_get(data,"cad/nodes"),0,feature);
+    j_add(tc_get(data,"cad/rootNodeIds"),0,j_text("native-loft-1"));
+    j_add(tc_get(data,"tree/orderedNodeIds"),0,j_text("native-loft-1"));
+    tc_expect(tc_document(path),expected,"loft appended after existing geometry");
+    ui_open(path,"selects a dimension",0);
+    ui_key("Control_L+Alt_L+e");
+    ui_verify("Exported");
+    let reference=tc_path("reference-loft.3mf");
+    geo_export(path,reference);
+    geo_compare_packages(ui_suffix(path,".3mf"),reference);
+    let initial=j_integer(tc_row(geo_package(reference),"bodies",1),"volume");
+    ui_key("F2");
+    ui_verify("Set value");
+    ui_type("28.75");
+    ui_key("Return");
+    ui_verify("depth 28.75 mm");
+    ui_save();
+    ui_key("Escape");
+    ui_closed();
+    ui_open(path,"selects a dimension",0);
+    ui_verify("depth 28.75 mm");
+    ui_key("Control_L+Alt_L+e");
+    ui_verify("Exported");
+    geo_export(path,reference);
+    let updated=ui_suffix(path,"-2.3mf");
+    ui_z_bounds(tc_row(geo_package(ui_suffix(path,".3mf")),"bodies",1),0,20);
+    geo_compare_packages(updated,reference);
+    let body=tc_row(geo_package(updated),"bodies",1);
+    ft_eq(geo_bound(body,4),0,"bottom");ft_eq(geo_bound(body,5),28750000,"raised section");
+    let expected_volume=initial*2875/2000;
+    geo_volume(body,expected_volume,expected_volume/100000);
+    ui_key("t");
+    ui_search(75,0);
+    ui_type("loft");
+    ui_click(92,163);
+    ui_verify("Selected Loft 1");
+    ui_click(58,615);
+    ui_verify("Isolated Loft 1");
+    ui_shot("loft-solid.png");
+    ui_key("Escape");
+    ui_closed();
+    return 0;
+}
+
+fn test_joined_loft() {
+    let path=tc_path("Joined loft.pcad");
+    let drawing=tc_load(ui_fixture("loft-source.pcad"));
+    let circle=tc_find(ui_item_nodes(drawing,0),"type","sketchPrimitive");
+    tc_update(j_get(circle,"primitive"),"{\"radius\":14,\"segments\":8}");
+    tc_write(path,j_encode(drawing));
+    ui_open(path,"Click two rectangle corners",0);
+    ui_key("9");
+    ui_key("Tab");
+    ui_key("Return");
+    ui_verify("Sketch 3  |  Second loft profile 1");
+    ui_click(420,55);
+    ui_verify("Loft created");
+    ui_save();
+    ui_key("Escape");
+    ui_closed();
+    tc_fields(tc_one(ui_nodes(path),"type","loft"),"{\"operation\":\"join\"}");
+    ui_open(path,"selects a dimension",0);
+    ui_key("Control_L+Alt_L+e");
+    ui_verify("Exported");
+    let reference=tc_path("reference-joined-loft.3mf");
+    geo_export(path,reference);
+    geo_compare_packages(ui_suffix(path,".3mf"),reference);
+    ft_eq(cg_j_count(j_get(geo_package(reference),"bodies")),1,"one joined body");
+    ui_key("Escape");
+    ui_closed();
+    return 0;
+}

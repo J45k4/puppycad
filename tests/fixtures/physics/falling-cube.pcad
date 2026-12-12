@@ -1,0 +1,108 @@
+{
+  "schema": "puppycad/v4",
+  "version": 4,
+  "name": "FallingCube",
+  "selectedPath": [
+    1
+  ],
+  "items": [
+    {
+      "id": "part-cube",
+      "type": "part",
+      "name": "Cube",
+      "data": {
+        "features": [],
+        "cad": {
+          "rootNodeIds": [
+            "plane-top",
+            "sk-1",
+            "ext-1"
+          ],
+          "nodes": [
+            {
+              "id": "plane-top",
+              "type": "referencePlane",
+              "name": "Top",
+              "plane": "XY"
+            },
+            {
+              "id": "sk-1",
+              "type": "sketch",
+              "name": "Sketch 1",
+              "targetId": "plane-top",
+              "relations": [],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "rect-1",
+              "type": "sketchCornerRectangle",
+              "sketchId": "sk-1",
+              "p0": {
+                "x": -20.0,
+                "y": -20.0
+              },
+              "p1": {
+                "x": 20.0,
+                "y": 20.0
+              }
+            },
+            {
+              "id": "ext-1",
+              "type": "extrude",
+              "name": "Extrude 1",
+              "sketchId": "sk-1",
+              "profileId": "sk-1-profile-1",
+              "operation": "newBody",
+              "depth": 40.0,
+              "symmetric": true,
+              "color": "#e67e22"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "asm-1",
+      "type": "assembly",
+      "name": "Assembly",
+      "data": {
+        "instances": [
+          {
+            "id": "inst-cube",
+            "name": "Cube",
+            "partId": "part-cube",
+            "transform": {
+              "translation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 120.0
+              },
+              "rotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              }
+            }
+          }
+        ],
+        "connectors": [],
+        "mates": [],
+        "actuators": [],
+        "couplings": [],
+        "animations": [
+          {
+            "id": "anim-drop",
+            "name": "Drop",
+            "mode": "physics",
+            "freeBase": true,
+            "durationMs": 600,
+            "dtMs": 2,
+            "iterations": 24,
+            "tracks": []
+          }
+        ]
+      }
+    }
+  ]
+}

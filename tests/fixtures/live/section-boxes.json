@@ -1,0 +1,28 @@
+{
+  "ops": [
+    {"op": "create_part", "name": "BoxA", "color": "#2f6b99"},
+    {"op": "add_sketch", "plane": "Top", "name": "SkA"},
+    {"op": "add_rectangle", "sketch": "SkA", "cx": 0, "cy": 0, "width": 10.0, "height": 10.0},
+    {"op": "extrude", "sketch": "SkA", "profile": 1, "depth": 10.0},
+    {"op": "create_part", "name": "BoxB", "color": "#d66326"},
+    {"op": "add_sketch", "plane": "Top", "name": "SkB"},
+    {"op": "add_rectangle", "sketch": "SkB", "cx": 0, "cy": 0, "width": 10.0, "height": 10.0},
+    {"op": "extrude", "sketch": "SkB", "profile": 1, "depth": 10.0},
+    {
+      "op": "add_mount_interface",
+      "part": "BoxA",
+      "name": "USBC_Plug",
+      "kind": "plug_approach",
+      "origin": [5.0, 0, 5.0],
+      "axis": [1, 0, 0],
+      "uAxis": [0, 1, 0],
+      "size": [12.0, 8.0, 25.0]
+    },
+    {"op": "create_assembly", "name": "ClearAsm"},
+    {"op": "insert_occurrence", "assembly": "ClearAsm", "part": "BoxA", "name": "BoxA", "translation": [0, 0, 0]},
+    {"op": "ground_occurrence", "assembly": "ClearAsm", "instance": "BoxA"},
+    {"op": "set_collision", "assembly": "ClearAsm", "instance": "BoxA", "enabled": true},
+    {"op": "insert_occurrence", "assembly": "ClearAsm", "part": "BoxB", "name": "BoxB", "translation": [15.0, 0, 0]},
+    {"op": "set_collision", "assembly": "ClearAsm", "instance": "BoxB", "enabled": true}
+  ]
+}

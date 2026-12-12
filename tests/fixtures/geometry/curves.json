@@ -1,0 +1,244 @@
+[
+  {
+    "fixture": "segmented-primitives.pcad",
+    "set": {
+      "/items/0/name": "Native splines",
+      "/items/0/data/cad/nodes/3/name": "Spline sketch",
+      "/items/0/data/cad/nodes/4": {
+        "id": "fit-spline",
+        "type": "sketchSpline",
+        "sketchId": "native-sketch-1",
+        "spline": {
+          "id": "fit-spline",
+          "type": "spline",
+          "mode": "fit",
+          "closed": true,
+          "points": [{"x": -120, "y": -40}, {"x": -40, "y": -40}, {"x": -40, "y": 40}, {"x": -120, "y": 40}]
+        }
+      },
+      "/items/0/data/cad/nodes/5": {
+        "id": "control-spline",
+        "type": "sketchSpline",
+        "sketchId": "native-sketch-1",
+        "spline": {
+          "id": "control-spline",
+          "type": "spline",
+          "mode": "control",
+          "closed": false,
+          "points": [{"x": 30, "y": 0}, {"x": 60, "y": -90}, {"x": 90, "y": 90}, {"x": 120, "y": 0}]
+        }
+      },
+      "/items/0/data/cad/nodes/6/id": "curve-solid",
+      "/items/0/data/cad/nodes/6/name": "Curve solid",
+      "/items/0/data/cad/nodes/6/depth": 10,
+      "/items/0/data/cad/rootNodeIds/4": "curve-solid",
+      "/items/0/data/tree/orderedNodeIds/1": "curve-solid"
+    },
+    "format": "3mf",
+    "title": "Native splines",
+    "bodies": [{"name": "Curve solid", "bounds": [-135.0, -25.0, -55.0, 55.0, 0.0, 10.0], "volume": 97590.232818}]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+        {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+        {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+        {
+          "id": "native-sketch-1",
+          "type": "sketch",
+          "name": "Spline sketch",
+          "targetId": "plane-top",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "id": "fit-spline",
+          "type": "sketchSpline",
+          "sketchId": "native-sketch-1",
+          "spline": {
+            "id": "fit-spline",
+            "type": "spline",
+            "mode": "fit",
+            "closed": true,
+            "points": [{"x": -120, "y": -40}, {"x": -40, "y": -40}, {"x": -40, "y": 40}, {"x": -120, "y": 40}],
+            "construction": true
+          }
+        },
+        {
+          "id": "control-spline",
+          "type": "sketchSpline",
+          "sketchId": "native-sketch-1",
+          "spline": {
+            "id": "control-spline",
+            "type": "spline",
+            "mode": "control",
+            "closed": false,
+            "points": [
+              {"x": 0, "y": 0},
+              {"x": 5, "y": 25},
+              {"x": 15, "y": 25},
+              {"x": 20, "y": 0},
+              {"x": 25, "y": -5},
+              {"x": 35, "y": -5},
+              {"x": 40, "y": 0}
+            ]
+          }
+        },
+        {
+          "id": "side-0",
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 40, "y": 0},
+          "p1": {"x": 40, "y": -10}
+        },
+        {
+          "id": "side-1",
+          "type": "sketchLine",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 40, "y": -10},
+          "p1": {"x": 0, "y": -10}
+        },
+        {
+          "type": "sketchLine",
+          "id": "closing-edge",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": -10},
+          "p1": {"x": 0, "y": 0}
+        },
+        {
+          "type": "extrude",
+          "id": "curve-solid",
+          "name": "Curve solid",
+          "sketchId": "native-sketch-1",
+          "profileId": "native-sketch-1-profile-1",
+          "operation": "newBody",
+          "depth": 10
+        }
+      ]
+    },
+    "format": "3mf",
+    "title": "Native splines",
+    "bodies": [{"name": "Curve solid", "bounds": [0.0, 40.0, -10.0, 18.75, 0.0, 10.0], "volume": 6099.678206}]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "name": "Top", "plane": "XY", "type": "referencePlane"},
+        {"id": "plane-front", "name": "Front", "plane": "XZ", "type": "referencePlane"},
+        {"id": "plane-right", "name": "Right", "plane": "YZ", "type": "referencePlane"},
+        {
+          "dimensions": [],
+          "id": "native-sketch-1",
+          "name": "Sketch 1",
+          "relations": [
+            {
+              "a": {"entityId": "native-entity-1", "point": "p1"},
+              "b": {"entityId": "native-entity-2", "point": "p0"},
+              "id": "native-smooth-join-native-entity-2-p0",
+              "type": "smoothJoin"
+            },
+            {
+              "a": {"entityId": "native-entity-2", "point": "p1"},
+              "b": {"entityId": "native-entity-3", "point": "point0"},
+              "id": "native-smooth-join-native-entity-3-point0",
+              "type": "smoothJoin"
+            }
+          ],
+          "targetId": "plane-top",
+          "type": "sketch",
+          "variables": []
+        },
+        {
+          "id": "native-entity-1",
+          "p0": {"x": 0.0, "y": 0.0},
+          "p1": {"x": 40.0, "y": 0.0},
+          "sketchId": "native-sketch-1",
+          "type": "sketchLine"
+        },
+        {
+          "arc": {
+            "center": {"x": 40.0, "y": 20.0},
+            "id": "native-entity-2",
+            "radius": 20.0,
+            "segments": 128,
+            "startAngle": -1.5707963267948966,
+            "sweep": 1.5707963267948966,
+            "type": "arc"
+          },
+          "id": "native-entity-2",
+          "sketchId": "native-sketch-1",
+          "type": "sketchArc"
+        },
+        {
+          "id": "native-entity-3",
+          "sketchId": "native-sketch-1",
+          "spline": {
+            "closed": false,
+            "id": "native-entity-3",
+            "mode": "fit",
+            "points": [{"x": 60.0, "y": 20.0}, {"x": 58.64864730834961, "y": 40.0}, {"x": 51.89189147949219, "y": 60.0}],
+            "type": "spline"
+          },
+          "type": "sketchSpline"
+        },
+        {
+          "type": "sketchLine",
+          "id": "closing-edge",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 51.89189147949219, "y": 60.0},
+          "p1": {"x": 0.0, "y": 0.0}
+        },
+        {
+          "type": "extrude",
+          "id": "curve-solid",
+          "name": "Curve solid",
+          "sketchId": "native-sketch-1",
+          "profileId": "native-sketch-1-profile-1",
+          "operation": "newBody",
+          "depth": 10
+        }
+      ],
+      "/items/0/name": "Tangent arc",
+      "/revision": 1
+    },
+    "format": "3mf",
+    "title": "Tangent arc",
+    "bodies": [{"name": "Curve solid", "bounds": [0.0, 60.0, 0.0, 60.0, 0.0, 10.0], "volume": 18625.893197}]
+  },
+  {
+    "fixture": "segmented-primitives.pcad",
+    "set": {
+      "/items/0/name": "Native splines",
+      "/items/0/data/cad/nodes/3/name": "Spline sketch",
+      "/items/0/data/cad/nodes/4/id": "elliptic",
+      "/items/0/data/cad/nodes/4/primitive": {
+        "type": "ellipticArc",
+        "id": "elliptic",
+        "center": {"x": 10, "y": 20},
+        "width": 80,
+        "height": 30,
+        "rotation": 90,
+        "startAngle": 0,
+        "sweep": -3.141592653589793,
+        "segments": 64
+      },
+      "/items/0/data/cad/nodes/5": {
+        "type": "sketchLine",
+        "id": "closing-edge",
+        "sketchId": "native-sketch-1",
+        "p0": {"x": 10, "y": -20},
+        "p1": {"x": 10, "y": 60}
+      },
+      "/items/0/data/cad/nodes/6/id": "curve-solid",
+      "/items/0/data/cad/nodes/6/name": "Curve solid",
+      "/items/0/data/cad/nodes/6/depth": 10,
+      "/items/0/data/cad/rootNodeIds/4": "curve-solid",
+      "/items/0/data/tree/orderedNodeIds/1": "curve-solid"
+    },
+    "format": "3mf",
+    "title": "Native splines",
+    "bodies": [{"name": "Curve solid", "bounds": [10.0, 25.0, -20.0, 60.0, 0.0, 10.0], "volume": 9409.645294}]
+  }
+]

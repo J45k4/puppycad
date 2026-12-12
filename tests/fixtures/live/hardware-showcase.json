@@ -1,0 +1,78 @@
+{
+  "ops": [
+    {"op": "create_assembly", "name": "HardwareShowcase"},
+    {"op": "set_mesh_budget", "assembly": "HardwareShowcase", "budget": "large"},
+    {
+      "op": "add_hardware",
+      "kind": "screw",
+      "thread": "M3",
+      "lengthMm": 10.0,
+      "name": "M3x10_SHCS",
+      "manufacturer": "McMaster",
+      "part_number": "91290A115",
+      "assembly": "HardwareShowcase",
+      "instanceName": "Screw",
+      "translation": [0, 0, 10]
+    },
+    {
+      "op": "add_hardware",
+      "kind": "shoulder_screw",
+      "headDiaMm": 13.0,
+      "headHeightMm": 5.5,
+      "shoulderDiaMm": 8.0,
+      "shoulderLengthMm": 35.0,
+      "threadDiaMm": 6.0,
+      "threadLengthMm": 10.0,
+      "name": "ISO7379_M6",
+      "manufacturer": "Elesa+Ganter",
+      "part_number": "ISO7379-8-M6-35",
+      "assembly": "HardwareShowcase",
+      "instanceName": "ShoulderScrew",
+      "translation": [25, 0, 45]
+    },
+    {
+      "op": "add_hardware",
+      "kind": "nut",
+      "thread": "M3",
+      "name": "M3_HexNut",
+      "manufacturer": "McMaster",
+      "part_number": "90592A085",
+      "assembly": "HardwareShowcase",
+      "instanceName": "Nut",
+      "translation": [50, 0, 0]
+    },
+    {
+      "op": "add_hardware",
+      "kind": "spacer",
+      "odMm": 6.0,
+      "idMm": 3.2,
+      "lengthMm": 15.0,
+      "hex": true,
+      "name": "M3_15mm_Standoff",
+      "manufacturer": "Wurth",
+      "part_number": "970150365",
+      "assembly": "HardwareShowcase",
+      "instanceName": "Standoff",
+      "translation": [75, 0, 0]
+    },
+    {
+      "op": "add_hardware",
+      "kind": "bearing",
+      "preset": "688-2RS",
+      "manufacturer": "EZO",
+      "part_number": "688-2RS",
+      "assembly": "HardwareShowcase",
+      "instanceName": "Bearing",
+      "translation": [100, 0, 0]
+    },
+    {
+      "op": "add_hardware",
+      "kind": "hub",
+      "preset": "Pololu2693",
+      "assembly": "HardwareShowcase",
+      "instanceName": "Hub",
+      "translation": [132, 0, 0]
+    }
+  ],
+  "fit": true
+}

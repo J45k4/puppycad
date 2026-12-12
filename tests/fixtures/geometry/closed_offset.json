@@ -1,0 +1,436 @@
+[
+  {
+    "fixture": "extruded-rectangle.pcad",
+    "set": {
+      "/items/0/name": "Offsets",
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+        {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+        {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+        {
+          "id": "native-sketch-1",
+          "type": "sketch",
+          "name": "Offset sketch",
+          "targetId": "plane-top",
+          "relations": [
+            {
+              "id": "offset-chain-1",
+              "type": "offsetChain",
+              "closed": true,
+              "value": 5,
+              "side": -1,
+              "sources": [
+                {"entityId": "source-0", "reversed": false},
+                {"entityId": "source-1", "reversed": true},
+                {"entityId": "source-2", "reversed": false},
+                {"entityId": "source-3", "reversed": true}
+              ],
+              "targets": ["copy-0", "copy-1", "copy-2", "copy-3"]
+            }
+          ],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "type": "sketchLine",
+          "id": "source-0",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 0},
+          "p1": {"x": 30, "y": 0}
+        },
+        {
+          "type": "sketchLine",
+          "id": "copy-0",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": -5, "y": -5},
+          "p1": {"x": 35, "y": -5}
+        },
+        {
+          "type": "sketchLine",
+          "id": "source-1",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 30, "y": 20},
+          "p1": {"x": 30, "y": 0}
+        },
+        {
+          "type": "sketchLine",
+          "id": "copy-1",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 35, "y": -5},
+          "p1": {"x": 35, "y": 25}
+        },
+        {
+          "type": "sketchLine",
+          "id": "source-2",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 30, "y": 20},
+          "p1": {"x": 0, "y": 20}
+        },
+        {
+          "type": "sketchLine",
+          "id": "copy-2",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 35, "y": 25},
+          "p1": {"x": -5, "y": 25}
+        },
+        {
+          "type": "sketchLine",
+          "id": "source-3",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 0},
+          "p1": {"x": 0, "y": 20}
+        },
+        {
+          "type": "sketchLine",
+          "id": "copy-3",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": -5, "y": 25},
+          "p1": {"x": -5, "y": -5}
+        },
+        {
+          "type": "extrude",
+          "id": "rim",
+          "name": "Rim",
+          "sketchId": "native-sketch-1",
+          "profileId": "native-sketch-1-profile-1",
+          "operation": "newBody",
+          "depth": 10
+        }
+      ],
+      "/items/0/data/cad/rootNodeIds/4": "rim",
+      "/items/0/data/tree/orderedNodeIds/1": "rim"
+    },
+    "format": "3mf",
+    "title": "Offsets",
+    "bodies": [{"name": "Rim", "bounds": [-5.0, 35.0, -5.0, 25.0, 0.0, 10.0], "volume": 6000.0}]
+  },
+  {
+    "set": {"/items/0/data/cad/nodes/3/relations/0/sources/1/reversed": false},
+    "format": "3mf",
+    "reject": "Offset chain source endpoints are disconnected"
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+        {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+        {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+        {
+          "id": "native-sketch-1",
+          "type": "sketch",
+          "name": "Offset sketch",
+          "targetId": "plane-top",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "type": "sketchLine",
+          "id": "source-0",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 0},
+          "p1": {"x": 30, "y": 0}
+        },
+        {
+          "type": "sketchLine",
+          "id": "source-1",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 30, "y": 20},
+          "p1": {"x": 30, "y": 0}
+        },
+        {
+          "type": "sketchLine",
+          "id": "source-2",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 30, "y": 20},
+          "p1": {"x": 0, "y": 20}
+        },
+        {
+          "type": "sketchLine",
+          "id": "source-3",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 0},
+          "p1": {"x": 0, "y": 20}
+        },
+        {
+          "type": "extrude",
+          "id": "rim",
+          "name": "Rim",
+          "sketchId": "native-sketch-1",
+          "profileId": "native-sketch-1-profile-1",
+          "operation": "newBody",
+          "depth": 10
+        }
+      ]
+    },
+    "sketch": "native-sketch-1",
+    "command": "offset",
+    "target": "source-2",
+    "value": "5",
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes": [
+          {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+          {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+          {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+          {
+            "id": "native-sketch-1",
+            "type": "sketch",
+            "name": "Offset sketch",
+            "targetId": "plane-top",
+            "relations": [
+              {
+                "type": "offsetChain",
+                "sources": [
+                  {"entityId": "source-0", "reversed": false},
+                  {"entityId": "source-1", "reversed": true},
+                  {"entityId": "source-2", "reversed": false},
+                  {"entityId": "source-3", "reversed": true}
+                ],
+                "closed": true,
+                "side": -1,
+                "targets": ["native-entity-1", "native-entity-2", "native-entity-3", "native-entity-4"],
+                "id": "offset-chain-1",
+                "value": 5.0
+              }
+            ],
+            "variables": [],
+            "dimensions": []
+          },
+          {
+            "type": "sketchLine",
+            "id": "source-0",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 0, "y": 0},
+            "p1": {"x": 30, "y": 0}
+          },
+          {
+            "type": "sketchLine",
+            "id": "source-1",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 30, "y": 20},
+            "p1": {"x": 30, "y": 0}
+          },
+          {
+            "type": "sketchLine",
+            "id": "source-2",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 30, "y": 20},
+            "p1": {"x": 0, "y": 20}
+          },
+          {
+            "type": "sketchLine",
+            "id": "source-3",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 0, "y": 0},
+            "p1": {"x": 0, "y": 20}
+          },
+          {
+            "type": "extrude",
+            "id": "rim",
+            "name": "Rim",
+            "sketchId": "native-sketch-1",
+            "profileId": "native-sketch-1-profile-1",
+            "operation": "newBody",
+            "depth": 10
+          },
+          {
+            "type": "sketchLine",
+            "id": "native-entity-1",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": -5.0, "y": -5.0},
+            "p1": {"x": 35.0, "y": -5.0}
+          },
+          {
+            "type": "sketchLine",
+            "id": "native-entity-2",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 35.0, "y": -5.0},
+            "p1": {"x": 35.0, "y": 25.0}
+          },
+          {
+            "type": "sketchLine",
+            "id": "native-entity-3",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 35.0, "y": 25.0},
+            "p1": {"x": -5.0, "y": 25.0}
+          },
+          {
+            "type": "sketchLine",
+            "id": "native-entity-4",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": -5.0, "y": 25.0},
+            "p1": {"x": -5.0, "y": -5.0}
+          }
+        ]
+      }
+    }
+  },
+  {
+    "format": "3mf",
+    "title": "Offsets",
+    "bodies": [{"name": "Rim", "bounds": [-5.0, 35.0, -5.0, 25.0, 0.0, 10.0], "volume": 6000.0}]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes": [
+        {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+        {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+        {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+        {
+          "id": "native-sketch-1",
+          "type": "sketch",
+          "name": "Offset sketch",
+          "targetId": "plane-top",
+          "relations": [],
+          "variables": [],
+          "dimensions": []
+        },
+        {
+          "type": "sketchLine",
+          "id": "source-0",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 30, "y": 0},
+          "p1": {"x": 0, "y": 0}
+        },
+        {
+          "type": "sketchLine",
+          "id": "source-1",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 30, "y": 20},
+          "p1": {"x": 30, "y": 0}
+        },
+        {
+          "type": "sketchLine",
+          "id": "source-2",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 30, "y": 20},
+          "p1": {"x": 0, "y": 20}
+        },
+        {
+          "type": "sketchLine",
+          "id": "source-3",
+          "sketchId": "native-sketch-1",
+          "p0": {"x": 0, "y": 0},
+          "p1": {"x": 0, "y": 20}
+        },
+        {
+          "type": "extrude",
+          "id": "rim",
+          "name": "Rim",
+          "sketchId": "native-sketch-1",
+          "profileId": "native-sketch-1-profile-1",
+          "operation": "newBody",
+          "depth": 10
+        }
+      ]
+    },
+    "sketch": "native-sketch-1",
+    "command": "offset",
+    "target": "source-2",
+    "value": "5",
+    "edit": {
+      "set": {
+        "/items/0/data/cad/nodes": [
+          {"id": "plane-top", "type": "referencePlane", "name": "Top", "plane": "XY"},
+          {"id": "plane-front", "type": "referencePlane", "name": "Front", "plane": "XZ"},
+          {"id": "plane-right", "type": "referencePlane", "name": "Right", "plane": "YZ"},
+          {
+            "id": "native-sketch-1",
+            "type": "sketch",
+            "name": "Offset sketch",
+            "targetId": "plane-top",
+            "relations": [
+              {
+                "type": "offsetChain",
+                "sources": [
+                  {"entityId": "source-0", "reversed": false},
+                  {"entityId": "source-3", "reversed": false},
+                  {"entityId": "source-2", "reversed": true},
+                  {"entityId": "source-1", "reversed": false}
+                ],
+                "closed": true,
+                "side": 1,
+                "targets": ["native-entity-1", "native-entity-2", "native-entity-3", "native-entity-4"],
+                "id": "offset-chain-1",
+                "value": 5.0
+              }
+            ],
+            "variables": [],
+            "dimensions": []
+          },
+          {
+            "type": "sketchLine",
+            "id": "source-0",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 30, "y": 0},
+            "p1": {"x": 0, "y": 0}
+          },
+          {
+            "type": "sketchLine",
+            "id": "source-1",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 30, "y": 20},
+            "p1": {"x": 30, "y": 0}
+          },
+          {
+            "type": "sketchLine",
+            "id": "source-2",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 30, "y": 20},
+            "p1": {"x": 0, "y": 20}
+          },
+          {
+            "type": "sketchLine",
+            "id": "source-3",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 0, "y": 0},
+            "p1": {"x": 0, "y": 20}
+          },
+          {
+            "type": "extrude",
+            "id": "rim",
+            "name": "Rim",
+            "sketchId": "native-sketch-1",
+            "profileId": "native-sketch-1-profile-1",
+            "operation": "newBody",
+            "depth": 10
+          },
+          {
+            "type": "sketchLine",
+            "id": "native-entity-1",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 35.0, "y": -5.0},
+            "p1": {"x": -5.0, "y": -5.0}
+          },
+          {
+            "type": "sketchLine",
+            "id": "native-entity-2",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": -5.0, "y": -5.0},
+            "p1": {"x": -5.0, "y": 25.0}
+          },
+          {
+            "type": "sketchLine",
+            "id": "native-entity-3",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": -5.0, "y": 25.0},
+            "p1": {"x": 35.0, "y": 25.0}
+          },
+          {
+            "type": "sketchLine",
+            "id": "native-entity-4",
+            "sketchId": "native-sketch-1",
+            "p0": {"x": 35.0, "y": 25.0},
+            "p1": {"x": 35.0, "y": -5.0}
+          }
+        ]
+      }
+    }
+  },
+  {
+    "format": "3mf",
+    "title": "Offsets",
+    "bodies": [{"name": "Rim", "bounds": [-5.0, 35.0, -5.0, 25.0, 0.0, 10.0], "volume": 6000.0}]
+  }
+]

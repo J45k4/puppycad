@@ -1,0 +1,15 @@
+{
+  "save": true,
+  "ops": [
+    {
+      "op": "add_coupling",
+      "name": "GearMesh",
+      "type": "gear",
+      "master": "JointA",
+      "slave": "JointB",
+      "ratio": -1.0,
+      "offsetDeg": 0.0
+    },
+    {"op": "drive_mate", "mate": "JointA", "angle": 25.0}
+  ]
+}
