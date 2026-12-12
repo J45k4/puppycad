@@ -3,7 +3,7 @@
 The editor opens a single `.pcad` or `.json` file in PuppyCAD v4 or Biscuit standalone schema version 1 per window on Linux, or in the browser via WebAssembly (`--target wasm32`) on **WebGPU** or **WebGL2** (`?backend=webgpu` / `?backend=webgl2`). Its shared 3D viewport primitives, backend-neutral render state/draw APIs, and typed SetaScript (`.seta`) shaders (compiled to GLSL 450, GLSL ES 300, and WGSL) live upstream in Flexscript's `libs/render/`, leaving zero raw OpenGL or inline GLSL in `src/`.
 
 For agents and documentation, PuppyCAD also supports **clean GUI-free 3D capture and animation recording** with toggleable overlays (`--clean`, `--studio`, `--grid`, `--planes` / `--no-planes`, `--sketches` / `--no-sketches`, `--dims`) via:
-- Standalone CLI: `puppycad --project FILE status|inspect|query|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]` and `puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]` (renders headlessly via `libEGL.so.1` surfaceless pbuffer with no Xvfb/SDL required; pass `--window` to open a visible window or `--width`/`--height` to set dimensions).
+- Standalone CLI: `puppycad --project FILE status|inspect|query|check-requirements|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]` and `puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]` (renders headlessly via `libEGL.so.1` surfaceless pbuffer with no Xvfb/SDL required; pass `--window` to open a visible window or `--width`/`--height` to set dimensions).
 - Live bridge & MCP: `puppycad --live screenshot` / `--live record` and MCP tools `cad_screenshot` / `cad_record` (supporting turntable yaw sweeps and assembly motion clips via `--animation NAME`).
 - Browser menu: **Capture 3D → PNG** and **Turntable (.webm)** in the top-right menu.
 Use `./run.sh drawing.pcad` to build and open a file, or `./run.sh` to open
@@ -752,6 +752,9 @@ Use `puppycad --project FILE <subcommand>` to inspect, query, edit, simulate, ex
 ```bash
 puppycad --project model.pcad status
 puppycad --project model.pcad query --bom --pcb
+puppycad --project model.pcad query --bom-usage --assembly Vehicle
+puppycad --validate-requirements product.requirements.json
+puppycad --project model.pcad check-requirements product.requirements.json
 puppycad --project model.pcad apply '[{"op":"set_appearance","target":"Base","material":"aluminum"}]'
 puppycad --project model.pcad render preview.png --yaw 35 --pitch 22 --zoom 95 --width 1280 --height 800
 ```
@@ -785,7 +788,9 @@ Clips with `"mode": "physics"` (or `--physics` passed to `--render` / `--live re
 
 ### MCP Server (`puppycad --mcp`)
 
-PuppyCAD includes a built-in native Flexscript stdio MCP server (`puppycad --mcp [--socket PATH]`) with zero runtime dependencies, exposing 8 tools (`cad_status`, `cad_inspect` with `summary`, `cad_query` with `include_edges`/`include_faces`, `cad_measure`, `cad_apply`, `cad_set_doc`, `cad_screenshot` with preset or custom camera params and streamed inline base64 PNGs, and `cad_export` with `mode` and `--assembly`). Point any MCP client (Claude, Codex, Antigravity) directly at the native binary:
+The native Flexscript stdio MCP server connects to the live GUI with `puppycad --mcp [--socket PATH]`. Use `cad_status`, `cad_inspect`, `cad_query`, `cad_check_requirements`, `cad_measure`, `cad_apply`, `cad_set_doc`, `cad_screenshot`, `cad_record`, and `cad_export`. Server mode also supports `cad_catalog_list` and `cad_catalog_open`.
+
+Add `--requirements FILE` to pin [product acceptance rules](product-requirements.md) for the session. Call `cad_check_requirements` to read the pinned rules and check the current assembly. Each successful `cad_apply` and `cad_set_doc` includes a fresh `requirements` report. The design has met the rules only when `requirements.passed` is true. Without a pinned file, pass the rules object to `cad_check_requirements` explicitly.
 
 ```json
 {
@@ -794,7 +799,7 @@ PuppyCAD includes a built-in native Flexscript stdio MCP server (`puppycad --mcp
 }
 ```
 
-(`mcp/puppycad_mcp.py` also provides an equivalent zero-dependency Python 3 stdio MCP server.)
+The local Python 3 bridge in `mcp/puppycad_mcp.py` also supports `--requirements FILE`. It uses the native executable to validate the file at startup.
 
 ## File operations and tests
 
@@ -1013,6 +1018,7 @@ PuppyCAD provides a unified Bill of Materials (`src/bom.flex`) across both nativ
 - **Smart Aggregation**: Counts assembly occurrences per part, deduplicates synced `pcbBoardId` parts against their PCB board line and actuator-linked STEP models, collapses components on `purchased` boards, groups identical actuators by MPN/model and identical electrical parts by value/footprint/MPN, and computes `purchasing_identity` (`"declared"` vs `"unresolved"`) plus integer-cent unit and extended totals.
 - **Interactive BOM View (`BOM` toolbar pill / Design tree `BOM` row)**: Opens a full-viewport table with **All / Mech / Elec / Hardware** filters, color-coded kind badges, sourcing status, cost summary footer, **Make/Buy** toggle, **+ Item**, **Show** (cross-navigates to 3D Part / PCB / Circuit), and one-click **Export CSV**.
 - **CLI, Exports & MCP APIs**:
+  - `cad_query(include_bom_usage=true, optional assembly)` and `puppycad --live query --bom-usage` report [unassigned items and mismatched quantities](product-requirements.md#bom-usage).
   - `cad_query(include_bom=true, optional assembly)` and `puppycad --live query --bom` return the full structured `puppycad-bom-1` report.
   - `cad_apply` supports `set_bom_meta`, `add_bom_item`, `remove_bom_item`, `open_bom` (`filter`: `"all"` | `"mech"` | `"elec"` | `"hardware"`), and optional sourcing fields directly on `add_component`.
   - `--export` / `cad_export` supports `.bom.csv`, `.csv`, and `.bom.json` for both native v4 and Studio `.pcad` files.
@@ -1032,7 +1038,8 @@ PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check e
 - **Interactive MRC Visualizer (`MRC` toolbar pill, `src/mrc-viz.flex`)**: Opens a split-pane mechanical diagnostics & netlist workspace with 7 tabs (**All / Err / Conns / Cols / Joints / Graph / Rules**), **Sweep Joints** toggle, **Back to 3D**, live 2D cross-section joint stack-up blueprints in the right-hand inspector (`bearing_pivot`, `clevis_pin`, `bushing_pivot`, `shoulder_bolt`, `servo_direct`, `print_in_place`, `living_hinge`, and rigid joints), an interactive pannable 2D **Machine Netlist Graph** (`Kinematic` / `All Nodes` modes), and clickable live rule toggles & tolerance steppers in **Rules**.
 - **Live Coupled Assembly Dragging (`src/viewport-input.flex`, `src/couplings.flex`, `src/coupled-drag.flex`)**: Dragging any revolute-mated part in the 3D viewport—including passive/slave coupled joints (such as `GripperJawL`) and `four_bar` coupler links (`AckermannTieRod`)—resolves its hinge (redirecting coupler links to their input crank) and live-animates the full `gear` / `four_bar` mechanism in real time on the GPU via per-occurrence finite-pole rigid shader transforms with physical reach, toggle, and actuator `commandRange` stops (5-step bisection), committing a single solved pose on release while blocking free 3D translation of any part constrained to the grounded assembly.
 - **CLI & MCP APIs**:
-  - `cad_query(include_mrc=true, sweep_joints=true|false, optional animation, optional samples)` and `puppycad --project FILE query --mrc [--sweep] [--samples N]` (or `--live query --mrc`) return the structured MRC report (`status`, `errorCount`, `warningCount`, `checkedConnections`, `passedConnections`, `checkedPairs`, `collisionCount` with per-collision `overlapMm`/`overlapBoxMm`, `floatingCount`, `floating[]` physical-contact BFS gaps for parts > `maxContactGapMm` from grounded chassis, `issues[]`, `connections[]`, `collisions[]`, `rules`, `jointTypes[]`, `graph`).
+  - `cad_query(include_mrc=true, sweep_joints=true|false, optional animation, optional samples)` and `puppycad --project FILE query --mrc [--sweep] [--animation NAME] [--samples N]` (or `--live query --mrc`) return the structured MRC report (`status`, `errorCount`, `warningCount`, `checkedConnections`, `passedConnections`, `checkedPairs`, `collisionCount` with per-collision `overlapMm`/`overlapBoxMm`, `floatingCount`, `floating[]` physical-contact BFS gaps for parts > `maxContactGapMm` from grounded chassis, `issues[]`, `connections[]`, `collisions[]`, `rules`, `jointTypes[]`, `graph`).
+  - Use `--sweep` to sample limited revolute and prismatic mates. Slider travel is in millimetres along connector A’s local Z axis. Add `--animation NAME` to check a clip. The report includes `sweepSamples`, the total number of evaluated positions. Unsolved positions produce a `sweep_failed` error. Each sample shares the static meshes and retains only its diagnostics for the final report.
   - `puppycad --project FILE render OUT.png --mrc-overlay` renders a visual defect overlay coloring colliding parts red, floating/disconnected parts yellow, both orange, and clean connected parts slate.
   - `cad_measure(mesh=true)` performs an exact BVH triangle-mesh overlap scan across assembly instances (`overlapCount`, `overlaps[]`).
   - `cad_apply` supports `set_mech_rules`, `add_mount_interface`, `remove_mount_interface`, `add_mech_connection`, `remove_mech_connection`, `add_joint_type`, `remove_joint_type`, and `open_mrc` (`filter`: `"all"` | `"errors"` | `"conns"` | `"collisions"` | `"joints"` | `"graph"` | `"rules"`, `graph_mode`: `"kinematic"` | `"all"`, `select`, `sweep_joints`).

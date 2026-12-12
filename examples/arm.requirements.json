@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "assembly": "Arm assembly",
+  "rules": [
+    {
+      "id": "links.installed",
+      "type": "present",
+      "instances": ["Base", "Upper arm", "Forearm"]
+    },
+    {
+      "id": "elbow.travel",
+      "type": "rotation",
+      "target": "Forearm",
+      "axis": "Z",
+      "homeDeg": 30,
+      "rangeDeg": [-90, 90],
+      "maxStepDeg": 10,
+      "stationary": ["Base", "Upper arm"]
+    }
+  ]
+}

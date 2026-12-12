@@ -360,16 +360,20 @@ fn puppy_capture_record_frames(project,req) {
             }else {cg_error=0;}
             m_reset(frame_mark);
         }else if clip {
+            // A solved assembly and its mesh are temporary, just like the
+            // physics mesh above. Keep the uploaded geometry only.
+            let frame_mark=m_mark();cg_begin();
             let t_ms=dur*i/(frames-1);
             let posed=puppy_motion_eval_project(project,clip,t_ms,1);
             if posed {
                 let mesh=cad_project_mesh(posed);
                 if mesh && !j_get(mesh,"error") {
                     puppy_keep_camera=1;
-                    puppy_upload(posed,mesh);
+                    ok=puppy_upload(posed,mesh);
                     puppy_keep_camera=0;
-                }else {cg_error=0;}
-            }else {cg_error=0;}
+                }else {ok=0;}
+            }else {ok=0;}
+            m_reset(frame_mark);cg_begin();
         }
         if yaw_span && i>0 {
             m_copy(puppy_cam_basis,start_basis,72);

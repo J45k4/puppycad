@@ -127,6 +127,7 @@ else
     mv "$stage/puppycad" "$output/puppycad"
     if [[ ${1:-build} == test ]]; then
         python3 tests/project.py
+        python3 tests/requirements.py
         python3 tests/large_assembly.py
         python3 tests/window.py
     fi

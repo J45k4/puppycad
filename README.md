@@ -35,6 +35,25 @@ workdir/flexscript/puppycad --simulate model.pcad --animation PhysicsDrive --dur
 
 Run `./build.sh test` for the model regressions and the headless Xvfb window suite, `python3 tests/capture_render.py` for clean 3D render + turntable GIF checks, and `python3 tests/physics_sim.py` for rigid-body physics simulation checks.
 
+## Product requirements for agents
+
+Write [product rules](docs/product-requirements.md) before the first sketch.
+An agent can check each candidate, edit the failing parts, and repeat until
+every rule passes. Rules can require parts to exist, exercise rotation and
+return travel, run mechanical checks, and account for every BOM unit.
+
+```sh
+cad=workdir/flexscript/puppycad
+"$cad" --validate-requirements examples/arm.requirements.json
+"$cad" --project tests/fixtures/assembly.pcad check-requirements examples/arm.requirements.json
+"$cad" --project tests/fixtures/assembly.pcad query --bom-usage
+```
+
+Start the agent's MCP server with `--mcp --requirements product.requirements.json`
+to hold the criteria fixed and get a new report with every successful edit batch.
+See [the OpenCar example](examples/opencar.requirements.json) for separate checks
+of steering, rolling, door travel, and the parts that should move together.
+
 ## WebAssembly, WebGPU / WebGL2 & FlexDB Server
 
 PuppyCAD also compiles to WebAssembly (`--target wasm32`) and runs in the browser on **WebGPU** (default when supported) or **WebGL2**, using SetaScript shaders compiled to WGSL / GLSL ES 300 in Flexscript's `libs/render/` (with zero raw OpenGL or inline GLSL in PuppyCAD `src/`). It includes dual storage (**Browser IndexedDB** for offline local projects and **Server FlexDB** via the native Flexscript HTTP server):

@@ -4,6 +4,7 @@
 Speaks MCP (JSON-RPC 2.0 over stdio) and forwards commands to the running PuppyCAD
 local Unix domain socket (auto-discovered via PUPPYCAD_LIVE_SOCK or /tmp/puppycad-active.json).
 """
+import argparse
 import base64
 import json
 import os
@@ -35,7 +36,7 @@ def live_rpc(payload: dict) -> dict:
     sock_path = discover_socket()
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(15.0)
+            s.settimeout(120.0 if "requirements" in payload else 15.0)
             s.connect(sock_path)
             s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
             s.shutdown(socket.SHUT_WR)
@@ -81,6 +82,7 @@ TOOLS = [
                 "include_netlist": {"type": "boolean", "description": "Optional: include the electrical netlist and live ERC diagnostic report."},
                 "include_pcb": {"type": "boolean", "description": "Optional: include PCB boards and live DRC diagnostic report."},
                 "include_bom": {"type": "boolean", "description": "Optional: include the structured Bill of Materials (mechanical parts, actuators/smart servos, PCBs, electrical components, hardware)."},
+                "include_bom_usage": {"type": "boolean", "description": "Report unused BOM items, mismatched quantities and invalid allocations. Omit assembly for unusedInProject across all assemblies."},
                 "include_mrc": {"type": "boolean", "description": "Optional: include mechanical connection spec and live MRC-L/MRC-P verification report."},
                 "sweep_joints": {"type": "boolean", "description": "Optional (with include_mrc): sweep all limited revolute/prismatic mates for BVH mesh collisions."},
                 "board": {"type": "string", "description": "Optional PCB board ID or name for DRC."},
@@ -88,6 +90,30 @@ TOOLS = [
                 "animation": {"type": "string", "description": "Optional (with include_mrc): animation clip name to sweep for BVH mesh collisions."},
                 "samples": {"type": "integer", "description": "Optional (with include_mrc): sample count per swept joint or animation."},
             },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "cad_check_requirements",
+        "description": "Check the current assembly against independent version 1 product rules (present, rotation, mechanical, bomUsage). Read only. Fix failing IDs via cad_apply and rerun the same rules until passed is true. An ok response alone does not mean the design passed.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "requirements": {
+                    "type": "object",
+                    "required": ["version", "assembly", "rules"],
+                    "properties": {
+                        "version": {"type": "integer", "enum": [1]},
+                        "assembly": {"type": "string"},
+                        "rules": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {"type": "object", "required": ["id", "type"]},
+                        },
+                    },
+                },
+            },
+            "required": ["requirements"],
             "additionalProperties": False,
         },
     },
@@ -203,7 +229,7 @@ TOOLS = [
 ]
 
 
-def handle_tool_call(name: str, args: dict) -> dict:
+def handle_tool_call(name: str, args: dict, pinned: dict | None = None) -> dict:
     if name == "cad_status":
         res = live_rpc({"cmd": "status"})
         return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}], "isError": not res.get("ok")}
@@ -212,6 +238,10 @@ def handle_tool_call(name: str, args: dict) -> dict:
         if args.get("summary"):
             payload["summary"] = True
         res = live_rpc(payload)
+        return {"content": [{"type": "text", "text": json.dumps(res)}], "isError": not res.get("ok")}
+    if name == "cad_check_requirements":
+        res = live_rpc({"cmd": "check_requirements", "requirements": pinned or args.get("requirements"),
+                        "includeSpec": pinned is not None})
         return {"content": [{"type": "text", "text": json.dumps(res)}], "isError": not res.get("ok")}
     if name == "cad_query":
         payload = {"cmd": "query"}
@@ -225,6 +255,8 @@ def handle_tool_call(name: str, args: dict) -> dict:
             payload["include_pcb"] = True
         if args.get("include_bom"):
             payload["include_bom"] = True
+        if args.get("include_bom_usage"):
+            payload["include_bom_usage"] = True
         if args.get("include_mrc"):
             payload["include_mrc"] = True
         if args.get("sweep_joints"):
@@ -277,6 +309,8 @@ def handle_tool_call(name: str, args: dict) -> dict:
         return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}], "isError": not res.get("ok")}
     if name == "cad_apply":
         payload = {"cmd": "apply", "ops": args.get("ops", [])}
+        if pinned:
+            payload["requirements"] = pinned
         if args.get("fit"):
             payload["fit"] = True
         if args.get("save"):
@@ -285,6 +319,8 @@ def handle_tool_call(name: str, args: dict) -> dict:
         return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}], "isError": not res.get("ok")}
     if name == "cad_set_doc":
         payload = {"cmd": "set_doc", "document": args["document"]}
+        if pinned:
+            payload["requirements"] = pinned
         if args.get("fit"):
             payload["fit"] = True
         if args.get("save"):
@@ -344,6 +380,22 @@ def write_msg(msg: dict) -> None:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--requirements", type=Path, help="Pin product rules for each edit")
+    path = parser.parse_args().requirements
+    pinned = None
+    if path:
+        try:
+            raw = path.read_bytes()
+            checked = subprocess.run([PUPPYCAD_BIN, "--validate-requirements", "-"], input=raw, capture_output=True)
+        except OSError as exc:
+            parser.error(str(exc))
+        if checked.returncode:
+            parser.error((checked.stdout or checked.stderr).decode(errors="replace"))
+        pinned = json.loads(raw)
+        tool = next(t for t in TOOLS if t["name"] == "cad_check_requirements")
+        tool["inputSchema"] = {"type": "object", "properties": {}, "additionalProperties": False}
+        tool["description"] = "Read the product rules pinned at startup and check them against the current assembly. After each edit, inspect requirements.passed and resolve the remaining failures."
     for raw in sys.stdin:
         line = raw.strip()
         if not line:
@@ -364,10 +416,16 @@ def main() -> int:
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "puppycad-mcp", "version": "0.1.0"},
                 }
+                if pinned:
+                    result["instructions"] = "Call cad_check_requirements before designing. Keep its rules fixed. After each batch of edits, inspect requirements.results and repair the failing IDs. Repeat until requirements.passed is true. Recheck the final design. If blocked, report unmet IDs and evidence."
             elif method == "tools/list":
                 result = {"tools": TOOLS}
             elif method == "tools/call":
-                result = handle_tool_call(params.get("name", ""), params.get("arguments") or {})
+                name = params.get("name", "")
+                args = params.get("arguments") or {}
+                if pinned and name in ("cad_check_requirements", "cad_apply", "cad_set_doc") and "requirements" in args:
+                    raise ValueError("This session has pinned product requirements")
+                result = handle_tool_call(name, args, pinned)
             elif method == "ping":
                 result = {}
             else:

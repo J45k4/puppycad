@@ -305,9 +305,10 @@ fn puppy_remote_exec_json(cmd,args) {
         return j_encode(puppy_live_cmd_inspect(doc,args));
     }
 
-    if m_eq(cmd,"query") {
+    if m_eq(cmd,"query") || m_eq(cmd,"check_requirements") {
         let doc=puppy_remote_fetch_doc(puppy_remote_slug);
         if !doc {return j_encode(puppy_live_err(cg_error));}
+        if m_eq(cmd,"check_requirements") {return j_encode(puppy_req_report(doc,args));}
         return j_encode(puppy_live_cmd_query(doc,args));
     }
 
@@ -354,6 +355,7 @@ fn puppy_remote_exec_json(cmd,args) {
         cg_j_int(out,"revision",puppy_remote_last_rev);
         cg_j_text(out,"label",lbl);
         if load64(flags+48) {cg_j_text(out,"lastCreatedId",load64(flags+48));}
+        if j_get(args,"requirements") {j_add(out,"requirements",puppy_req_report(doc,args));}
         return j_encode(out);
     }
 
@@ -367,6 +369,7 @@ fn puppy_remote_exec_json(cmd,args) {
         let out=puppy_live_ok();
         cg_j_text(out,"project",puppy_remote_slug);
         cg_j_int(out,"revision",puppy_remote_last_rev);
+        if j_get(args,"requirements") {j_add(out,"requirements",puppy_req_report(staged,args));}
         return j_encode(out);
     }
 
@@ -380,6 +383,7 @@ fn puppy_remote_mcp_call(id_json,name,args) {
     else if m_eq(name,"cad_catalog_open") {resp=puppy_remote_exec_json("catalog_open",args);}
     else if m_eq(name,"cad_status") {resp=puppy_remote_exec_json("status",args);}
     else if m_eq(name,"cad_inspect") {resp=puppy_remote_exec_json("inspect",args);}
+    else if m_eq(name,"cad_check_requirements") {resp=puppy_remote_exec_json("check_requirements",args);}
     else if m_eq(name,"cad_query") {resp=puppy_remote_exec_json("query",args);}
     else if m_eq(name,"cad_measure") {resp=puppy_remote_exec_json("measure",args);}
     else if m_eq(name,"cad_apply") {resp=puppy_remote_exec_json("apply",args);}
@@ -407,18 +411,14 @@ fn puppy_remote_live_cli(server,slug,author,sub,argc,argv,idx) {
     if m_eq(sub,"catalog") {
         cmd="catalog_list";
         if idx+1<argc {cg_j_text(args,"q",load64(argv+(idx+1)*8));}
+    }else if m_eq(sub,"check-requirements") {
+        if argc!=idx+2 {return puppy_req_cli_invalid("Expected one requirements file");}
+        let spec=puppy_req_input(load64(argv+(idx+1)*8));
+        let valid=puppy_req_validate(spec);
+        if !j_value(j_get(valid,"ok")) {return puppy_req_cli_invalid(j_string(valid,"error"));}
+        cmd="check_requirements";j_add(args,"requirements",spec);
     }else if m_eq(sub,"query") {
-        let qi=idx+1;
-        while qi<argc {
-            let qa=load64(argv+qi*8);
-            if m_eq(qa,"--netlist") {j_add(args,"include_netlist",j_new(5,1));}
-            else if m_eq(qa,"--pcb") {j_add(args,"include_pcb",j_new(5,1));}
-            else if m_eq(qa,"--bom") {j_add(args,"include_bom",j_new(5,1));}
-            else if m_eq(qa,"--mrc") {j_add(args,"include_mrc",j_new(5,1));}
-            else if m_eq(qa,"--edges") {j_add(args,"include_edges",j_new(5,1));}
-            else if m_eq(qa,"--faces") {j_add(args,"include_faces",j_new(5,1));}
-            qi=qi+1;
-        }
+        if !puppy_query_flags(args,argc,argv,idx+1) {return puppy_error(cg_error);}
     }else if m_eq(sub,"measure") {
         if idx+1<argc {cg_j_text(args,"a",load64(argv+(idx+1)*8));}
         if idx+2<argc {cg_j_text(args,"b",load64(argv+(idx+2)*8));}
@@ -445,6 +445,7 @@ fn puppy_remote_live_cli(server,slug,author,sub,argc,argv,idx) {
     }
     let resp=puppy_remote_exec_json(cmd,args);
     m_print(1,resp);m_print(1,"\n");
+    if m_eq(cmd,"check_requirements") {return puppy_req_exit(j_parse(resp));}
     if puppy_mcp_resp_ok(resp) {return 0;}
     return 1;
 }

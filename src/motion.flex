@@ -340,19 +340,22 @@ fn puppy_motion_track_eval_pose(data,track,t_ms,enforce_limits) {
     return 1;
 }
 
+fn puppy_motion_eval_tracks(data,clip,t_ms,enforce_limits) {
+    let tr=pc_first(j_get(clip,"tracks"));
+    while tr {
+        puppy_motion_track_eval_pose(data,tr,t_ms,enforce_limits);
+        tr=load64(tr+24);
+    }
+    return puppy_couplings_solve_data(data,"");
+}
+
 fn puppy_motion_eval_project(project,clip,t_ms,enforce_limits) {
     if !project || !clip {return 0;}
     let posed=j_parse(j_encode(project));
     let item=cad_project_item(posed);
     if !item || !m_eq(j_string(item,"type"),"assembly") {return 0;}
     let data=j_get(item,"data");
-    let tracks=j_get(clip,"tracks");
-    let tr=pc_first(tracks);
-    while tr {
-        puppy_motion_track_eval_pose(data,tr,t_ms,enforce_limits);
-        tr=load64(tr+24);
-    }
-    puppy_couplings_solve_data(data,"");
+    puppy_motion_eval_tracks(data,clip,t_ms,enforce_limits);
     if !pc_record_poses(data) {cg_error=0;return 0;}
     return posed;
 }

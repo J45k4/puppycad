@@ -1181,12 +1181,8 @@ fn puppy_mrc_check_cable_ports(data,mech,asm_id,issues) {
     return errs;
 }
 
-fn puppy_mrc_sweep_cable_reach(sdoc,mech,asm_id,label,issues) {
-    if !sdoc || !mech {return 0;}
-    let item=cad_project_item(sdoc);
-    if !item || !m_eq(j_string(item,"type"),"assembly") {return 0;}
-    let sdata=j_get(item,"data");
-    let poses=pc_assembly_poses(sdata);
+fn puppy_mrc_sweep_cable_reach(sdata,mech,asm_id,label,issues,poses) {
+    if !sdata || !mech {return 0;}
     let instances=j_get(sdata,"instances");
     let errs=0;
     let c=pc_first(j_get(mech,"connections"));
@@ -1887,11 +1883,33 @@ fn puppy_mrc_check_bom_fasteners(project,mech,asm_id,issues) {
     return warns;
 }
 
-fn puppy_mrc_sweep_pose_collisions(doc,mech,asm_id,tol_nm,label,issues,col_rows) {
-    let mesh=cad_project_mesh(doc);
-    if !mesh || j_get(mesh,"error") {return 0;}
-    let bodies=puppy_mrc_build_bodies(doc,mesh);
-    if !bodies {return 0;}
+// Rigid motion preserves the original mesh. Share stationary bodies and
+// transform only the moving triangles. The caller frees the owned subset.
+fn puppy_mrc_frame_bodies(base,initial,poses,owned) {
+    if !base || !initial || !poses || cg_count(base)!=cg_count(poses) || cg_count(base)!=cg_count(initial) {
+        return cg_fail("Expected one solid body per solved instance");
+    }
+    let frame=cg_array();let i=0;
+    while i<cg_count(base) {
+        let body=cg_at(base,i);let id=load64(body);
+        let first=cg_at(initial,i);let row=cg_at(poses,i);
+        if !m_eq(load64(first),id) {first=ca_find(initial,id);}
+        if !m_eq(load64(row),id) {row=ca_find(poses,id);}
+        if !first || !row || !load64(first+24) || !load64(row+24) {
+            return cg_fail(m_cat("No pose for body ",id));
+        }
+        let p0=load64(first+24);let p=load64(row+24);
+        if !puppy_motion_pose_eq(p0,p) {
+            body=puppy_motion_transform_body(body,p0,p);
+            if !body {return cg_fail(m_cat("Cannot pose body ",id));}
+            cg_push(owned,body);
+        }
+        cg_push(frame,body);i=i+1;
+    }
+    return frame;
+}
+
+fn puppy_mrc_sweep_pose_collisions(sdata,mech,asm_id,tol_nm,label,issues,col_rows,bodies,poses) {
     let n=cg_count(bodies);let hits=0;let i=0;
     while i<n {
         let ba=cg_at(bodies,i);
@@ -1899,11 +1917,11 @@ fn puppy_mrc_sweep_pose_collisions(doc,mech,asm_id,tol_nm,label,issues,col_rows)
             let j=i+1;
             while j<n {
                 let bb=cg_at(bodies,j);
-                if load64(bb+56) && !puppy_mrc_pair_allow_overlap(mech,asm_id,load64(ba),load64(bb)) {
+                if load64(bb+56) {
                     if puppy_col_mesh_pair_overlap(
                         load64(ba+16),load64(ba+32),load64(ba+48),load64(ba+64),load64(ba+72),load64(ba+80),load64(ba+88),load64(ba+96),load64(ba+104),
                         load64(bb+16),load64(bb+32),load64(bb+48),load64(bb+64),load64(bb+72),load64(bb+80),load64(bb+88),load64(bb+96),load64(bb+104),
-                        tol_nm) {
+                        tol_nm) && !puppy_mrc_pair_allow_overlap(mech,asm_id,load64(ba),load64(bb)) {
                         let na=load64(ba+8);let nb=load64(bb+8);
                         let ovec=m_take(24);
                         let ov_nm=puppy_mrc_aabb_overlap_nm(ba,bb,ovec);
@@ -1930,12 +1948,8 @@ fn puppy_mrc_sweep_pose_collisions(doc,mech,asm_id,tol_nm,label,issues,col_rows)
         i=i+1;
     }
     if mech {
-        let rules=puppy_mrc_rules(doc);
-        let min_bend_rule=puppy_mrc_rule_nm(rules,"minCableBendRadiusMm",6000000);
-        let item=cad_project_item(doc);
-        let sdata=0;if item && m_eq(j_string(item,"type"),"assembly") {sdata=j_get(item,"data");}
+        let min_bend_rule=puppy_mrc_rule_nm(j_get(mech,"rules"),"minCableBendRadiusMm",6000000);
         if sdata {
-            let poses=pc_assembly_poses(sdata);
             let instances=j_get(sdata,"instances");
             let pts=m_take(96*24);let tans=m_take(96*24);let stats=m_take(32);
             let c=pc_first(j_get(mech,"connections"));
@@ -2006,8 +2020,53 @@ fn puppy_mrc_sweep_pose_collisions(doc,mech,asm_id,tol_nm,label,issues,col_rows)
             }
         }
     }
-    puppy_mrc_free_bodies(bodies);
     return hits;
+}
+
+// Drive a private copy without invoking the editing API, which rebuilds the
+// entire mesh at every intermediate edit.
+fn puppy_mrc_joint_sample(data,mid,value) {
+    let mate=pc_find(j_get(data,"mates"),mid);
+    if m_eq(j_string(mate,"type"),"prismatic") {
+        // A slider's distance is measured along connector A's local Z.
+        // Only this mate uses the displaced connector at this sample.
+        let a=j_get(mate,"a");let connector=pc_connector(data,a);
+        if !connector {return 0;}
+        let pos=ca_point(pc_pose_frame(connector,"position"),cg_v(0,0,value));
+        let copy=j_parse(j_encode(connector));let connectors=j_get(data,"connectors");
+        let id=m_cat("sample-",m_int(pc_free_index(connectors,"sample-")));
+        cg_j_set(copy,"id",j_text(id));puppy_motion_set_vec_obj(copy,"position",pos);
+        j_add(connectors,0,copy);cg_j_set(a,"connectorId",j_text(id));
+        cg_j_set(mate,"type",j_text("fasten"));
+    }else if !puppy_couplings_set_deg_nm(data,mid,value) || !puppy_couplings_solve_data(data,mid) {return 0;}
+    return !cg_error;
+}
+
+// Each pose has a private arena. Copy only diagnostics into the report before
+// recycling solver state, mesh buffers and document nodes for the next pose.
+fn puppy_mrc_finish_sample(parent,data,mech,asm_id,tol,label,issues,collisions,totals) {
+    let problems=j_array();let hits=j_array();let errors=0;
+    let base=load64(totals+16);let owned=cg_array();let bodies=0;let poses=0;
+    if data {
+        poses=pc_assembly_poses(data);
+        if poses && !cg_error {bodies=puppy_mrc_frame_bodies(load64(base),load64(base+8),poses,owned);}
+    }
+    if !bodies {
+        puppy_mrc_add_issue(problems,"error","sweep_failed",m_cat("Could not solve or mesh ",label),"","","");
+        errors=1;
+    }else {
+        let count=puppy_mrc_sweep_pose_collisions(data,mech,asm_id,tol,label,problems,hits,bodies,poses);
+        store64(totals,load64(totals)+count);store64(totals+8,load64(totals+8)+1);
+        errors=count+puppy_mrc_sweep_cable_reach(data,mech,asm_id,label,problems,poses);
+    }
+    puppy_mrc_free_bodies(owned);
+    let frame=m_state();m_restore(parent);cg_begin();
+    let row=pc_first(problems);
+    while row {j_add(issues,0,j_parse(j_encode(row)));row=load64(row+24);}
+    row=pc_first(hits);
+    while row {j_add(collisions,0,j_parse(j_encode(row)));row=load64(row+24);}
+    m_free_state(frame);
+    return errors;
 }
 
 fn puppy_mrc_coupling_uses_mate(coup,mid) {
@@ -2869,10 +2928,11 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
             floating_cnt=puppy_mrc_check_physical_contact(data,bodies,max_contact_gap_nm,issues,floating_rows);
             err_cnt=err_cnt+floating_cnt;
         }
-        puppy_mrc_free_bodies(bodies);
     }
 
     // 4. Optional joint-limit sweep across all limited revolute/prismatic mates
+    let sweep=cg_v(0,0,cg_v(bodies,poses,0));let source=0;
+    if sweep_joints || (anim_name && m_len(anim_name)) {source=j_encode(data);}
     if sweep_joints {
         let jsamp=samples;if jsamp<2 {jsamp=5;}if jsamp>9 {jsamp=9;}
         let mate=pc_first(j_get(data,"mates"));
@@ -2884,20 +2944,12 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
                 let mid=j_string(mate,"id");let mname=j_string(mate,"name");if !m_len(mname) {mname=mid;}
                 let s=0;
                 while s<jsamp {
-                    cg_begin();
+                    let parent=m_state();m_fresh();cg_begin();
                     let ang=lo+(hi-lo)*s/(jsamp-1);
-                    let sdoc=j_parse(j_encode(project));
-                    cg_j_set(sdoc,"selectedPath",pc_item_path_json(j_get(sdoc,"items"),asm_id));
-                    sdoc=puppy_drive_mate_coupled(sdoc,mid,ang);
-                    if sdoc {sdoc=cad_project_solve_assembly(sdoc);}
-                    if sdoc {
-                        let deg=ang/1000000;
-                        let dstr="";if deg<0 {dstr=m_cat("-",m_int(-deg));}else {dstr=m_int(deg);}
-                        let lbl=m_cat(mname,m_cat("@",dstr));
-                        let sh=puppy_mrc_sweep_pose_collisions(sdoc,mech,asm_id,tol_col,lbl,issues,col_rows);
-                        col_hits=col_hits+sh;err_cnt=err_cnt+sh;
-                        err_cnt=err_cnt+puppy_mrc_sweep_cable_reach(sdoc,mech,asm_id,lbl,issues);
-                    }
+                    let frame=j_parse(source);
+                    if !puppy_mrc_joint_sample(frame,mid,ang) {frame=0;}
+                    let lbl=m_cat(mname,m_cat("@",j_encode(cg_json_number(ang))));
+                    err_cnt=err_cnt+puppy_mrc_finish_sample(parent,frame,mech,asm_id,tol_col,lbl,issues,col_rows,sweep);
                     s=s+1;
                 }
             }
@@ -2916,20 +2968,20 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
             let dur=puppy_motion_num_ms(clip,"durationMs");if dur<=0 {dur=1000;}
             let s=0;
             while s<asamp {
-                cg_begin();
+                let parent=m_state();m_fresh();cg_begin();
                 let t_ms=(s*dur)/(asamp-1);
-                let sdoc=puppy_motion_eval_project(project,clip,t_ms,puppy_motion_limits_on);
-                if sdoc {
-                    let lbl=m_cat(anim_name,m_cat("@",m_cat(m_int(t_ms),"ms")));
-                    let sh=puppy_mrc_sweep_pose_collisions(sdoc,mech,asm_id,tol_col,lbl,issues,col_rows);
-                    col_hits=col_hits+sh;err_cnt=err_cnt+sh;
-                    err_cnt=err_cnt+puppy_mrc_sweep_cable_reach(sdoc,mech,asm_id,lbl,issues);
-                }
+                let frame=j_parse(source);
+                if !puppy_motion_eval_tracks(frame,clip,t_ms,puppy_motion_limits_on) {frame=0;}
+                let lbl=m_cat(anim_name,m_cat("@",m_cat(m_int(t_ms),"ms")));
+                err_cnt=err_cnt+puppy_mrc_finish_sample(parent,frame,mech,asm_id,tol_col,lbl,issues,col_rows,sweep);
                 s=s+1;
             }
         }
     }
 
+    puppy_mrc_free_bodies(bodies);
+    col_hits=col_hits+load64(sweep);
+    if sweep_joints || (anim_name && m_len(anim_name)) {cg_j_int(res,"sweepSamples",load64(sweep+8));}
     let status="passed";if err_cnt>0 {status="failed";}
     cg_j_text(res,"status",status);
     cg_j_int(res,"errorCount",err_cnt);

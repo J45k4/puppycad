@@ -1,6 +1,7 @@
 // Native local AF_UNIX live bridge for AI agents (CLI, MCP, SDK) <-> open PuppyCAD GUI.
 // Strictly local (0600 owner-only socket). Every agent batch commits as one Undo step.
 import "live-ops.flex";
+import "requirements.flex";
 import "cad-library.flex";
 
 global puppy_live_fd=-1;
@@ -417,6 +418,14 @@ fn puppy_live_cmd_query(project,req) {
         let bom_report=puppy_bom_build(project,j_string(req,"assembly"));
         if bom_report {j_add(out,"bom",bom_report);}
     }
+    if j_value(j_get(req,"include_bom_usage")) {
+        let wanted=j_string(req,"assembly");
+        if m_len(wanted) {
+            let assembly=puppy_req_assembly(project,wanted);
+            if !assembly {return puppy_live_err(cg_error);}
+            j_add(out,"bomUsage",puppy_bom_usage(project,assembly));
+        }else {j_add(out,"bomUsage",puppy_bom_usage_project(project));}
+    }
     if j_value(j_get(req,"include_mrc")) {
         let mech=puppy_mrc_mechanical(project);
         if mech {j_add(out,"mechanical",j_parse(j_encode(mech)));}
@@ -718,6 +727,7 @@ fn puppy_live_handle(req_text) {
     if m_eq(cmd,"status") {return puppy_live_cmd_status(project);}
     if m_eq(cmd,"inspect") {return puppy_live_cmd_inspect(project,req);}
     if m_eq(cmd,"query") {return puppy_live_cmd_query(project,req);}
+    if m_eq(cmd,"check_requirements") {return puppy_req_report(project,req);}
     if m_eq(cmd,"measure") {return puppy_live_measure_doc(project,req);}
     if m_eq(cmd,"save") {
         puppy_save(project);
@@ -783,7 +793,9 @@ fn puppy_live_handle(req_text) {
         }
         puppy_live_dirty=1;
         if j_value(j_get(req,"save")) {puppy_save(cad_project_open(puppy_history+24));}
-        let out=puppy_live_ok();cg_j_text(out,"status","Document updated");return out;
+        let out=puppy_live_ok();cg_j_text(out,"status","Document updated");
+        if j_get(req,"requirements") {j_add(out,"requirements",puppy_req_report(puppy_project_ro(),req));}
+        return out;
     }
     if m_eq(cmd,"apply") {
         let ops=j_get(req,"ops");
@@ -855,6 +867,7 @@ fn puppy_live_handle(req_text) {
         let out=puppy_live_ok();
         cg_j_int(out,"applied",idx);
         if load64(flags+48) {cg_j_text(out,"lastCreatedId",load64(flags+48));}
+        if j_get(req,"requirements") {j_add(out,"requirements",puppy_req_report(puppy_project_ro(),req));}
         return out;
     }
     return puppy_live_err(m_cat("Unknown live command: ",cmd));

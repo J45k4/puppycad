@@ -146,6 +146,7 @@ def run() -> None:
                 "cad_status",
                 "cad_inspect",
                 "cad_query",
+                "cad_check_requirements",
                 "cad_measure",
                 "cad_apply",
                 "cad_set_doc",
@@ -157,7 +158,8 @@ def run() -> None:
                 assert init["result"]["serverInfo"]["name"] == "puppycad-mcp", (label, init)
                 tools_resp = client.request("tools/list")
                 names = {t["name"] for t in tools_resp["result"]["tools"]}
-                assert names == expected_tools and len(tools_resp["result"]["tools"]) == 8, (label, names)
+                expected = expected_tools | ({"cad_record", "cad_catalog_list", "cad_catalog_open"} if label == "native" else set())
+                assert names == expected and len(tools_resp["result"]["tools"]) == len(expected), (label, names)
 
             # 1. Initial status
             st, _ = native_mcp.call("cad_status")
@@ -273,6 +275,69 @@ def run() -> None:
                 ],
             })
             assert ap_asm["ok"] and ap_asm["applied"] == 9, ap_asm
+
+            # Product requirements inspect unsaved geometry without changing the open assembly.
+            spec = {"version": 1, "assembly": "MainAssembly", "rules": [
+                {"id": "installed", "type": "present", "instances": ["BaseOcc", "PinOcc", "SpareOcc"]},
+                {"id": "unmet", "type": "present", "instances": ["MissingPart"]},
+            ]}
+            before, _ = native_mcp.call("cad_inspect")
+            for client in (native_mcp, py_mcp):
+                all_usage, _ = client.call("cad_query", {"include_bom_usage": True})
+                assert all_usage["bomUsage"]["assembliesChecked"] == 1
+                assert all_usage["bomUsage"]["unusedInProject"] == []
+                usage, _ = client.call("cad_query", {"include_bom_usage": True, "assembly": "MainAssembly"})
+                assert not usage["bomUsage"]["unused"] and usage["bomUsage"]["lines"] > 0, usage
+                report, _ = client.call("cad_check_requirements", {"requirements": spec})
+                assert report["ok"] and not report["passed"] and report["passedCount"] == report["failedCount"] == 1, report
+                assert report["results"][1]["code"] == "missing_instance", report
+            check = subprocess.run([PUPPYCAD, "--live", "--socket", sock_path, "check-requirements", "-"],
+                                   env=env, input=json.dumps(spec), capture_output=True, text=True)
+            assert check.returncode == 1 and json.loads(check.stdout) == report, check
+            after, _ = native_mcp.call("cad_inspect")
+            assert before == after, "read-only product check changed live state"
+
+            # Start a product session, then change the source file to prove the
+            # targets are held independently. Recover a failing limit via cad_apply.
+            spec = {"version": 1, "assembly": "MainAssembly", "rules": [
+                {"id": "pin.turn", "type": "rotation", "target": "PinOcc", "axis": "Z",
+                 "homeDeg": 35, "rangeDeg": [0, 60], "stationary": ["BaseOcc"]},
+            ]}
+            criteria = tmp_dir / "product.requirements.json"
+            for cmd in ([str(PUPPYCAD), "--mcp", "--socket", sock_path], [sys.executable, str(MCP_PY)]):
+                for bad in (None, "{}"):
+                    if bad is None:
+                        criteria.unlink(missing_ok=True)
+                    else:
+                        criteria.write_text(bad)
+                    rejected = subprocess.run([*cmd, "--requirements", criteria], env=env, input=b"",
+                                              capture_output=True, timeout=10)
+                    assert rejected.returncode and rejected.stderr and b"Traceback" not in rejected.stderr, rejected
+                criteria.write_text(json.dumps(spec))
+                pinned = McpClient([*cmd, "--requirements", str(criteria)], env)
+                try:
+                    info = pinned.request("initialize")["result"]
+                    assert "cad_check_requirements" in info["instructions"]
+                    criteria.write_text("{}")
+                    tool = next(t for t in pinned.request("tools/list")["result"]["tools"] if t["name"] == "cad_check_requirements")
+                    assert not tool["inputSchema"].get("required"), tool
+                    report, _ = pinned.call("cad_check_requirements")
+                    assert report["spec"] == spec
+                    for name in ("cad_check_requirements", "cad_apply", "cad_set_doc"):
+                        attempt = pinned.request("tools/call", {"name": name, "arguments": {"requirements": {}}})
+                        assert attempt["result"]["isError"] and "pinned" in attempt["result"]["content"][0]["text"]
+                    for limit, passed in ((45, False), (90, True)):
+                        edit, _ = pinned.call("cad_apply", {"ops": [
+                            {"op": "set_mate_limits", "mate": "PinHinge", "min": -45, "max": limit}
+                        ]})
+                        outcome = edit["requirements"]
+                        assert outcome["passed"] is passed, outcome
+                        if not passed:
+                            assert outcome["results"][0]["code"] == "travel_limit", outcome
+                    report, _ = pinned.call("cad_check_requirements")
+                    assert report["passed"] and report["spec"] == spec, report
+                finally:
+                    pinned.close()
 
             # Verify camera set + status reporting
             native_mcp.call("cad_apply", {"ops": [{"op": "set_camera", "yaw": 35, "pitch": 25, "zoom": 100, "pan": [0, 0, 0], "orthographic": False}]})

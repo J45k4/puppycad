@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "assembly": "OpenCar EV-1 (60 kWh)",
+  "rules": [
+    {
+      "id": "assembly.mechanical", "type": "mechanical",
+      "minConnections": 8, "maxWarnings": 0
+    },
+    {
+      "id": "wipers.installed", "type": "present",
+      "instances": ["WinterWiper_Left", "WinterWiper_Right", "Bosch_WiperDrive", "RearWiperAssembly"]
+    },
+    {
+      "id": "door.front.left", "type": "rotation",
+      "target": "FrontDoor_Left", "axis": "Z", "pivotMm": [959.5, 867, 345],
+      "rangeDeg": [-65, 0], "maxStepDeg": 5,
+      "movesWith": ["FrontDoorGlass_Left", "FrontPullHandle_Left", "HeatedSideMirror_Left"],
+      "stationary": ["CabinFloorDeck", "RearDoor_Left", "FrontDoor_Right"]
+    },
+    {
+      "id": "door.front.right", "type": "rotation",
+      "target": "FrontDoor_Right", "axis": "Z", "pivotMm": [959.5, -867, 345],
+      "rangeDeg": [0, 65], "maxStepDeg": 5,
+      "movesWith": ["FrontDoorGlass_Right", "FrontPullHandle_Right", "HeatedSideMirror_Right"],
+      "stationary": ["CabinFloorDeck", "RearDoor_Right", "FrontDoor_Left"]
+    },
+    {
+      "id": "door.rear.left", "type": "rotation",
+      "target": "RearDoor_Left", "axis": "Z", "pivotMm": [-120, 867, 345],
+      "rangeDeg": [-65, 0], "maxStepDeg": 5,
+      "movesWith": ["RearDoorGlass_Left", "RearPullHandle_Left"],
+      "stationary": ["CabinFloorDeck", "FrontDoor_Left", "RearDoor_Right"]
+    },
+    {
+      "id": "door.rear.right", "type": "rotation",
+      "target": "RearDoor_Right", "axis": "Z", "pivotMm": [-120, -867, 345],
+      "rangeDeg": [0, 65], "maxStepDeg": 5,
+      "movesWith": ["RearDoorGlass_Right", "RearPullHandle_Right"],
+      "stationary": ["CabinFloorDeck", "FrontDoor_Right", "RearDoor_Left"]
+    },
+    {
+      "id": "steering.left", "type": "rotation",
+      "drive": "SteeringKnuckle_Left", "target": "Tire_FrontLeft",
+      "axis": "Z", "pivotMm": [1310, 716, 225], "rangeDeg": [-32, 32], "maxStepDeg": 4,
+      "movesWith": ["SteeringKnuckle_Left", "Rim_FrontLeft", "Hub_FrontLeft", "FrontCaliper_Left"],
+      "stationary": ["CabinFloorDeck", "Tire_RearLeft", "Tire_RearRight"]
+    },
+    {
+      "id": "steering.right", "type": "rotation",
+      "drive": "SteeringKnuckle_Left", "target": "Tire_FrontRight",
+      "axis": "Z", "pivotMm": [1310, -716, 225], "rangeDeg": [-32, 32], "maxStepDeg": 4,
+      "movesWith": ["SteeringKnuckle_Right", "Rim_FrontRight", "Hub_FrontRight", "FrontCaliper_Right"],
+      "stationary": ["CabinFloorDeck", "Tire_RearLeft", "Tire_RearRight"]
+    },
+    {
+      "id": "roll.front.left", "type": "rotation",
+      "target": "Tire_FrontLeft", "axis": "Y", "pivotMm": [1310, 760, 315],
+      "rangeDeg": [0, 360], "continuous": true, "maxStepDeg": 15,
+      "movesWith": ["Rim_FrontLeft", "Hub_FrontLeft", "FrontRotor_Left"],
+      "stationary": ["CabinFloorDeck", "SteeringKnuckle_Left", "FrontCaliper_Left"]
+    },
+    {
+      "id": "roll.front.right", "type": "rotation",
+      "target": "Tire_FrontRight", "axis": "Y", "pivotMm": [1310, -760, 315],
+      "rangeDeg": [0, 360], "continuous": true, "maxStepDeg": 15,
+      "movesWith": ["Rim_FrontRight", "Hub_FrontRight", "FrontRotor_Right"],
+      "stationary": ["CabinFloorDeck", "SteeringKnuckle_Right", "FrontCaliper_Right"]
+    },
+    {
+      "id": "roll.rear.left", "type": "rotation",
+      "target": "Tire_RearLeft", "axis": "Y", "pivotMm": [-1310, 760, 315],
+      "rangeDeg": [0, 360], "continuous": true, "maxStepDeg": 15,
+      "movesWith": ["Rim_RearLeft", "Hub_RearLeft", "RearRotor_Left"],
+      "stationary": ["CabinFloorDeck", "RearHubCarrier_Left", "RearCaliper_Left"]
+    },
+    {
+      "id": "roll.rear.right", "type": "rotation",
+      "target": "Tire_RearRight", "axis": "Y", "pivotMm": [-1310, -760, 315],
+      "rangeDeg": [0, 360], "continuous": true, "maxStepDeg": 15,
+      "movesWith": ["Rim_RearRight", "Hub_RearRight", "RearRotor_Right"],
+      "stationary": ["CabinFloorDeck", "RearHubCarrier_Right", "RearCaliper_Right"]
+    },
+    {
+      "id": "frunk.open", "type": "rotation",
+      "target": "FrunkHood", "axis": "Y", "pivotMm": [988.5, 0, 981.5],
+      "rangeDeg": [-55, 0], "maxStepDeg": 5, "stationary": ["CabinFloorDeck"]
+    },
+    {
+      "id": "hatch.open", "type": "rotation",
+      "target": "RearHatchLiftgate", "axis": "Y", "pivotMm": [-1540.5, -675, 1520],
+      "rangeDeg": [0, 70], "maxStepDeg": 5,
+      "movesWith": ["RearHatchGlass", "RearWiperAssembly"], "stationary": ["CabinFloorDeck"]
+    }
+  ]
+}

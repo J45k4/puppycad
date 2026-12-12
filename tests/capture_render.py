@@ -4,6 +4,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -74,6 +75,30 @@ def main():
         meta3 = json.loads(r3.stdout.strip().splitlines()[-1])
         assert meta3.get("ok") is True and meta3.get("frames") == 12 and OUT_GIF.is_file() and OUT_GIF.stat().st_size > 10000, meta3
         print("Turntable GIF:", meta3, OUT_GIF.stat().st_size, "bytes")
+
+        # 4. A moving assembly must reach a distinct pose and return to the
+        # same image without carrying stale geometry from the previous frame.
+        with tempfile.TemporaryDirectory(dir=ROOT / "workdir") as tmp:
+            doc = json.loads(FIXTURE.read_bytes())
+            doc["selectedPath"] = [2]
+            doc["items"][2]["data"]["animations"] = [{
+                "id": "test-cycle", "name": "Cycle", "durationMs": 1000,
+                "tracks": [{"mateId": "mate-elbow", "easing": "linear", "keyframes": [
+                    {"t": 0, "angle": 30}, {"t": 500, "angle": -50}, {"t": 1000, "angle": 30}
+                ]}]
+            }]
+            candidate = pathlib.Path(tmp) / "moving.pcad"
+            candidate.write_text(json.dumps(doc))
+            frames = pathlib.Path(tmp) / "frames"
+            animated = subprocess.run(
+                [str(BIN), "--render", candidate, frames, "--record", "--animation", "Cycle",
+                 "--frames", "5", "--no-planes", "--width", "480", "--height", "320"],
+                env=env, capture_output=True, text=True, timeout=30, check=True,
+            )
+            assert json.loads(animated.stdout)["frames"] == 5
+            images = [p.read_bytes() for p in sorted(frames.glob("frame-*.png"))]
+            assert len(images) == 5 and len(set(images)) == 3 and images == images[::-1]
+            print("Assembly cycle captured distinct intermediate poses and returned home")
     finally:
         xvfb_proc.terminate()
         try:

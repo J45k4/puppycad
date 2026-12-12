@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "assembly": "OpenCar EV-1 (60 kWh)",
+  "rules": [
+    {
+      "id": "purchasing.coverage",
+      "type": "bomUsage",
+      "description": "Every BOM line must have design uses matching its full quantity.",
+      "minLines": 350,
+      "minQuantity": 3520
+    }
+  ]
+}

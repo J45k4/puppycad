@@ -503,6 +503,12 @@ fn puppy_bom_append_summary(raw_arr,currency,scope) {
 }
 
 fn puppy_bom_build(project,assembly_filter) {
+    return puppy_bom_build_with_sources(project,assembly_filter,0);
+}
+
+// A usage check needs each original design object in grouped rows. Keep this
+// ephemeral index out of the public bill and its exports.
+fn puppy_bom_build_with_sources(project,assembly_filter,sources) {
     if !project {return 0;}
     let raw=cg_array();
     let currency="USD";
@@ -730,8 +736,10 @@ fn puppy_bom_build(project,assembly_filter) {
             }
             let cat=j_string(first,"category");if !m_len(cat) {cat="Actuator";}
             let proc=j_string(first,"procurement");if !m_len(proc) {proc="purchased";}
+            let row_id=m_cat("actuator/",j_string(first,"id"));
+            if sources {cg_j_int(sources,row_id,grp);}
             cg_push(raw,puppy_bom_make_row(
-                m_cat("actuator/",j_string(first,"id")),"actuator",cat,qty,refs,aname,"","",
+                row_id,"actuator",cat,qty,refs,aname,"","",
                 j_string(first,"material"),proc,
                 j_string(first,"manufacturer"),j_string(first,"part_number"),
                 j_string(first,"supplier"),j_string(first,"supplier_sku"),
@@ -833,8 +841,10 @@ fn puppy_bom_build(project,assembly_filter) {
             let nm=val;if !m_len(nm) {nm=j_string(first,"part_number");}if !m_len(nm) {nm=refs;}
             let proc=j_string(first,"procurement");if !m_len(proc) {proc="purchased";}
             let cat=j_string(first,"category");if !m_len(cat) {cat="Electronic";}
+            let row_id=m_cat("comp/",j_string(first,"id"));
+            if sources {cg_j_int(sources,row_id,grp);}
             cg_push(raw,puppy_bom_make_row(
-                m_cat("comp/",j_string(first,"id")),"electrical",cat,qty,refs,nm,val,fp,
+                row_id,"electrical",cat,qty,refs,nm,val,fp,
                 j_string(first,"material"),proc,
                 j_string(first,"manufacturer"),j_string(first,"part_number"),
                 j_string(first,"supplier"),j_string(first,"supplier_sku"),

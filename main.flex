@@ -61,6 +61,31 @@ fn puppy_parse_capture_flags(argc,argv,start,req) {
     return 1;
 }
 
+// Keep file, local live and server queries on the same set of switches.
+fn puppy_query_flags(args,argc,argv,start) {
+    let i=start;
+    while i<argc {
+        let arg=load64(argv+i*8);
+        if m_eq(arg,"--netlist") {j_add(args,"include_netlist",j_new(5,1));}
+        else if m_eq(arg,"--pcb") {j_add(args,"include_pcb",j_new(5,1));}
+        else if m_eq(arg,"--bom") {j_add(args,"include_bom",j_new(5,1));}
+        else if m_eq(arg,"--bom-usage") {j_add(args,"include_bom_usage",j_new(5,1));}
+        else if m_eq(arg,"--mrc") {j_add(args,"include_mrc",j_new(5,1));}
+        else if m_eq(arg,"--sweep") {j_add(args,"sweep_joints",j_new(5,1));}
+        else if m_eq(arg,"--edges") {j_add(args,"include_edges",j_new(5,1));}
+        else if m_eq(arg,"--faces") {j_add(args,"include_faces",j_new(5,1));}
+        else if m_eq(arg,"--assembly") || m_eq(arg,"--animation") || m_eq(arg,"--samples") {
+            if i+1>=argc {return cg_fail(m_cat("Missing value for ",arg));}
+            i=i+1;let value=load64(argv+i*8);
+            if m_eq(arg,"--samples") {cg_j_int(args,"samples",m_number(value));}
+            else if m_eq(arg,"--assembly") {cg_j_text(args,"assembly",value);}
+            else {cg_j_text(args,"animation",value);}
+        }
+        i=i+1;
+    }
+    return 1;
+}
+
 fn puppy_live_cli(argc,argv) {
     cg_begin();
     let idx=2;let sock="";let srv="";let proj="";let auth="";let parsing=1;
@@ -73,29 +98,21 @@ fn puppy_live_cli(argc,argv) {
         else {parsing=0;}
     }
     if idx>=argc {
-        return puppy_error("Usage: puppycad --live [--socket PATH] status|inspect|query|measure [A] [B]|camera JSON_OR_FILE|save|undo|redo|view PRESET|screenshot OUT.png [VIEW] [--clean|--studio|--grid|--planes|--no-planes|--dims]|record OUT [--animation NAME] [--frames N] [--fps N]|apply JSON_OR_FILE|set-doc JSON_OR_FILE|rpc JSON_OR_FILE");
+        return puppy_error("Usage: puppycad --live [--socket PATH] status|inspect|query|check-requirements RULES.json|measure [A] [B]|camera JSON_OR_FILE|save|undo|redo|view PRESET|screenshot OUT.png [VIEW] [--clean|--studio|--grid|--planes|--no-planes|--dims]|record OUT [--animation NAME] [--frames N] [--fps N]|apply JSON_OR_FILE|set-doc JSON_OR_FILE|rpc JSON_OR_FILE");
     }
     let sub=load64(argv+idx*8);
     if m_len(srv) {return puppy_remote_live_cli(srv,proj,auth,sub,argc,argv,idx);}
     let req=0;
-    if m_eq(sub,"status") || m_eq(sub,"inspect") || m_eq(sub,"query")
+    if m_eq(sub,"check-requirements") {
+        if argc!=idx+2 {return puppy_req_cli_invalid("Expected one requirements file");}
+        let spec=puppy_req_input(load64(argv+(idx+1)*8));
+        let valid=puppy_req_validate(spec);
+        if !j_value(j_get(valid,"ok")) {return puppy_req_cli_invalid(j_string(valid,"error"));}
+        let o=j_object();cg_j_text(o,"cmd","check_requirements");j_add(o,"requirements",spec);req=j_encode(o);
+    }else if m_eq(sub,"status") || m_eq(sub,"inspect") || m_eq(sub,"query")
         || m_eq(sub,"save") || m_eq(sub,"undo") || m_eq(sub,"redo") {
         let o=j_object();cg_j_text(o,"cmd",sub);
-        if m_eq(sub,"query") {
-            let qi=idx+1;
-            while qi<argc {
-                let qarg=load64(argv+qi*8);
-                if m_eq(qarg,"--netlist") {j_add(o,"include_netlist",j_new(5,1));}
-                else if m_eq(qarg,"--pcb") {j_add(o,"include_pcb",j_new(5,1));}
-                else if m_eq(qarg,"--bom") {j_add(o,"include_bom",j_new(5,1));}
-                else if m_eq(qarg,"--mrc") {j_add(o,"include_mrc",j_new(5,1));}
-                else if m_eq(qarg,"--sweep") {j_add(o,"sweep_joints",j_new(5,1));}
-                else if m_eq(qarg,"--samples") && qi+1<argc {qi=qi+1;cg_j_int(o,"samples",m_number(load64(argv+qi*8)));}
-                else if m_eq(qarg,"--edges") {j_add(o,"include_edges",j_new(5,1));}
-                else if m_eq(qarg,"--faces") {j_add(o,"include_faces",j_new(5,1));}
-                qi=qi+1;
-            }
-        }
+        if m_eq(sub,"query") && !puppy_query_flags(o,argc,argv,idx+1) {return puppy_error(cg_error);}
         req=j_encode(o);
     }else if m_eq(sub,"measure") {
         let o=j_object();cg_j_text(o,"cmd","measure");
@@ -168,11 +185,13 @@ fn puppy_live_cli(argc,argv) {
         return puppy_error(m_cat("Unknown --live subcommand: ",sub));
     }
     let resp=puppy_live_client_rpc(sock,req);
+    if !resp && m_eq(sub,"check-requirements") {return puppy_req_cli_invalid(cg_error);}
     if !resp {return puppy_error(cg_error);}
     m_print(1,resp);
     let rlen=m_len(resp);
     if !rlen || load8(resp+rlen-1)!=10 {m_print(1,"\n");}
     let parsed_resp=j_parse(resp);
+    if m_eq(sub,"check-requirements") {return puppy_req_exit(parsed_resp);}
     if parsed_resp && !j_value(j_get(parsed_resp,"ok")) {return 1;}
     return 0;
 }
@@ -297,12 +316,43 @@ fn puppy_offline_load_doc(proj_path) {
     return doc;
 }
 
+fn puppy_req_input(path) {
+    let source=0;
+    if m_eq(path,"-") {source=puppy_read_stdin();}
+    else {source=puppy_read(path);}
+    if !source {return 0;}
+    return j_parse(source);
+}
+
+fn puppy_req_exit(report) {
+    if !j_value(j_get(report,"ok")) {return 2;}
+    if !j_value(j_get(report,"passed")) {return 1;}
+    return 0;
+}
+
+fn puppy_req_cli_invalid(message) {
+    m_print(1,j_encode(puppy_req_error(message)));m_print(1,"\n");
+    return 2;
+}
+
 fn puppy_project_cli(argc,argv) {
     if argc<4 {
-        return puppy_error("Usage: puppycad --project FILE status|inspect|query|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]");
+        return puppy_error("Usage: puppycad --project FILE status|inspect|query|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]");
     }
     let proj_path=load64(argv+16);
     let sub=load64(argv+24);
+    if m_eq(sub,"check-requirements") {
+        if argc!=5 {return puppy_req_cli_invalid("Expected one requirements file");}
+        let spec=puppy_req_input(load64(argv+32));
+        let report=puppy_req_validate(spec);
+        if j_value(j_get(report,"ok")) {
+            let doc=puppy_offline_load_doc(proj_path);
+            if doc {report=puppy_check_requirements(doc,spec);}
+            else {report=puppy_req_error(cg_error);}
+        }
+        m_print(1,j_encode(report));m_print(1,"\n");
+        return puppy_req_exit(report);
+    }
     if m_eq(sub,"render") || m_eq(sub,"screenshot") {
         if argc<5 {return puppy_error("Expected output path: puppycad --project FILE render OUT.png|OUT.gif|OUT.mp4 [VIEW] [OPTIONS]");}
         return puppy_render_file(proj_path,load64(argv+32),argc,argv,5);
@@ -324,21 +374,11 @@ fn puppy_project_cli(argc,argv) {
         return 0;
     }
     if m_eq(sub,"query") {
-        let args=j_object();let qi=4;
-        while qi<argc {
-            let qa=load64(argv+qi*8);
-            if m_eq(qa,"--netlist") {j_add(args,"include_netlist",j_new(5,1));}
-            else if m_eq(qa,"--pcb") {j_add(args,"include_pcb",j_new(5,1));}
-            else if m_eq(qa,"--bom") {j_add(args,"include_bom",j_new(5,1));}
-            else if m_eq(qa,"--mrc") {j_add(args,"include_mrc",j_new(5,1));}
-            else if m_eq(qa,"--sweep") {j_add(args,"sweep_joints",j_new(5,1));}
-            else if m_eq(qa,"--samples") && qi+1<argc {qi=qi+1;cg_j_int(args,"samples",m_number(load64(argv+qi*8)));}
-            else if m_eq(qa,"--edges") {j_add(args,"include_edges",j_new(5,1));}
-            else if m_eq(qa,"--faces") {j_add(args,"include_faces",j_new(5,1));}
-            qi=qi+1;
-        }
-        let resp=j_encode(puppy_live_cmd_query(doc,args));
-        m_print(1,resp);m_print(1,"\n");
+        let args=j_object();
+        if !puppy_query_flags(args,argc,argv,4) {return puppy_error(cg_error);}
+        let response=puppy_live_cmd_query(doc,args);
+        m_print(1,j_encode(response));m_print(1,"\n");
+        if !j_value(j_get(response,"ok")) {return 1;}
         return 0;
     }
     if m_eq(sub,"measure") {
@@ -439,7 +479,21 @@ fn puppy_project_cli(argc,argv) {
     return puppy_error(m_cat("Unknown --project subcommand: ",sub));
 }
 
+fn puppy_cli_usage() {
+    return "Usage: puppycad FILE.pcad | FILE.json | FILE.step\n       puppycad --project FILE status|inspect|query|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --validate-requirements RULES.json\n       puppycad --live [--socket PATH] status|inspect|query|check-requirements RULES.json|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--requirements RULES.json] [--socket PATH | --server URL --project SLUG]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --pack INPUT.json OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json\n       puppycad --inspect FILE.pcad | --dump FILE.pcad\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]";
+}
+
 fn main(argc,argv) {
+    if argc==2 && (m_eq(load64(argv+8),"--help") || m_eq(load64(argv+8),"-h")) {
+        m_print(1,puppy_cli_usage());m_print(1,"\n");return 0;
+    }
+    if argc>=2 && m_eq(load64(argv+8),"--validate-requirements") {
+        if argc!=3 {return puppy_req_cli_invalid("Expected one requirements file");}
+        let report=puppy_req_validate(puppy_req_input(load64(argv+16)));
+        m_print(1,j_encode(report));m_print(1,"\n");
+        if !j_value(j_get(report,"ok")) {return 2;}
+        return 0;
+    }
     if argc>=2 && m_eq(load64(argv+8),"--live") {return puppy_live_cli(argc,argv);}
     if argc>=2 && m_eq(load64(argv+8),"--mcp") {return puppy_mcp_cli(argc,argv);}
     if argc>=2 && m_eq(load64(argv+8),"--project") {return puppy_project_cli(argc,argv);}
@@ -514,12 +568,12 @@ fn main(argc,argv) {
         if syscall(316,-100,temp,-100,output,1,0) {syscall(87,temp,0,0,0,0,0);return puppy_error("Choose a new output file");}return 0;
     }
     if argc>=4 && m_eq(load64(argv+8),"--render") {
-        return puppy_render_file(load64(argv+16),load64(argv+24),argc,argv,3);
+        return puppy_render_file(load64(argv+16),load64(argv+24),argc,argv,4);
     }
     if argc>=3 && m_eq(load64(argv+8),"--simulate") {
         return puppy_simulate_file(load64(argv+16),argc,argv,3);
     }
-    if argc!=4 && argc!=6 {return puppy_error("Usage: puppycad FILE.pcad | FILE.json | FILE.step\n       puppycad --project FILE status|inspect|query|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --live [--socket PATH] status|inspect|query|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--socket PATH]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --pack INPUT.json OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json\n       puppycad --inspect FILE.pcad | --dump FILE.pcad\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]");}
+    if argc!=4 && argc!=6 {return puppy_error(puppy_cli_usage());}
     let command=load64(argv+8);let in_path=load64(argv+16);let output=load64(argv+24);
     cg_begin();
     if argc==4 && m_eq(command,"--pack") {
