@@ -1,9 +1,13 @@
+import "assembly-members.flex";
+import "mrc-sweep.flex";
+import "geometry-checks.flex";
+
 // Mechanical Connection Spec & Mechanical Rules Check (MRC) verifier + UI panel.
 // Stores mechanical mount interfaces, connections, and rules at top-level `project.mechanical`.
 // Performs logical (MRC-L), 3D mesh fastener/bore/pocket probing, and BVH triangle-mesh collision checks (MRC-P).
 
 global puppy_mrc_open=0;
-global puppy_mrc_filter=0; // 0=all, 1=errors, 2=connections, 3=collisions
+global puppy_mrc_filter=0; // 0=all, 1=errors, 2=connections, 3=collisions, 4=joints, 5=graph, 6=rules, 7=gaps
 global puppy_mrc_sel_idx=0;
 global puppy_mrc_scroll=0;
 global puppy_mrc_last_report=0;
@@ -54,7 +58,11 @@ fn puppy_mrc_reset_ui() {
 }
 
 fn puppy_mrc_fmt_mm(nm) {
-    let neg=0;let v=nm;
+    return puppy_mrc_fmt_value(nm," mm");
+}
+
+fn puppy_mrc_fmt_value(value,suffix) {
+    let neg=0;let v=value;
     if v<0 {neg=1;v=-v;}
     let ip=v/1000000;
     let rem=v-ip*1000000;
@@ -66,7 +74,7 @@ fn puppy_mrc_fmt_mm(nm) {
     m_text(b,".");
     if hd<10 {m_text(b,"0");}
     m_text(b,m_int(hd));
-    m_text(b," mm");
+    m_text(b,suffix);
     return m_data(b);
 }
 
@@ -80,6 +88,7 @@ fn puppy_mrc_mechanical(project) {
 fn puppy_mrc_default_rules() {
     let r=j_object();
     j_add(r,"minClearanceMm",cg_json_number(200000));
+    j_add(r,"toleranceMm",j_number(0));
     j_add(r,"seatingToleranceMm",cg_json_number(500000));
     j_add(r,"alignmentToleranceMm",cg_json_number(350000));
     j_add(r,"minWallMm",cg_json_number(800000));
@@ -88,6 +97,7 @@ fn puppy_mrc_default_rules() {
     j_add(r,"maxContactGapMm",cg_json_number(2000000));
     j_add(r,"checkBom",j_new(5,1));
     j_add(r,"checkRevoluteJoints",j_new(5,0));
+    j_add(r,"checkPrismaticJoints",j_new(5,0));
     j_add(r,"requirePhysicalConnections",j_new(5,0));
     j_add(r,"checkCables",j_new(5,0));
     j_add(r,"minCableBendRadiusMm",cg_json_number(6000000));
@@ -171,8 +181,8 @@ fn puppy_mrc_find_iface(mech,part_id,wanted) {
     if !mech || !wanted || !m_len(wanted) {return 0;}
     let row=pc_first(j_get(mech,"interfaces"));
     while row {
-        if m_eq(j_string(row,"id"),wanted) {return row;}
-        if (!m_len(part_id) || m_eq(j_string(row,"partId"),part_id)) && m_eq(j_string(row,"name"),wanted) {return row;}
+        if (!m_len(part_id) || m_eq(j_string(row,"partId"),part_id))
+            && (m_eq(j_string(row,"id"),wanted) || m_eq(j_string(row,"name"),wanted)) {return row;}
         row=load64(row+24);
     }
     return 0;
@@ -281,8 +291,13 @@ fn puppy_mrc_parse_vec_any(val,defx,defy,defz) {
 fn puppy_mrc_set_rules(doc,op) {
     let mech=puppy_mrc_ensure_mechanical(doc);if !mech {return 0;}
     let rules=j_get(mech,"rules");
+    if j_get(op,"checks") {
+        let problem=puppy_geo_validate_checks(j_get(op,"checks"));
+        if problem {return cg_fail(problem);}
+        cg_j_set(rules,"checks",j_parse(j_encode(j_get(op,"checks"))));
+    }
     let keys=cg_array();
-    cg_push(keys,"minClearanceMm");cg_push(keys,"seatingToleranceMm");
+    cg_push(keys,"toleranceMm");cg_push(keys,"minClearanceMm");cg_push(keys,"seatingToleranceMm");
     cg_push(keys,"alignmentToleranceMm");cg_push(keys,"minWallMm");
     let i=0;
     while i<cg_count(keys) {
@@ -301,6 +316,14 @@ fn puppy_mrc_set_rules(doc,op) {
         if !cg_error && cg>=0 {cg_j_set(rules,"maxContactGapMm",cg_json_number(cg));} else {cg_error=0;}
     }
     if j_get(op,"checkBom") {cg_j_set(rules,"checkBom",j_new(5,j_value(j_get(op,"checkBom"))!=0));}
+    if j_get(op,"checkPrismaticJoints") {
+        if j_kind(j_get(op,"checkPrismaticJoints"))!=5 {return cg_fail("checkPrismaticJoints must be boolean");}
+        cg_j_set(rules,"checkPrismaticJoints",j_new(5,j_value(j_get(op,"checkPrismaticJoints"))));
+    }
+    if j_get(op,"minCableConnections") {
+        if j_kind(j_get(op,"minCableConnections"))!=1 || j_integer(op,"minCableConnections")<0 {return cg_fail("Invalid minCableConnections");}
+        cg_j_int(rules,"minCableConnections",j_integer(op,"minCableConnections"));
+    }
     if j_get(op,"checkRevoluteJoints") {cg_j_set(rules,"checkRevoluteJoints",j_new(5,j_value(j_get(op,"checkRevoluteJoints"))!=0));}
     if j_get(op,"requirePhysicalConnections") {cg_j_set(rules,"requirePhysicalConnections",j_new(5,j_value(j_get(op,"requirePhysicalConnections"))!=0));}
     if j_get(op,"checkCables") {cg_j_set(rules,"checkCables",j_new(5,j_value(j_get(op,"checkCables"))!=0));}
@@ -643,7 +666,10 @@ fn puppy_mrc_add_connection(doc,op) {
         if pi {cg_j_text(obj,"plugInstanceBId",j_string(pi,"id"));}
         else {cg_j_text(obj,"plugInstanceBId",w_pb);}
     }
-    if j_get(op,"allowContact") {j_add(obj,"allowContact",j_new(5,j_value(j_get(op,"allowContact"))!=0));}
+    if j_get(op,"allowContact") {
+        if j_kind(j_get(op,"allowContact"))!=5 {return cg_fail("allowContact must be boolean");}
+        j_add(obj,"allowContact",j_new(5,j_value(j_get(op,"allowContact"))));
+    }
     if j_get(op,"allowOverlap") {j_add(obj,"allowOverlap",j_new(5,j_value(j_get(op,"allowOverlap"))!=0));}
     j_add(conns,0,obj);
     return doc;
@@ -664,6 +690,8 @@ fn puppy_mrc_remove_connection(doc,op) {
 // --- BVH Body Builder for Exact Mesh Interference & Point-in-Solid Probing ---
 fn puppy_mrc_build_bodies(doc,mesh) {
     if !mesh || j_get(mesh,"error") {return 0;}
+    let item=cad_project_item(doc);
+    puppy_assembly_report_begin(item);
     let jverts=j_get(mesh,"vertices");
     let vcount=cg_j_count(jverts);
     if vcount<=0 {return 0;}
@@ -678,13 +706,12 @@ fn puppy_mrc_build_bodies(doc,mesh) {
         vi=vi+1;vp=load64(vp+24);
     }
 
-    let item=cad_project_item(doc);
     let instances=0;
     if item && m_eq(j_string(item,"type"),"assembly") {instances=j_get(j_get(item,"data"),"instances");}
 
     let bodies=cg_array();
     let part=pc_first(j_get(mesh,"parts"));
-    while part {
+    while part && !cg_error {
         let id=j_string(part,"id");
         let nm=j_string(part,"name");if !m_len(nm) {nm=id;}
         let col_on=1;
@@ -731,15 +758,21 @@ fn puppy_mrc_build_bodies(doc,mesh) {
                 store64(rec+48,root);store64(rec+56,col_on);
                 store64(rec+64,minx);store64(rec+72,miny);store64(rec+80,minz);
                 store64(rec+88,maxx);store64(rec+96,maxy);store64(rec+104,maxz);
-                cg_push(bodies,rec);
+                if !cg_push(bodies,rec) {
+                    // This record never became owned by the body list.
+                    syscall(11,tbuf,tbytes,0,0,0,0);
+                    syscall(11,bbuf,bbytes,0,0,0,0);
+                }
             }else {
                 if tbuf>0 {syscall(11,tbuf,tbytes,0,0,0,0);}
                 if bbuf>0 {syscall(11,bbuf,bbytes,0,0,0,0);}
+                cg_fail("Cannot allocate the mechanical check geometry");
             }
         }
         part=load64(part+24);
     }
     syscall(11,vbuf,vcount*24,0,0,0,0);
+    if cg_error {puppy_mrc_free_bodies(bodies);return 0;}
     return bodies;
 }
 
@@ -755,17 +788,6 @@ fn puppy_mrc_free_bodies(bodies) {
         i=i+1;
     }
     return 1;
-}
-
-fn puppy_mrc_find_body(bodies,id) {
-    if !bodies {return 0;}
-    let i=0;let n=cg_count(bodies);
-    while i<n {
-        let rec=cg_at(bodies,i);
-        if m_eq(load64(rec),id) {return rec;}
-        i=i+1;
-    }
-    return 0;
 }
 
 fn puppy_mrc_point_in_body(body,px,py,pz) {
@@ -1902,51 +1924,20 @@ fn puppy_mrc_frame_bodies(base,initial,poses,owned) {
         if !puppy_motion_pose_eq(p0,p) {
             body=puppy_motion_transform_body(body,p0,p);
             if !body {return cg_fail(m_cat("Cannot pose body ",id));}
-            cg_push(owned,body);
+            if !cg_push(owned,body) {
+                syscall(11,load64(body+16),load64(body+24),0,0,0,0);
+                syscall(11,load64(body+32),load64(body+40),0,0,0,0);
+                return 0;
+            }
         }
-        cg_push(frame,body);i=i+1;
+        if !cg_push(frame,body) {return 0;}
+        i=i+1;
     }
     return frame;
 }
 
-fn puppy_mrc_sweep_pose_collisions(sdata,mech,asm_id,tol_nm,label,issues,col_rows,bodies,poses) {
-    let n=cg_count(bodies);let hits=0;let i=0;
-    while i<n {
-        let ba=cg_at(bodies,i);
-        if load64(ba+56) {
-            let j=i+1;
-            while j<n {
-                let bb=cg_at(bodies,j);
-                if load64(bb+56) {
-                    if puppy_col_mesh_pair_overlap(
-                        load64(ba+16),load64(ba+32),load64(ba+48),load64(ba+64),load64(ba+72),load64(ba+80),load64(ba+88),load64(ba+96),load64(ba+104),
-                        load64(bb+16),load64(bb+32),load64(bb+48),load64(bb+64),load64(bb+72),load64(bb+80),load64(bb+88),load64(bb+96),load64(bb+104),
-                        tol_nm) && !puppy_mrc_pair_allow_overlap(mech,asm_id,load64(ba),load64(bb)) {
-                        let na=load64(ba+8);let nb=load64(bb+8);
-                        let ovec=m_take(24);
-                        let ov_nm=puppy_mrc_aabb_overlap_nm(ba,bb,ovec);
-                        let obox=j_array();
-                        j_add(obox,0,cg_json_number(load64(ovec)));
-                        j_add(obox,0,cg_json_number(load64(ovec+8)));
-                        j_add(obox,0,cg_json_number(load64(ovec+16)));
-                        let iss=puppy_mrc_add_issue(issues,"error","mesh_collision",
-                            m_cat("3D mesh collision (",m_cat(label,m_cat("): ",m_cat(na,m_cat(" intersects ",m_cat(nb,m_cat(" (overlap ",m_cat(puppy_mrc_fmt_mm(ov_nm)," mm)")))))))),
-                            "",na,nb);
-                        j_add(iss,"overlapMm",cg_json_number(ov_nm));
-                        j_add(iss,"overlapBoxMm",obox);
-                        let cr=j_object();
-                        cg_j_text(cr,"pose",label);cg_j_text(cr,"instanceA",na);cg_j_text(cr,"instanceB",nb);
-                        j_add(cr,"overlapMm",cg_json_number(ov_nm));
-                        j_add(cr,"overlapBoxMm",j_parse(j_encode(obox)));
-                        j_add(col_rows,0,cr);
-                        hits=hits+1;
-                    }
-                }
-                j=j+1;
-            }
-        }
-        i=i+1;
-    }
+fn puppy_mrc_sweep_cables(sdata,mech,asm_id,label,issues,col_rows,bodies,poses) {
+    let hits=0;
     if mech {
         let min_bend_rule=puppy_mrc_rule_nm(j_get(mech,"rules"),"minCableBendRadiusMm",6000000);
         if sdata {
@@ -2028,6 +2019,8 @@ fn puppy_mrc_sweep_pose_collisions(sdata,mech,asm_id,tol_nm,label,issues,col_row
 fn puppy_mrc_joint_sample(data,mid,value) {
     let mate=pc_find(j_get(data,"mates"),mid);
     if m_eq(j_string(mate,"type"),"prismatic") {
+        let drive=j_get(mate,"electricDrive");
+        if drive {return puppy_slide_command(mate,j_string(drive,"controlId"),value);}
         // A slider's distance is measured along connector A's local Z.
         // Only this mate uses the displaced connector at this sample.
         let a=j_get(mate,"a");let connector=pc_connector(data,a);
@@ -2037,36 +2030,10 @@ fn puppy_mrc_joint_sample(data,mid,value) {
         let id=m_cat("sample-",m_int(pc_free_index(connectors,"sample-")));
         cg_j_set(copy,"id",j_text(id));puppy_motion_set_vec_obj(copy,"position",pos);
         j_add(connectors,0,copy);cg_j_set(a,"connectorId",j_text(id));
+        cg_j_set(mate,"sweepDistanceMm",cg_json_number(value));
         cg_j_set(mate,"type",j_text("fasten"));
     }else if !puppy_couplings_set_deg_nm(data,mid,value) || !puppy_couplings_solve_data(data,mid) {return 0;}
     return !cg_error;
-}
-
-// Each pose has a private arena. Copy only diagnostics into the report before
-// recycling solver state, mesh buffers and document nodes for the next pose.
-fn puppy_mrc_finish_sample(parent,data,mech,asm_id,tol,label,issues,collisions,totals) {
-    let problems=j_array();let hits=j_array();let errors=0;
-    let base=load64(totals+16);let owned=cg_array();let bodies=0;let poses=0;
-    if data {
-        poses=pc_assembly_poses(data);
-        if poses && !cg_error {bodies=puppy_mrc_frame_bodies(load64(base),load64(base+8),poses,owned);}
-    }
-    if !bodies {
-        puppy_mrc_add_issue(problems,"error","sweep_failed",m_cat("Could not solve or mesh ",label),"","","");
-        errors=1;
-    }else {
-        let count=puppy_mrc_sweep_pose_collisions(data,mech,asm_id,tol,label,problems,hits,bodies,poses);
-        store64(totals,load64(totals)+count);store64(totals+8,load64(totals+8)+1);
-        errors=count+puppy_mrc_sweep_cable_reach(data,mech,asm_id,label,problems,poses);
-    }
-    puppy_mrc_free_bodies(owned);
-    let frame=m_state();m_restore(parent);cg_begin();
-    let row=pc_first(problems);
-    while row {j_add(issues,0,j_parse(j_encode(row)));row=load64(row+24);}
-    row=pc_first(hits);
-    while row {j_add(collisions,0,j_parse(j_encode(row)));row=load64(row+24);}
-    m_free_state(frame);
-    return errors;
 }
 
 fn puppy_mrc_coupling_uses_mate(coup,mid) {
@@ -2076,25 +2043,6 @@ fn puppy_mrc_coupling_uses_mate(coup,mid) {
     if m_eq(j_string(coup,"inputMateId"),mid) {return 1;}
     if m_eq(j_string(coup,"couplerMateId"),mid) {return 1;}
     if m_eq(j_string(coup,"outputMateId"),mid) {return 1;}
-    return 0;
-}
-
-fn puppy_mrc_find_linked_revolute(data,conn,id_a,id_b) {
-    let mates=j_get(data,"mates");
-    let mid=j_string(conn,"mateId");
-    if m_len(mid) {
-        let rm=pc_find(mates,mid);
-        if rm && m_eq(j_string(rm,"type"),"revolute") {return rm;}
-    }
-    let m=pc_first(mates);
-    while m {
-        if m_eq(j_string(m,"type"),"revolute") {
-            let ma=j_string(j_get(m,"a"),"instanceId");
-            let mb=j_string(j_get(m,"b"),"instanceId");
-            if (m_eq(ma,id_a) && m_eq(mb,id_b)) || (m_eq(ma,id_b) && m_eq(mb,id_a)) {return m;}
-        }
-        m=load64(m+24);
-    }
     return 0;
 }
 
@@ -2195,7 +2143,7 @@ fn puppy_mrc_check_revolute_joint(data,mech,asm_id,c,ia,ib,if_a,if_b,pa,pb,ba,bb
     }
 
     let id_a=j_string(ia,"id");let id_b=j_string(ib,"id");
-    let rm=puppy_mrc_find_linked_revolute(data,c,id_a,id_b);
+    let rm=puppy_geo_linked_mate(data,c,"revolute");
     if rm {
         let rmid=j_string(rm,"id");
         let has_act=0;
@@ -2235,46 +2183,6 @@ fn puppy_mrc_check_revolute_joint(data,mech,asm_id,c,ia,ib,if_a,if_b,pa,pb,ba,bb
         }
     }
     return c_errs;
-}
-
-fn puppy_mrc_check_revolute_coverage(data,mech,asm_id,issues) {
-    let instances=j_get(data,"instances");
-    let m=pc_first(j_get(data,"mates"));
-    let errs=0;
-    while m {
-        if m_eq(j_string(m,"type"),"revolute") {
-            let mid=j_string(m,"id");
-            let ma=j_string(j_get(m,"a"),"instanceId");
-            let mb=j_string(j_get(m,"b"),"instanceId");
-            let covered=0;
-            if mech {
-                let c=pc_first(j_get(mech,"connections"));
-                while c {
-                    if (!m_len(asm_id) || m_eq(j_string(c,"assemblyId"),asm_id)) && m_eq(j_string(c,"kind"),"revolute_joint") {
-                        let cmid=j_string(c,"mateId");
-                        if m_len(cmid) && m_eq(cmid,mid) {covered=1;}
-                        else {
-                            let ca=j_string(j_get(c,"a"),"instanceId");
-                            let cb=j_string(j_get(c,"b"),"instanceId");
-                            if (m_eq(ca,ma) && m_eq(cb,mb)) || (m_eq(ca,mb) && m_eq(cb,ma)) {covered=1;}
-                        }
-                    }
-                    c=load64(c+24);
-                }
-            }
-            if !covered {
-                let mnm=j_string(m,"name");if !m_len(mnm) {mnm=mid;}
-                let ina=ma;let inb=mb;
-                let ia=pc_find(instances,ma);if ia && m_len(j_string(ia,"name")) {ina=j_string(ia,"name");}
-                let ib=pc_find(instances,mb);if ib && m_len(j_string(ib,"name")) {inb=j_string(ib,"name");}
-                puppy_mrc_add_issue(issues,"error","unspecified_revolute_joint",
-                    m_cat("Revolute mate '",m_cat(mnm,"' has no mechanical revolute_joint connection")),mnm,ina,inb);
-                errs=errs+1;
-            }
-        }
-        m=load64(m+24);
-    }
-    return errs;
 }
 
 fn puppy_mrc_collect_joint_types(mech) {
@@ -2342,7 +2250,7 @@ fn puppy_mrc_graph_mark_has(smap,id) {
     return j_get(smap,id)!=0;
 }
 
-fn puppy_mrc_build_graph(data,mech,asm_id,conn_rows,issues,chk_rev,req_phys) {
+fn puppy_mrc_build_graph(data,mech,asm_id,conn_rows,issues,rules,req_phys) {
     let g=j_object();
     let gnodes=j_array();
     let gedges=j_array();
@@ -2411,7 +2319,7 @@ fn puppy_mrc_build_graph(data,mech,asm_id,conn_rows,issues,chk_rev,req_phys) {
         let st=j_string(cr,"status");
         if m_len(aid) {puppy_mrc_graph_mark_set(used_nodes,aid);}
         if m_len(bid) {puppy_mrc_graph_mark_set(used_nodes,bid);}
-        if m_eq(kd,"revolute_joint") || m_eq(kd,"horn_drive") {
+        if m_eq(kd,"revolute_joint") || m_eq(kd,"prismatic_joint") || m_eq(kd,"horn_drive") {
             puppy_mrc_graph_mark_set(kin_nodes,aid);
             puppy_mrc_graph_mark_set(kin_nodes,bid);
         }
@@ -2470,29 +2378,17 @@ fn puppy_mrc_build_graph(data,mech,asm_id,conn_rows,issues,chk_rev,req_phys) {
         coup=load64(coup+24);
     }
 
-    // Bare revolute mates not backed by a revolute_joint connection
+    // Use the same joint coverage test as the diagnostic report.
     let rm=pc_first(j_get(data,"mates"));
     while rm {
-        if m_eq(j_string(rm,"type"),"revolute") {
+        let type=j_string(rm,"type");let slide=m_eq(type,"prismatic");
+        if (slide || m_eq(type,"revolute")) && !j_value(j_get(rm,"suppressed")) {
+            let rule="checkRevoluteJoints";if slide {rule="checkPrismaticJoints";}
+            let required=puppy_mrc_rule_bool(rules,rule,0);
             let rmid=j_string(rm,"id");
             let ma=j_string(j_get(rm,"a"),"instanceId");
             let mb=j_string(j_get(rm,"b"),"instanceId");
-            let covered=0;
-            if mech {
-                let mc=pc_first(j_get(mech,"connections"));
-                while mc {
-                    if (!m_len(asm_id) || m_eq(j_string(mc,"assemblyId"),asm_id)) && m_eq(j_string(mc,"kind"),"revolute_joint") {
-                        let cmid=j_string(mc,"mateId");
-                        if m_len(cmid) && m_eq(cmid,rmid) {covered=1;}
-                        else {
-                            let ca=j_string(j_get(mc,"a"),"instanceId");
-                            let cb=j_string(j_get(mc,"b"),"instanceId");
-                            if (m_eq(ca,ma) && m_eq(cb,mb)) || (m_eq(ca,mb) && m_eq(cb,ma)) {covered=1;}
-                        }
-                    }
-                    mc=load64(mc+24);
-                }
-            }
+            let covered=puppy_geo_joint_connection(data,mech,asm_id,rm,m_cat(type,"_joint"));
             if !covered && m_len(ma) && m_len(mb) {
                 puppy_mrc_graph_mark_set(used_nodes,ma);puppy_mrc_graph_mark_set(used_nodes,mb);
                 puppy_mrc_graph_mark_set(kin_nodes,ma);puppy_mrc_graph_mark_set(kin_nodes,mb);
@@ -2503,14 +2399,14 @@ fn puppy_mrc_build_graph(data,mech,asm_id,conn_rows,issues,chk_rev,req_phys) {
                 cg_j_int(e,"connIndex",-1);
                 let rnm=j_string(rm,"name");if !m_len(rnm) {rnm=rmid;}
                 cg_j_text(e,"name",rnm);
-                cg_j_text(e,"kind","bare_revolute");
-                let bst="warning";if chk_rev {bst="failed";}
+                cg_j_text(e,"kind",m_cat("bare_",type));
+                let bst="warning";if required {bst="failed";}
                 cg_j_text(e,"status",bst);
                 cg_j_text(e,"aId",ma);cg_j_text(e,"bId",mb);
                 cg_j_text(e,"aName",anm);cg_j_text(e,"bName",bnm);
-                cg_j_text(e,"label","unbacked revolute");
+                cg_j_text(e,"label",m_cat("unbacked ",type));
                 j_add(gedges,0,e);
-                if chk_rev {puppy_mrc_graph_mark_set(err_nodes,mb);}
+                if required {puppy_mrc_graph_mark_set(err_nodes,mb);}
                 else {puppy_mrc_graph_mark_set(warn_nodes,mb);}
             }
         }
@@ -2563,6 +2459,10 @@ fn puppy_mrc_build_graph(data,mech,asm_id,conn_rows,issues,chk_rev,req_phys) {
 }
 
 fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
+    return puppy_mrc_run(project,asm_wanted,sweep_joints,anim_name,samples,0,0);
+}
+
+fn puppy_mrc_run(project,asm_wanted,sweep_joints,anim_name,samples,policy,mesh) {
     let asm=puppy_mrc_find_asm(project,asm_wanted);
     let res=j_object();
     if !asm {
@@ -2581,7 +2481,7 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
     let asm_id=j_string(asm,"id");
     let data=j_get(asm,"data");
     let mech=puppy_mrc_mechanical(project);
-    let rules=puppy_mrc_rules(project);
+    let rules=puppy_geo_rules(project,policy);
     let seat_tol=puppy_mrc_rule_nm(rules,"seatingToleranceMm",500000);
     let align_tol=puppy_mrc_rule_nm(rules,"alignmentToleranceMm",350000);
     let min_wall=puppy_mrc_rule_nm(rules,"minWallMm",800000);
@@ -2589,27 +2489,52 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
     let chk_phys_contact=puppy_mrc_rule_bool(rules,"checkPhysicalContact",1);
     let max_contact_gap_nm=puppy_mrc_rule_nm(rules,"maxContactGapMm",2000000);
     let chk_bom=puppy_mrc_rule_bool(rules,"checkBom",1);
-    let chk_rev=puppy_mrc_rule_bool(rules,"checkRevoluteJoints",0);
     let req_phys=puppy_mrc_rule_bool(rules,"requirePhysicalConnections",0);
     let chk_cables=puppy_mrc_rule_bool(rules,"checkCables",0);
     let min_bend_rule=puppy_mrc_rule_nm(rules,"minCableBendRadiusMm",6000000);
-    let tol_col=50000;
 
     let issues=j_array();
     let conn_rows=j_array();
     let col_rows=j_array();
     let floating_rows=j_array();
-    let checked_conns=0;let passed_conns=0;let err_cnt=0;let floating_cnt=0;
+    let checked_conns=0;let passed_conns=0;let floating_cnt=0;
     let warn_ptr=m_take(8);store64(warn_ptr,0);
     let col_hits_ptr=m_take(8);store64(col_hits_ptr,0);
 
-    let posed_doc=j_parse(j_encode(project));
-    cg_j_set(posed_doc,"selectedPath",pc_item_path_json(j_get(posed_doc,"items"),asm_id));
-    let mesh=cad_project_mesh(posed_doc);
+    let posed_doc=project;
+    if !mesh || cad_project_item(project)!=asm {
+        posed_doc=j_parse(j_encode(project));
+        cg_j_set(posed_doc,"selectedPath",pc_item_path_json(j_get(posed_doc,"items"),asm_id));
+        mesh=cad_project_mesh(posed_doc);
+    }
     let bodies=puppy_mrc_build_bodies(posed_doc,mesh);
-    puppy_cables_ensure_obstacles(project);
-    let poses=pc_assembly_poses(data);
     let instances=j_get(data,"instances");
+    let poses=0;
+    if bodies && !cg_error {
+        puppy_cables_ensure_obstacles(project);
+        poses=pc_assembly_poses(data);
+    }
+    // Never use an absent transform as the world origin, or report a
+    // successful pair scan after only a prefix of the bodies was indexed.
+    let n_instances=cg_j_count(instances);
+    let ready=!cg_error && n_instances && cg_count(bodies)==n_instances && cg_count(poses)==n_instances;
+    if !ready {
+        let detail="MRC needs one evaluated solid and pose per assembly occurrence";
+        if cg_error {detail=cg_error;}
+        else if mesh && m_len(j_string(mesh,"error")) {detail=j_string(mesh,"error");}
+        puppy_mrc_free_bodies(bodies);
+        cg_begin();
+        puppy_mrc_add_issue(issues,"error","missing_geometry",detail,"","","");
+        cg_j_text(res,"status","failed");
+        cg_j_int(res,"errorCount",1);cg_j_int(res,"warningCount",0);
+        cg_j_int(res,"checkedConnections",0);cg_j_int(res,"passedConnections",0);
+        cg_j_int(res,"checkedPairs",0);cg_j_int(res,"collisionCount",0);
+        cg_j_int(res,"floatingCount",0);cg_j_int(res,"clearanceCount",0);
+        j_add(res,"issues",issues);j_add(res,"connections",conn_rows);
+        j_add(res,"collisions",col_rows);j_add(res,"floating",floating_rows);
+        if sweep_joints || m_len(anim_name) {j_add(res,"sweepComplete",j_new(5,0));}
+        return res;
+    }
 
     // 1. Check all declared mechanical connections (MRC-L + MRC-P probes)
     if mech {
@@ -2700,6 +2625,11 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
                             c_errs=c_errs+puppy_mrc_check_revolute_joint(
                                 data,mech,asm_id,c,ia,ib,if_a,if_b,pa,pb,ba,bb,ha,hb,
                                 gap_nm,min_wall,issues,cname,na,nb,warn_ptr);
+                        }else if m_eq(ckind,"prismatic_joint") {
+                            // A guide can slide axially. Check transverse alignment
+                            // and the declared axis instead of rigid seating.
+                            has_gap=0;
+                            c_errs=c_errs+puppy_geo_check_guide(data,c,poses,oa,ob,wa,wb,align_tol,issues,cname,na,nb);
                         }else {
                             let max_gap=seat_tol;
                             if j_get(c,"maxGapMm") {max_gap=cg_number(j_get(c,"maxGapMm"));if cg_error {cg_error=0;max_gap=seat_tol;}}
@@ -2732,7 +2662,6 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
                     }
                 }
                 if c_errs==0 {passed_conns=passed_conns+1;}
-                err_cnt=err_cnt+c_errs;
                 let crow=j_object();
                 cg_j_text(crow,"id",j_string(c,"id"));
                 cg_j_text(crow,"name",cname);cg_j_text(crow,"kind",ckind);
@@ -2786,11 +2715,10 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
     }
 
     // 2. Support graph, revolute coverage, BOM hardware cross-check & plug_approach keepouts
-    let warn_cnt=load64(warn_ptr);
-    if chk_sup {err_cnt=err_cnt+puppy_mrc_check_support(data,mech,asm_id,req_phys,issues);}
-    if chk_rev {err_cnt=err_cnt+puppy_mrc_check_revolute_coverage(data,mech,asm_id,issues);}
-    if chk_cables {err_cnt=err_cnt+puppy_mrc_check_cable_ports(data,mech,asm_id,issues);}
-    if chk_bom {warn_cnt=warn_cnt+puppy_mrc_check_bom_fasteners(project,mech,asm_id,issues);}
+    if chk_sup {puppy_mrc_check_support(data,mech,asm_id,req_phys,issues);}
+    puppy_geo_joint_coverage(data,mech,asm_id,rules,issues,res);
+    if chk_cables {puppy_mrc_check_cable_ports(data,mech,asm_id,issues);}
+    if chk_bom {puppy_mrc_check_bom_fasteners(project,mech,asm_id,issues);}
     if mech && bodies {
         let kf=pc_first(j_get(mech,"interfaces"));
         while kf {
@@ -2867,7 +2795,6 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
                                         puppy_mrc_add_issue(issues,"error","plug_approach_blocked",
                                             m_cat(iname,m_cat(" plug approach '",m_cat(j_string(kf,"name"),m_cat("' blocked by ",bnm)))),
                                             j_string(kf,"name"),iname,bnm);
-                                        err_cnt=err_cnt+1;
                                     }
                                 }
                                 bi=bi+1;
@@ -2884,104 +2811,52 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
         }
     }
 
-    // 3. Exact BVH mesh collisions in static pose
-    let checked_pairs=0;let col_hits=load64(col_hits_ptr);
-    if bodies {
-        let nbod=cg_count(bodies);let bi=0;
-        while bi<nbod {
-            let ba=cg_at(bodies,bi);
-            if load64(ba+56) {
-                let bj=bi+1;
-                while bj<nbod {
-                    let bb=cg_at(bodies,bj);
-                    if load64(bb+56) && !puppy_mrc_pair_allow_overlap(mech,asm_id,load64(ba),load64(bb)) {
-                        checked_pairs=checked_pairs+1;
-                        if puppy_col_mesh_pair_overlap(
-                            load64(ba+16),load64(ba+32),load64(ba+48),load64(ba+64),load64(ba+72),load64(ba+80),load64(ba+88),load64(ba+96),load64(ba+104),
-                            load64(bb+16),load64(bb+32),load64(bb+48),load64(bb+64),load64(bb+72),load64(bb+80),load64(bb+88),load64(bb+96),load64(bb+104),
-                            tol_col) {
-                            let ina=load64(ba+8);let inb=load64(bb+8);
-                            let ovec=m_take(24);
-                            let ov_nm=puppy_mrc_aabb_overlap_nm(ba,bb,ovec);
-                            let obox=j_array();
-                            j_add(obox,0,cg_json_number(load64(ovec)));
-                            j_add(obox,0,cg_json_number(load64(ovec+8)));
-                            j_add(obox,0,cg_json_number(load64(ovec+16)));
-                            let iss=puppy_mrc_add_issue(issues,"error","mesh_collision",
-                                m_cat("3D mesh collision (static): ",m_cat(ina,m_cat(" intersects ",m_cat(inb,m_cat(" (overlap ",m_cat(puppy_mrc_fmt_mm(ov_nm)," mm)")))))),"",ina,inb);
-                            j_add(iss,"overlapMm",cg_json_number(ov_nm));
-                            j_add(iss,"overlapBoxMm",obox);
-                            let cr=j_object();
-                            cg_j_text(cr,"pose","static");cg_j_text(cr,"instanceA",ina);cg_j_text(cr,"instanceB",inb);
-                            j_add(cr,"overlapMm",cg_json_number(ov_nm));
-                            j_add(cr,"overlapBoxMm",j_parse(j_encode(obox)));
-                            j_add(col_rows,0,cr);
-                            col_hits=col_hits+1;err_cnt=err_cnt+1;
-                        }
-                    }
-                    bj=bj+1;
-                }
-            }
-            bi=bi+1;
-        }
-        if chk_sup && chk_phys_contact {
-            floating_cnt=puppy_mrc_check_physical_contact(data,bodies,max_contact_gap_nm,issues,floating_rows);
-            err_cnt=err_cnt+floating_cnt;
-        }
+    // 3. Pair policy, exact static mesh intersections and tolerance stack.
+    cg_begin();
+    let plan=puppy_geo_plan(bodies,mech,asm_id,rules,data);
+    let checked_pairs=0;
+    if cg_error || load64(plan+16)<0 || load64(plan+24)<0 {
+        puppy_mrc_add_issue(issues,"error","invalid_geometry_rule","Invalid minimum clearance or tolerance","","","");
+        cg_begin();store64(plan+16,0);store64(plan+24,0);
+    }
+    puppy_extra_prepare(plan,rules,mech,asm_id,data,poses,issues,res);
+    checked_pairs=puppy_geo_frame(plan,bodies,"static",issues,col_rows,1,0);
+    if chk_sup && chk_phys_contact {
+        floating_cnt=puppy_mrc_check_physical_contact(data,bodies,max_contact_gap_nm,issues,floating_rows);
     }
 
-    // 4. Optional joint-limit sweep across all limited revolute/prismatic mates
-    let sweep=cg_v(0,0,cg_v(bodies,poses,0));let source=0;
-    if sweep_joints || (anim_name && m_len(anim_name)) {source=j_encode(data);}
-    if sweep_joints {
-        let jsamp=samples;if jsamp<2 {jsamp=5;}if jsamp>9 {jsamp=9;}
-        let mate=pc_first(j_get(data,"mates"));
-        let lim=m_take(16);
-        while mate {
-            let mtype=j_string(mate,"type");
-            if (m_eq(mtype,"revolute") || m_eq(mtype,"prismatic")) && puppy_motion_mate_limits(mate,lim) {
-                let lo=load64(lim);let hi=load64(lim+8);
-                let mid=j_string(mate,"id");let mname=j_string(mate,"name");if !m_len(mname) {mname=mid;}
-                let s=0;
-                while s<jsamp {
-                    let parent=m_state();m_fresh();cg_begin();
-                    let ang=lo+(hi-lo)*s/(jsamp-1);
-                    let frame=j_parse(source);
-                    if !puppy_mrc_joint_sample(frame,mid,ang) {frame=0;}
-                    let lbl=m_cat(mname,m_cat("@",j_encode(cg_json_number(ang))));
-                    err_cnt=err_cnt+puppy_mrc_finish_sample(parent,frame,mech,asm_id,tol_col,lbl,issues,col_rows,sweep);
-                    s=s+1;
-                }
-            }
-            mate=load64(mate+24);
-        }
-    }
-
-    // 5. Optional animation clip BVH sweep
-    if anim_name && m_len(anim_name) {
+    // 4. Solve nominal poses and check the intervals between anchors.
+    let sweep=puppy_sweep_context(0,bodies,poses,data);let source=0;
+    puppy_extra_motion(plan,data,mech,asm_id,issues,col_rows,sweep);
+    if sweep_joints || m_len(anim_name) {source=j_encode(data);}
+    if sweep_joints {puppy_sweep_joints(data,source,mech,asm_id,plan,samples,issues,col_rows,sweep);}
+    if m_len(anim_name) {
         let clip=puppy_motion_find_clip(data,anim_name);
         if !clip {
             puppy_mrc_add_issue(issues,"error","animation_not_found",m_cat("Animation not found: ",anim_name),"","","");
-            err_cnt=err_cnt+1;
+            store64(plan+56,load64(plan+56)+1);
         }else {
-            let asamp=samples;if asamp<2 {asamp=8;}if asamp>16 {asamp=16;}
-            let dur=puppy_motion_num_ms(clip,"durationMs");if dur<=0 {dur=1000;}
-            let s=0;
-            while s<asamp {
-                let parent=m_state();m_fresh();cg_begin();
-                let t_ms=(s*dur)/(asamp-1);
-                let frame=j_parse(source);
-                if !puppy_motion_eval_tracks(frame,clip,t_ms,puppy_motion_limits_on) {frame=0;}
-                let lbl=m_cat(anim_name,m_cat("@",m_cat(m_int(t_ms),"ms")));
-                err_cnt=err_cnt+puppy_mrc_finish_sample(parent,frame,mech,asm_id,tol_col,lbl,issues,col_rows,sweep);
-                s=s+1;
-            }
+            puppy_sweep_run(source,mech,asm_id,plan,cg_v(anim_name,"ms",clip),0,samples,issues,col_rows,sweep);
         }
     }
-
+    puppy_extra_finish(plan,issues);
     puppy_mrc_free_bodies(bodies);
-    col_hits=col_hits+load64(sweep);
-    if sweep_joints || (anim_name && m_len(anim_name)) {cg_j_int(res,"sweepSamples",load64(sweep+8));}
+    // Count emitted diagnostics once. Cable reach and bend failures are
+    // mechanical errors but are not mesh collisions.
+    let col_hits=cg_j_count(col_rows);let gaps=0;
+    let issue=pc_first(issues);let err_cnt=0;let warn_cnt=0;
+    while issue {
+        if m_eq(j_string(issue,"severity"),"error") {err_cnt=err_cnt+1;}else {warn_cnt=warn_cnt+1;}
+        let code=j_string(issue,"code");
+        if m_eq(code,"insufficient_clearance") || m_eq(code,"tolerance_clearance") {gaps=gaps+1;}
+        issue=load64(issue+24);
+    }
+    cg_j_int(res,"clearanceCount",gaps);
+    if sweep_joints || m_len(anim_name) || load64(sweep+8) || load64(plan+56) {
+        cg_j_int(res,"sweepSamples",load64(sweep+8));cg_j_int(res,"sweepIntervals",load64(plan+48));
+        cg_j_int(res,"sweepProbes",load64(plan+40));j_add(res,"sweepComplete",j_new(5,!load64(plan+56)));
+        j_add(res,"collisionToleranceMm",cg_json_number(PATH_TOL));
+    }
     let status="passed";if err_cnt>0 {status="failed";}
     cg_j_text(res,"status",status);
     cg_j_int(res,"errorCount",err_cnt);
@@ -2997,7 +2872,7 @@ fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
     j_add(res,"floating",floating_rows);
     j_add(res,"rules",j_parse(j_encode(rules)));
     j_add(res,"jointTypes",puppy_mrc_collect_joint_types(mech));
-    j_add(res,"graph",puppy_mrc_build_graph(data,mech,asm_id,conn_rows,issues,chk_rev,req_phys));
+    j_add(res,"graph",puppy_mrc_build_graph(data,mech,asm_id,conn_rows,issues,rules,req_phys));
     return res;
 }
 

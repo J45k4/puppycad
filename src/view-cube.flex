@@ -3,6 +3,9 @@
 global puppy_cube_quad=0;
 global puppy_cube_atlas=0;
 global puppy_views_open=0;
+global puppy_named_atlas=0;
+global puppy_named_gen=-1;
+global PUPPY_NAMED_VIEWS=10;
 global puppy_menu_rows=0;
 global puppy_menu_x=0;
 global puppy_menu_y=0;
@@ -21,6 +24,77 @@ fn puppy_standard_view(face) {
     let project=puppy_project_ro();
     if cad_project_is_studio(project) {gui__zero(puppy_pan,24);puppy_zoom=280;}
     return puppy_title(project,m_cat(puppy_view_name(face)," view"));
+}
+// Assembly-authored inspection views. Store the eye and sight line in model
+// coordinates so a different overall bounding box (e.g. open doors) doesn't
+// move the viewer. Invalid optional metadata must not disturb the camera.
+fn puppy_named_views() {
+    if !puppy_views_open || puppy_draft || puppy_pcb3d_active() || puppy_isolated || puppy_sketch {return 0;}
+    let data=j_get(cad_project_item(puppy_project_ro()),"data");
+    let views=j_get(data,"cameraViews");
+    if !j_get(data,"instances") || j_kind(views)!=3 {return 0;}
+    let rows=cg_array();
+    let v=pc_first(views);let i=0;
+    while v && i<PUPPY_NAMED_VIEWS {
+        let name=j_string(v,"name");
+        if m_len(name) && m_len(name)<=48 {
+            let err=cg_error;cg_error=0;
+            let eye=puppy_live_vec3(j_get(v,"eyeMm"));
+            let target=puppy_live_vec3(j_get(v,"targetMm"));
+            if eye && target && !cg_error {
+                let delta=cg_sub(eye,target);
+                if cg_abs(load64(delta))>=1000 || cg_abs(load64(delta+8))>=1000 || cg_abs(load64(delta+16))>=1000 {
+                    let view=m_take(32);store64(view,name);store64(view+8,eye);store64(view+16,delta);
+                    store64(view+24,j_string(v,"anchorId"));cg_push(rows,view);
+                }
+            }
+            cg_error=err;
+        }
+        v=load64(v+24);i=i+1;
+    }
+    return rows;
+}
+fn puppy_named_view(view) {
+    puppy_views_open=0;
+    let eye=load64(view+8);let normal=load64(view+16);
+    // Reframe a control at its current position only when its preset is
+    // selected. The camera stays put while the mechanism itself runs.
+    let anchor=puppy_product_anchor_delta(load64(view+24));
+    if anchor {
+        eye=ca_point(anchor,eye);
+        normal=cg_sub(ca_point(anchor,normal),anchor+72);
+    }
+    let length2=0;let k=0;
+    while k<24 {let d=load64(normal+k)/1000;length2=length2+d*d;k=k+8;}
+    puppy_camera_align_normal(normal);
+    puppy_orthographic=0;
+    puppy_zoom=puppy_limit((render_root(length2)-2000)/(10*puppy_radius),12,2000);
+    // The orbit radius is quantized. Put that rounding into the target
+    // offset instead of displacing the eye through a nearby surface.
+    let distance=puppy_radius*puppy_zoom/100+2;k=0;
+    while k<24 {
+        store64(puppy_pan+k,load64(eye+k)-load64(puppy_center+k)*1000000+distance*load64(puppy_cam_basis+48+k));
+        k=k+8;
+    }
+    return puppy_title(puppy_project_ro(),m_cat(load64(view)," view"));
+}
+fn puppy_named_labels(views) {
+    if puppy_named_atlas && puppy_named_gen==puppy_doc_gen {return 1;}
+    if !puppy_named_atlas {puppy_named_atlas=render_rgba_texture(puppy_device);}
+    if !puppy_named_atlas {return 0;}
+    let w=96;let h=24*PUPPY_NAMED_VIEWS;let rgb=m_take(w*h*4);
+    let i=0;
+    while i<cg_count(views) {
+        let y=24*i;
+        puppy_ui_rect(rgb,w,h,0,y,w,24,36,53,57);
+        puppy_ui_rect(rgb,w,h,0,y+23,w,1,63,87,88);
+        puppy_ui_rect(rgb,w,h,1,y+2,3,20,143,217,184);
+        puppy_ui_text(rgb,w,h,10,y+17,load64(cg_at(views,i)),94);
+        i=i+1;
+    }
+    if !render_rgba_upload(puppy_device,puppy_named_atlas,rgb,w,h,1) {return 0;}
+    puppy_named_gen=puppy_doc_gen;
+    return 1;
 }
 fn puppy_cube_init() {
     puppy_cube_quad=render_atlas_quad(puppy_device);
@@ -112,12 +186,16 @@ fn puppy_cube_draw() {
         }
         i=i+1;
     }
-    i=0;let count=1;if puppy_views_open {count=8;}
-    // Keep all seven choices reachable on short windows.
-    let row=puppy_limit((h-menu_y-bottom_pad)/8,1,24);
+    let views=puppy_named_views();let total=8+cg_count(views);
+    i=0;let count=1;if puppy_views_open {count=total;}
+    if total>8 && !puppy_named_labels(views) {return 0;}
+    // Drawing and picking use the same row height on short windows.
+    let row=puppy_limit((h-menu_y-bottom_pad)/total,1,24);
     while i<count {
         puppy_cube_rect(x,menu_y+i*row,96,row);
-        if !render_atlas_draw(puppy_device,puppy_cube_quad,puppy_cube_atlas,0,0,1,0,0,1,1,576+i*24,24,PUPPY_VIEW_ATLAS_HEIGHT) {return 0;}
+        let tex=puppy_cube_atlas;let offset=576+i*24;let height=PUPPY_VIEW_ATLAS_HEIGHT;
+        if i>=8 {tex=puppy_named_atlas;offset=(i-8)*24;height=PUPPY_NAMED_VIEWS*24;}
+        if !render_atlas_draw(puppy_device,puppy_cube_quad,tex,0,0,1,0,0,1,1,offset,24,height) {return 0;}
         i=i+1;
     }
     if puppy_menu_rows {
@@ -173,9 +251,11 @@ fn puppy_cube_click(x,y) {
     let top=puppy_cube_top();let menu_y=top+90;
     let bottom_pad=0;if puppy_pcb3d_active() {bottom_pad=26;}
     if h<top+116+bottom_pad || x<0 || x>=96 || y<top {puppy_views_open=0;return 0;}
-    let row=puppy_limit((h-menu_y-bottom_pad)/8,1,24);
-    if y>=menu_y && y<menu_y+row {puppy_views_open=!puppy_views_open;return 1;}
-    if puppy_views_open && y>=menu_y+row && y<menu_y+8*row {
+    let views=puppy_named_views();let total=8+cg_count(views);
+    let row=puppy_limit((h-menu_y-bottom_pad)/total,1,24);
+    if y>=menu_y && y<menu_y+row {puppy_views_open=!puppy_views_open;puppy_named_gen=-1;return 1;}
+    if puppy_views_open && y>=menu_y+row && y<menu_y+total*row {
+        if y>=menu_y+8*row {return puppy_named_view(cg_at(views,(y-menu_y)/row-8));}
         if puppy_draft && !puppy_draft_3d {puppy_draft_enter_3d(puppy_project_ro());}
         return puppy_standard_view((y-menu_y)/row-1);
     }

@@ -1,16 +1,17 @@
 # Native Flexscript editor
 
-The editor opens a single `.pcad` or `.json` file in PuppyCAD v4 or Biscuit standalone schema version 1 per window on Linux, or in the browser via WebAssembly (`--target wasm32`) on **WebGPU** or **WebGL2** (`?backend=webgpu` / `?backend=webgl2`). Its shared 3D viewport primitives, backend-neutral render state/draw APIs, and typed SetaScript (`.seta`) shaders (compiled to GLSL 450, GLSL ES 300, and WGSL) live upstream in Flexscript's `libs/render/`, leaving zero raw OpenGL or inline GLSL in `src/`.
+The editor opens a single `.pcad`, `.pcad.ir` or `.json` file in PuppyCAD v4 or Biscuit standalone schema version 1 per window on Linux, or in the browser via WebAssembly (`--target wasm32`) on **WebGPU** or **WebGL2** (`?backend=webgpu` / `?backend=webgl2`). Its shared 3D viewport primitives, backend-neutral render state/draw APIs, and typed SetaScript (`.seta`) shaders (compiled to GLSL 450, GLSL ES 300, and WGSL) live upstream in Flexscript's `libs/render/`, leaving zero raw OpenGL or inline GLSL in `src/`.
 
 For agents and documentation, PuppyCAD also supports **clean GUI-free 3D capture and animation recording** with toggleable overlays (`--clean`, `--studio`, `--grid`, `--planes` / `--no-planes`, `--sketches` / `--no-sketches`, `--dims`) via:
 - Standalone CLI: `puppycad --project FILE status|inspect|query|check-requirements|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]` and `puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]` (renders headlessly via `libEGL.so.1` surfaceless pbuffer with no Xvfb/SDL required; pass `--window` to open a visible window or `--width`/`--height` to set dimensions).
 - Live bridge & MCP: `puppycad --live screenshot` / `--live record` and MCP tools `cad_screenshot` / `cad_record` (supporting turntable yaw sweeps and assembly motion clips via `--animation NAME`).
 - Browser menu: **Capture 3D → PNG** and **Turntable (.webm)** in the top-right menu.
+
 Use `./run.sh drawing.pcad` to build and open a file, or `./run.sh` to open
 `untitled.pcad` in the current directory. New `.pcad` files default to the
-compact chunked binary container (`PCAD` magic), while `.json` (including
-`.pcad.json`) files write human-readable JSON; existing JSON `.pcad` files are
-auto-detected by magic header and preserved on save. Save writes back to that path.
+compact chunked binary container (`PCAD` magic). Choose [PCAD text IR](pcad-ir.md)
+for Git by naming a file `.pcad.ir`, or use `.json` or `.pcad.json` for JSON.
+PuppyCAD detects existing JSON `.pcad` files and keeps their format on save.
 If a v4 drawing contains several top-level parts or assemblies, **Next item** or F6
 switches between them inside the same window. Save remembers the selection.
 
@@ -20,7 +21,26 @@ assembly, click **Part** or press P to choose a part from the drawing.
 **Insert** or I places an instance. Repeated insertions reference the same
 part and receive distinct instance IDs. Undo removes one insertion at a time.
 
-A detailed v4 assembly can set `data.meshBudget` to `"large"` for its solved mesh. This allows up to 30,000 triangles and 10 million geometry operations, with the usual vertex and time limits. Small and ordinary assemblies use the default limits. The PuppyCAD build applies this extension to a temporary copy of the Flexscript CAD library.
+A detailed v4 assembly can set `data.meshBudget` to `"large"` for up to
+100,000 triangles (131,072 with smooth circles) and 65,536 vertices, or
+`"xl"` for up to 393,216 triangles and 196,608 vertices. These are geometry
+budgets. If extra viewport circle segments exceed a triangle or vertex
+limit, the editor retries the assembly using its authored segments. A model
+that still exceeds the limit follows the usual read-only recovery path.
+The viewport supports face, edge and corner picking across the full XL mesh.
+On each rebuild the viewport resolves colors and materials once per body
+and shares them with the hover cache. An occurrence can override either
+property independently of the source part. Queries use the same lookup.
+When solving a large assembly, PuppyCAD builds temporary indexes of
+instance, mate and connector IDs. Committing a door drag can then resolve
+the hinge and all its followers without scanning the full parts list for
+each endpoint. A new solve rebuilds the indexes after edits or undo.
+Hover, selection and mate snapping use the actual solid vertex count to
+distinguish solid corners from sketch points.
+It releases the temporary edge and normal tables after each
+rebuild. Large meshes get a larger vertex lookup table with the same
+100 nm weld tolerance. XL assembly exports have dedicated buffers of
+32 MiB for 3MF and 64 MiB for STEP. The ordinary response limit is unchanged.
 
 ## Workspaces
 
@@ -177,7 +197,15 @@ name, type or ID to reveal matching records and their parents. Click a
 part, assembly or sketch row to open its workspace and update the
 breadcrumb. Other rows show their ID and available action. Selection sync works both ways: clicking a 3D feature face, edge, or vertex, visible Part-view sketch edge or vertex, reference plane, assembly occurrence, Studio part/instance, or 2D sketch item/region in the viewport highlights and scrolls to its matching row(s) in the **Design** sidebar (including multi-selected 2D sketch items, unfolding its owning container when collapsed); clearing the selection in the viewport clears the tree highlight. Conversely, selecting a Part feature (`Extrusion`, `Revolve`, `Loft`, `Fillet`, `Chamfer`, `Cut`, etc.), sketch/geometry row, reference plane, assembly occurrence/mate/connector, or Studio part/feature in the **Design** tree highlights it directly in the 3D viewport (in orange for features, 3D sketch curves, and occurrences).
 Right-click a sketch to choose
-**Edit sketch** or **Rename**, or right-click a part, assembly, folder, feature, occurrence, electrical design, PCB board, schematic sheet, net, or net class to **Rename** it or see its available actions. Design tree item renames edit the name directly in place inside the row (also triggered by double-clicking a renameable row's name, or pressing F2 when no numeric field is active; press Enter or click outside to apply, Escape to cancel). Right-click empty space below the rows in the **Design** sidebar to create a **New part**, create a **New assembly**, create a **New folder** (created inside the selected folder when a folder is selected, or at the top level otherwise, with **New top-level folder** offered when a folder is selected), create a **New netlist** (or open **Circuit** once an electrical design exists), or **Rename file** (for standalone Biscuit studio files, **Rename file** is offered). Right-click a folder to create a nested **New folder**, **New part**, or **New assembly**, collapse/expand it, or **Rename** it. Drag a part—or an **Electrical** / **PCB** / board row—directly onto an assembly row or into an open assembly viewport (with live 3D ghost preview) to insert an occurrence (automatically syncing the PCB to a linked 3D part when needed), or right-click **Electrical** / **PCB** / board rows and choose **Add to assembly** or **Sync to 3D part**; drag a part, assembly, or folder onto a folder row (or empty space below rows) to organize items into folders. Right-click a top-level part or assembly, press Ctrl+Shift+S, press Ctrl+N, or click the **Save** split-button dropdown arrow (or right-click **Save**) to choose **Save** (`Ctrl+S`), **Save as...** (saves a new copy while keeping the original file on disk), **Save as binary (.pcad)...** / **Save as JSON (.json)...** (converts between `.json` project files and chunked binary `.pcad` v1 containers with `META`, string-interned `IR01`, and GPU-ready `MESH` cache chunks + CRC-32 checksums), **Rename file...** (`Ctrl+Shift+S`, renames the current project file without overwriting existing files), or **New project...** (`Ctrl+N`, starts a fresh blank `.pcad` binary or `.json` document based on extension, defaulting to `.pcad`). From the CLI, use `--pack INPUT.json OUTPUT.pcad`, `--unpack INPUT.pcad OUTPUT.json`, `--inspect FILE.pcad`, and `--dump FILE.pcad` to convert or inspect binary containers; opening, `--import-step`, `--roundtrip`, or exporting `.pcad` and `.json` files auto-detects binary vs JSON on input and writes `.json` as JSON and new `.pcad` as binary.
+**Edit sketch** or **Rename**, or right-click a part, assembly, folder, feature, occurrence, electrical design, PCB board, schematic sheet, net, or net class to **Rename** it or see its available actions. Design tree item renames edit the name directly in place inside the row (also triggered by double-clicking a renameable row's name, or pressing F2 when no numeric field is active; press Enter or click outside to apply, Escape to cancel). Right-click empty space below the rows in the **Design** sidebar to create a **New part**, create a **New assembly**, create a **New folder** (created inside the selected folder when a folder is selected, or at the top level otherwise, with **New top-level folder** offered when a folder is selected), create a **New netlist** (or open **Circuit** once an electrical design exists), or **Rename file** (for standalone Biscuit studio files, **Rename file** is offered). Right-click a folder to create a nested **New folder**, **New part**, or **New assembly**, collapse/expand it, or **Rename** it. Drag a part—or an **Electrical** / **PCB** / board row—directly onto an assembly row or into an open assembly viewport (with live 3D ghost preview) to insert an occurrence (automatically syncing the PCB to a linked 3D part when needed), or right-click **Electrical** / **PCB** / board rows and choose **Add to assembly** or **Sync to 3D part**; drag a part, assembly, or folder onto a folder row (or empty space below rows) to organize items into folders. Right-click a top-level part or assembly, press Ctrl+Shift+S, press Ctrl+N, or click the **Save** split-button dropdown arrow (or right-click **Save**) to choose **Save** (`Ctrl+S`), **Save as...** (saves a new copy while keeping the original file on disk), **Save as binary (.pcad)...**, **Save as JSON (.json)...**, **Save as text IR (.pcad.ir)...**, **Rename file...** (`Ctrl+Shift+S`) or **New project...** (`Ctrl+N`). Rename and Save as protect existing files.
+
+Use `--ir INPUT OUTPUT.pcad.ir` to make a text copy and `--pack INPUT OUTPUT.pcad`
+to build a binary container. `--unpack INPUT OUTPUT.json` writes compact JSON.
+Use `--inspect FILE` to identify the format and `--dump FILE` to print the document.
+Binary v1 containers include `META`, string-interned `IR01`, CRC-32 checksums and
+an optional `MESH` display cache. See [the text format guide](pcad-ir.md) for a
+Git workflow and details of what a conversion preserves.
+
 Press Escape to dismiss the menu. With the tree focused, Up and Down
 select rows, Left and Right navigate branches, and Enter opens the selected
 action. Collapse the panel with **‹** or
@@ -715,8 +743,9 @@ turns selected geometry into guides and excludes it from the profile.
 | Sketch / Solid or V | Switch between the selected profile’s outer and inner outlines and the shaded solid. |
 | Left-click a solid | Select and highlight the clicked sharp corner vertex, straight or curved 3D edge (including circular rims and visible Part-view sketch edges, with measured length), planar face, or smooth curved surface (such as a cylinder wall or fillet, with its boundary outline) on the nearest body or occurrence, and highlight and scroll to its matching feature, sketch entity, reference plane, or occurrence row in the **Design** tree. Click empty space or click the selected item again to clear the selection and tree highlight. Hovering over a visible 3D vertex, edge, face, or curved surface (or a sketch vertex, edge, or outline midpoint in 2D) highlights it live — edge midpoints show a yellow square marker, and moving horizontally or vertically from hovered reference points shows yellow dashed alignment guides and snaps while drawing. |
 | Right-click a selection | Open a context menu with available actions for a selected 3D vertex (**Center view here**, **Copy coordinates**, **New sketch...**, **Mate**, **Fix/Unfix**, **Fit view**, **Clear selection**), 3D edge (**Fillet edge**, **Chamfer edge**, **Copy length**), 3D face (**New sketch on face**, **Normal to face**, **Section view** / **Add section cut** / **Replace section**, **Flip section**, **Exit section view**), 2D sketch item/region (**Delete** / **Delete N items**, **Extrude profile N**, **Select profile N**, **Dimensions & constraints**, **Fit view**), or 2D sketch vertex (**Line from vertex**, **Circle at vertex**, **Rectangle from vertex**, **Dimensions & constraints**, **Center view here**, **Copy coordinates**, **Delete**). Right-clicking directly on an unselected 3D vertex, 3D edge, or 2D sketch item selects it and opens its context menu. |
-| Middle-drag | Pan the 3D view. |
-| Right-drag | Orbit freely in 3D around the surface under the pointer (without a Z-up lock). A tangential drag at the viewport rim rolls the camera. |
+| Middle-drag | Pan the 3D view. The grabbed point follows the pointer. Pan, orbit and cursor zoom share the same ±5 m camera offset range per axis. |
+| **Views** below the view cube | Choose a standard orientation or an inspection view stored on the current assembly. An inspection view places the camera in perspective without editing the model. |
+| Right-drag | Orbit freely in 3D without a Z-up lock. The surface point where the drag begins stays at its original screen position, even when working near the end of a large assembly. A tangential drag at the viewport rim rolls the camera. |
 | Arrow keys, mouse wheel | Orbit and zoom the solid view. |
 | Fit or Home | Recenter the drawing and restore the opening zoom at the current orientation. |
 | Undo / Redo | Move through the edit history. Ctrl+Z and Ctrl+Y also work. |
@@ -725,6 +754,22 @@ turns selected geometry into guides and excludes it from the profile.
 | Export or Ctrl+E | Write a binary STL per body beside the project, choosing unused filenames. |
 | Ctrl+Alt+E | Write all bodies in the selected part to one 3MF beside the project, choosing an unused filename. |
 | STEP or Ctrl+Shift+E | Write a faceted AP214 `.step` file beside the drawing. A repeated export uses the next unused filename. |
+
+An assembly can supply up to ten inspection views in `data.cameraViews`.
+Each entry has a short `name`, an `eyeMm` position and a distinct
+`targetMm` point in the assembly frame. Both vectors are XYZ triples in
+millimetres, within ±5,000 mm per coordinate. The editor skips malformed
+entries. Selecting a view restores its eye position even if moving parts
+changed the overall bounds. The optional [OpenCar design](../README.md#local-designs)
+offers **Cockpit**, **Driver** and **Outside** in the same menu.
+
+```json
+{
+  "cameraViews": [
+    {"name": "Cockpit", "eyeMm": [-337, 0, 1237], "targetMm": [650, 0, 782]}
+  ]
+}
+```
 
 The shared library evaluates corner and rotated rectangles, circles,
 ellipses, regular polygons, capsules and connected arc, elliptic arc, line
@@ -741,13 +786,99 @@ or the fixed corner. Unsupported sketch dependencies produce an edit error.
 General sketch solving, additional solid features and edge and vertex picks
 for assembly mates are tracked in the [migration plan](flexscript-migration.md).
 
+## View mode
+
+Open an assembly and click **View mode** or press **F5**. To start
+directly in the viewer with the [local OpenCar files](../README.md#local-designs), run
+
+```sh
+./run.sh --view-mode designs/opencar/OpenCar-EV1.pcad.ir
+```
+
+Editing tools disappear. Drag on the background to orbit, middle-drag to
+pan and scroll to zoom. The view cube and **Views** menu remain available.
+In OpenCar, choose **Switches** to look down at the driver's door. Hover
+over a rocker or handle to see which mechanism it operates. If the toolbar
+is narrow, use the arrows to step through the controls. At the smallest
+widths, click the displayed control name to cycle to the next one.
+
+| Action | Result |
+| --- | --- |
+| Tap a modeled control | Travel to the opposite stop. Tap again in motion to stop. |
+| Hold for at least 320 ms | Move until release or the travel limit. The next tap reverses direction. |
+| Select a toolbar control | Show its current displacement or angle and both direction buttons. |
+| **Stop** or **Space** | Stop the active control. Starting another control leaves the first in place. |
+| **Reset** or **R** | Restore all positions as they were on entry, including unsaved edits. |
+| **Home** | Return to the assembly's home view, or fit the assembly. |
+| **Exit view**, **Esc** or **F5** | Discard the preview and restore the editor camera. |
+
+Motion uses the assembly solver in a private preview. Fastened parts
+follow their parent, so opening a door carries its glass, and the window
+can still travel on the rotated door. Travel time is illustrative. The
+preview does not model motor current, torque, contact stops or pinch
+protection. It sends no commands to physical devices. Use the mechanical
+checks and product requirements separately for clearance and collision
+assessment.
+
+### Authoring controls
+
+An assembly without controls still supports camera navigation. By default
+each powered prismatic mate uses its `electricDrive.controlId` as its
+switch. An explicit `data.viewControls` array replaces these defaults.
+The following excerpt from the OpenCar assembly binds a passenger window
+to both its local switch and the driver's switch bank.
+
+```json
+{
+  "viewHome": "Outside",
+  "controlView": "Switches",
+  "viewControls": [
+    {
+      "name": "Front right window",
+      "shortName": "FR window",
+      "mateId": "mate-128",
+      "travelMs": 2400,
+      "inputs": [
+        {"id": "inst-1752"},
+        {
+          "id": "inst-1724",
+          "signalPath": ["inst-578", "inst-580", "inst-729", "inst-594", "inst-592"]
+        }
+      ]
+    }
+  ]
+}
+```
+
+- Optional `viewHome` and `controlView` name entries in `cameraViews`.
+  The first sets the opening camera and the second adds a shortcut.
+  A camera can specify an occurrence ID in `anchorId`. Selecting it in
+  View mode applies that occurrence's current motion to the saved eye and
+  target. The camera stays still during travel so the motion is visible.
+- Each control needs a name, a unique mate ID, and at least one installed
+  input occurrence. Use `shortName` for narrow toolbars. Set `travelMs`
+  to the full stroke time from 100 to 60,000 ms. The default is 2,200 ms.
+- A powered slide uses the same motor, switch, harness and supply checks
+  as `drive_mate`. The button is its controller or a part directly fastened
+  to it. A remote button's `signalPath` starts with its own controller, follows
+  installed BOM connections and ends with the target loom and controller.
+- A revolute mate needs a servo. Assign handle occurrences in `inputs` and
+  label the low and high stops with `minLabel` and `maxLabel`. For example,
+  a left door with limits `[-65, 0]` uses `"Open"` and `"Close"`.
+  Either joint type is limited to the intersection of its mechanical
+  limits and its actuator command range.
+- The live bridge rejects edits during preview. `--live status` includes
+  `viewMode.controls`, `running`, the selected mate and `moved` occurrence
+  origins in millimetres. Inspect, query, measurement and requirements
+  operate on the original design. A screenshot captures the displayed pose.
+
 ## Live AI Agent Bridge & MCP Server
 
 Every running PuppyCAD GUI opens a local owner-only (`0600`) Unix domain socket at `/tmp/puppycad-live-<pid>.sock` (and publishes `/tmp/puppycad-active.json`, overridable via `PUPPYCAD_LIVE_SOCK` / `PUPPYCAD_LIVE_REGISTRY`) so an AI coding agent (Claude Code, Codex, Antigravity) or script running side-by-side can inspect and edit the open design in real time. Every agent batch commits as a single `Ctrl+Z` Undo step and redraws the 3D viewport immediately. Auto-discovery connects directly to the active Unix socket (so it works across PID namespaces/sandboxes), and `screenshot` renders off the back buffer without waiting on compositor swaps while auto-downsampling HiDPI framebuffers (`<= 1600×1200`).
 
 ### Offline `--project` & Live CLI commands
 
-Use `puppycad --project FILE <subcommand>` to inspect, query, edit, simulate, export, or render a `.pcad`/`.json` file directly on disk without a running GUI or server (with `render` / `screenshot` running headlessly on `libEGL.so.1` — no `DISPLAY` or `Xvfb` needed):
+Use `puppycad --project FILE <subcommand>` to inspect, query, edit, simulate, export, or render a `.pcad`, `.pcad.ir` or `.json` file directly on disk without a running GUI or server (with `render` / `screenshot` running headlessly on `libEGL.so.1` — no `DISPLAY` or `Xvfb` needed):
 
 ```bash
 puppycad --project model.pcad status
@@ -763,7 +894,9 @@ puppycad --project model.pcad render preview.png --yaw 35 --pitch 22 --zoom 95 -
 puppycad --live status                                  # Open file, mode, active item, camera, selection
 puppycad --live inspect                                 # Full live document JSON (or RPC {"cmd":"inspect","summary":true})
 puppycad --live query                                   # Live 3D bounding boxes, sizes, materials/colors
-puppycad --live measure [A] [B]                         # Gap/overlap between A and B, or full scene interference scan
+puppycad --live measure A B                             # Box and mesh clearance for a pair
+puppycad --live measure --mesh                          # Assembly mesh overlap scan
+puppycad --live measure --animation NAME --samples 9    # Clip timeline with intervening collisions
 puppycad --live camera '{"yaw":35,"pitch":25,"zoom":120}'
 puppycad --live apply '[{"op":"set_appearance","target":"Base","material":"aluminum"}]'
 puppycad --live set-doc updated.json                    # Replace full live document as one Undo step
@@ -782,7 +915,31 @@ Supported `apply` operations:
 
 ### Motion Timeline, Animations & Rigid-Body Physics
 
-Assemblies can store named keyframe animation clips (`animations`), optional mate joint limits (`limits: [min, max]`), and mechanical joint couplings (`couplings`: `gear` ratio/offset or `four_bar` closed-loop linkage) directly in `.pcad` and `.json` files, surfaced in the Design tree under **Animations** and via the **Motion** toolbar dock (timeline scrubber, Play/Pause/Loop playback, `+ Clip`, `+ Key` snapshot, `Limits:ON`, and `Collide:ON` full-clip clearance/collision sweep). Driving any master/input (or back-driving a slave/output) mate via mouse drag, toolbar `+/-`, `drive_mate`, or single-track animation automatically solves all coupled joints in real time.
+A prismatic mate with an `electricDrive` holds its commanded displacement
+along the parent connector's local Z as the parent moves. The build applies
+this solver extension to the staged CAD library. Use `drive_mate` with
+`control` and an absolute `distanceMm`, or record a `distanceMm` keyframe.
+The [electric slide guide](product-requirements.md#electric-slides) covers
+mate creation, travel limits, the switch and motor bindings, and the BOM
+links that establish a path to the supply.
+
+When you drag a hinged door, the preview carries the powered glass and
+its attached parts at their current offset. The editor reuses the loaded
+mesh and groups adjacent parts with the same motion into one draw call.
+Releasing the mouse commits the solved assembly as one undoable edit.
+Press Escape during a drag to discard the preview. A passive slider still
+requires the constraint solver. Selecting a grounded component stops
+the translation search as soon as the editor finds its anchor.
+
+Assemblies can store named keyframe animation clips (`animations`), optional mate joint limits (`limits: [min, max]`), and mechanical joint couplings (`couplings`: `gear` ratio/offset or `four_bar` closed-loop linkage) directly in `.pcad`, `.pcad.ir` and `.json` files, surfaced in the Design tree under **Animations** and via the **Motion** toolbar dock (timeline scrubber, Play/Pause/Loop playback, `+ Clip`, `+ Key` snapshot, `Limits:ON`, and `Collide:ON` full-clip clearance/collision sweep). Driving any master/input (or back-driving a slave/output) mate via mouse drag, toolbar `+/-`, `drive_mate`, or single-track animation automatically solves all coupled joints in real time.
+
+For a gear coupling, the driven angle equals the input angle multiplied by
+`ratio` plus `offsetDeg`. Both values accept finite JSON numbers with
+magnitude at most 5,000. The solver preserves fractional coefficients during
+forward and reverse driving, then rounds the resulting angle to a millionth
+of a degree. Omitted values default to 1 and 0 respectively. Invalid supplied
+values reject the edit. The optional [OpenCar bearing study](../README.md#local-designs)
+uses fractional ratios for its two cages and the spin of each ball.
 
 Clips with `"mode": "physics"` (or `--physics` passed to `--render` / `--live record`, and headless `puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]`) compile the assembly into Flexscript's general 3D rigid-body physics engine (`libs/physics/api.flex`): `fasten` groups become compound rigid bodies with volume/density inertia, revolute rotors become exact analytic cylinders, `revolute`/`prismatic`/`cylindrical`/`planar`/`ball` mates become 6-DOF joints with velocity motors (`velocityDegPerSec`/`velocityRadPerSec`/`rpm`) or PD servos, and `gear` couplings become physical 1-DOF ratio couplers. Setting `"freeBase": true` releases the world-pinned base onto the floor (`floorZ`, gravity `-9.81 m/s²`, Coulomb tire/ground friction) so motors and steering drive the mechanism physically. Interactive **Motion** dock playback (`Play` and timeline scrubbing) streams rigid-body transforms directly to the GPU vertex buffer at up to 60 FPS for both kinematic and `"mode": "physics"` clips without rebuilding part CSG each frame.
 
@@ -951,9 +1108,10 @@ to the open file. A set of conflicting mates produces an evaluation error.
 Run `./build.sh test` from the repository root on x86-64 Linux. The build uses
 the same SDK and compiler as the editor, including any `FLEXSCRIPT_LIB` and
 `FLEX_COMPILER` overrides. It compiles the SDK's `flextest` runner and builds
-the web application and server when the selected tests use them. The CAD
-patches for JSON field removal and curved chamfers apply to a temporary copy
-of the SDK. The SDK checkout stays unchanged.
+the web application and server when the selected tests use them. The build
+applies CAD fixes to a temporary copy of the SDK, including JSON field
+removal, face sketch history, curved chamfers and detailed assemblies.
+The SDK checkout stays unchanged.
 
 ```sh
 ./build.sh test --list
@@ -989,11 +1147,23 @@ compatibility bridge. The tests and their assertions run in Flexscript.
 
 The browser tests use the Chromium DevTools protocol with SwiftShader.
 Install Chromium or Google Chrome, or set `CHROME_BIN` to an executable.
-If neither browser is found these two cases are skipped. CI requires a
+If neither browser is found the browser tests are skipped. CI requires a
 browser. The FlexDB tests use a private loopback server and temporary
 database and run independently of Chromium.
 
 ### Optional integration data
+
+The OpenCar tests use `OpenCar-EV1.pcad.ir`, `Bearing-Motion.pcad.ir` and the
+requirement files in [`designs/opencar/`](../README.md#local-designs).
+They skip when that directory is absent. If the directory exists or you set
+`PUPPYCAD_OPENCAR_DIR`, missing files fail the tests. To use a separate
+checkout without a symlink, run
+
+```sh
+PUPPYCAD_OPENCAR_DIR=../designs/opencar ./build.sh test
+```
+
+STEP validation and hardware tests are opt-in.
 
 ```sh
 PUPPYCAD_TEST_OCCT=1 ./build.sh test tests/project*.flex -v
@@ -1017,7 +1187,7 @@ from `workdir/`. The full hardware suite reads these paths under that root.
 ## Netlist & Electrical Rules Check (ERC)
 
 PuppyCAD natively supports a first-class electrical netlist stored under top-level
-`project.electrical` in both native v4 `.pcad` (JSON and binary containers) and
+`project.electrical` in both native v4 `.pcad` (text IR, JSON and binary containers) and
 Studio/Biscuit schema-v1 documents:
 
 - **`net_classes`**: Design rule classes (`id`, `name`, `minimum_width` mm, `clearance` mm).
@@ -1067,7 +1237,7 @@ Under **Electrical → PCB** (or **Boards**) in the Design tree—or via the **P
 
 ## Bill of Materials (BOM) & COTS Component Lists
 
-PuppyCAD provides a unified Bill of Materials (`src/bom.flex`) across both native v4 `.pcad` (JSON and binary containers) and Studio/Biscuit `.pcad` documents:
+PuppyCAD provides a unified Bill of Materials (`src/bom.flex`) across both native v4 `.pcad` (text IR, JSON and binary containers) and Studio/Biscuit `.pcad` documents:
 
 - **Sourcing & COTS Metadata**: Parts, Assemblies, Servo Actuators (`assembly.data.actuators[]`, e.g. smart servos), PCB Boards (`electrical.boards[]`), Electrical Components (`electrical.components[]`), and standalone `project.bom.items[]` entries accept `procurement` (`"manufactured"` | `"purchased"`), `manufacturer`, `part_number` (MPN), `supplier`, `supplier_sku`, `material`, `category`, `description`, `unit_cost`, `datasheet`, `notes`, `exclude_from_bom`, and cross-links (`part_id`, `actuator_id`, `component_id`).
 - **Smart Aggregation**: Counts assembly occurrences per part, deduplicates synced `pcbBoardId` parts against their PCB board line and actuator-linked STEP models, collapses components on `purchased` boards, groups identical actuators by MPN/model and identical electrical parts by value/footprint/MPN, and computes `purchasing_identity` (`"declared"` vs `"unresolved"`) plus integer-cent unit and extended totals.
@@ -1080,28 +1250,31 @@ PuppyCAD provides a unified Bill of Materials (`src/bom.flex`) across both nativ
 
 ## Mechanical Rules Check (MRC) & Connection Spec
 
+The [mechanical checks guide](mechanical-checks.md) explains how to set up
+clearance, tolerance, contact, joint, motion, access, pinch and ground checks.
+
 PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check engine (`src/mrc.flex`) mirroring `Netlist → ERC → PCB DRC` for 3D mechanical assemblies:
 
 - **Schema (`project.mechanical`)**:
-  - `rules`: `{ minClearanceMm, seatingToleranceMm, alignmentToleranceMm, minWallMm, checkSupport, checkBom, checkRevoluteJoints, requirePhysicalConnections }`
+  - `rules`: `{ minClearanceMm, toleranceMm, seatingToleranceMm, alignmentToleranceMm, minWallMm, checkSupport, checkPhysicalContact, maxContactGapMm, checkBom, checkRevoluteJoints, checkPrismaticJoints, requirePhysicalConnections, checkCables, minCableConnections, minCableBendRadiusMm, checks }`
   - `interfaces[]`: named part mount interfaces (`partId`, `name`, `kind`: `"bolt_pattern"` | `"slot"` | `"bore"` | `"face"`, `role`: `"clearance"` | `"thru"` | `"threaded"` | `"insert"` | `"bore"` | `"boss"` | `"shaft"`, `thread`: `"M2"`..`"M4"`, `holeDiameterMm`, `thicknessMm`, `origin`, `axis`, `uAxis`, `holes` / `grid` / `boltCircle`)
   - `jointTypes[]`: reusable custom rotating-joint specifications (`id`, `name`, `radial`: `"bore_and_shaft"` | `"bearing_pocket"` | `"integrated_boss"` | `"flexure"` | `"none"`, `retention`, `retentionNote`, `shear`: `"single"` | `"double"` | `"exempt"`, `drive`, `bearingMpn`, `bearingCount`, `bushingMpn`, `fastener`, `boreDiaMm`, `shaftDiaMm`, `minWallMm`, `minClearanceMm`, `maxGapMm`, `minHubRatio`, `allowZeroGap`, `flanged`, `bomHardware`: `[{ match, qty }]`)
-  - `connections[]`: assembly-level mechanical links (`assemblyId`, `name`, `kind`: `"bolted"` | `"horn_drive"` | `"press_fit"` | `"bearing_bore"` | `"clamp"` | `"revolute_joint"`, `a` / `b`: `{ instanceId, interface }`, `mateId`, `pivot` (built-in preset `"bearing_pivot"` | `"bushing_pivot"` | `"shoulder_bolt"` | `"clevis_pin"` | `"servo_direct"` | `"print_in_place"` | `"living_hinge"`, inline `"custom"`, or a `jointTypes[]` name/id), `fastener`, `maxGapMm`, `allowContact`, `allowOverlap`, plus optional per-connection overrides from `jointTypes[]`)
+  - `connections[]`: assembly-level mechanical links (`assemblyId`, `name`, `kind`: `"bolted"` | `"horn_drive"` | `"press_fit"` | `"bearing_bore"` | `"clamp"` | `"revolute_joint"` | `"prismatic_joint"` | `"cable"`, `a` / `b`: `{ instanceId, interface }`, `mateId`, `pivot` (built-in preset `"bearing_pivot"` | `"bushing_pivot"` | `"shoulder_bolt"` | `"clevis_pin"` | `"servo_direct"` | `"print_in_place"` | `"living_hinge"`, inline `"custom"`, or a `jointTypes[]` name/id), `fastener`, `maxGapMm`, `allowContact`, `allowOverlap`, plus optional per-connection overrides from `jointTypes[]`)
 - **Logical & 3D Physical Checks**:
-  - **MRC-L**: `missing_interface`, `thread_mismatch`, `role_incompatible`, `hole_count_mismatch`, `unsupported_part` (BFS reachability from grounded/world-mated instances; when `requirePhysicalConnections: true`, traverses only declared `connections[]`), `unspecified_revolute_joint` (when `checkRevoluteJoints: true`), `missing_pivot_strategy`, `unknown_joint_type`, `missing_axial_retention`, `bom_fastener_shortage`, `bom_joint_hardware_shortage`, `cantilever_pivot_wobble` (warning), `missing_torque_coupling` (warning), `undriven_revolute` (warning)
-  - **MRC-P (BVH Mesh & Solid Probing)**: `axis_misaligned`, `seating_gap`, `pivot_pinch_risk`, `unbridged_pivot_gap`, `hole_misaligned`, `missing_clearance_hole`, `missing_bore`, `bore_undersized`, `insufficient_wall` (radial solid-wall check around clearance/bore holes), `target_missing_material` (engagement depth probe into `"threaded"`/`"insert"`/`"boss"`/`"shaft"` targets), and `mesh_collision` (exact triangle-vs-triangle BVH overlap across static poses, `sweep_joints: true` mate-limit sweeps, and `animation` keyframe sweeps).
-- **Interactive MRC Visualizer (`MRC` toolbar pill, `src/mrc-viz.flex`)**: Opens a split-pane mechanical diagnostics & netlist workspace with 7 tabs (**All / Err / Conns / Cols / Joints / Graph / Rules**), **Sweep Joints** toggle, **Back to 3D**, live 2D cross-section joint stack-up blueprints in the right-hand inspector (`bearing_pivot`, `clevis_pin`, `bushing_pivot`, `shoulder_bolt`, `servo_direct`, `print_in_place`, `living_hinge`, and rigid joints), an interactive pannable 2D **Machine Netlist Graph** (`Kinematic` / `All Nodes` modes), and clickable live rule toggles & tolerance steppers in **Rules**.
+  - **MRC-L**: `missing_interface`, `thread_mismatch`, `role_incompatible`, `hole_count_mismatch`, `unsupported_part` (BFS reachability from grounded/world-mated instances; when `requirePhysicalConnections: true`, traverses only declared `connections[]`), `unspecified_revolute_joint` (when `checkRevoluteJoints: true`), `unspecified_prismatic_joint` (when `checkPrismaticJoints: true`), `missing_cable_connections`, `missing_pivot_strategy`, `unknown_joint_type`, `missing_axial_retention`, `bom_fastener_shortage`, `bom_joint_hardware_shortage`, `cantilever_pivot_wobble` (warning), `missing_torque_coupling` (warning), `undriven_revolute` (warning)
+  - **MRC-P (BVH Mesh & Solid Probing)**: `axis_misaligned`, `seating_gap`, `pivot_pinch_risk`, `unbridged_pivot_gap`, `hole_misaligned`, `missing_clearance_hole`, `missing_bore`, `bore_undersized`, `insufficient_wall` (radial solid-wall check around clearance/bore holes), `target_missing_material` (engagement depth probe into `"threaded"`/`"insert"`/`"boss"`/`"shaft"` targets), `guide_misaligned`, `mesh_collision`, `insufficient_clearance` and `tolerance_clearance`. MRC checks static meshes and searches between poses in joint and animation sweeps.
+- **Interactive MRC Visualizer (`MRC` toolbar pill, `src/mrc-viz.flex`)**: Opens a split-pane mechanical diagnostics & netlist workspace with filters and views (**All / Err / Conns / Cols / Joints / Graph / Rules / Gaps**), **Sweep Joints** toggle, **Back to 3D**, live 2D cross-section joint stack-up blueprints in the right-hand inspector (`bearing_pivot`, `clevis_pin`, `bushing_pivot`, `shoulder_bolt`, `servo_direct`, `print_in_place`, `living_hinge`, and rigid joints), an interactive pannable 2D **Machine Netlist Graph** (`Kinematic` / `All Nodes` modes), and clickable live rule toggles & tolerance steppers in **Rules**.
 - **Live Coupled Assembly Dragging (`src/viewport-input.flex`, `src/couplings.flex`, `src/coupled-drag.flex`)**: Dragging any revolute-mated part in the 3D viewport—including passive/slave coupled joints (such as `GripperJawL`) and `four_bar` coupler links (`AckermannTieRod`)—resolves its hinge (redirecting coupler links to their input crank) and live-animates the full `gear` / `four_bar` mechanism in real time on the GPU via per-occurrence finite-pole rigid shader transforms with physical reach, toggle, and actuator `commandRange` stops (5-step bisection), committing a single solved pose on release while blocking free 3D translation of any part constrained to the grounded assembly.
 - **CLI & MCP APIs**:
-  - `cad_query(include_mrc=true, sweep_joints=true|false, optional animation, optional samples)` and `puppycad --project FILE query --mrc [--sweep] [--animation NAME] [--samples N]` (or `--live query --mrc`) return the structured MRC report (`status`, `errorCount`, `warningCount`, `checkedConnections`, `passedConnections`, `checkedPairs`, `collisionCount` with per-collision `overlapMm`/`overlapBoxMm`, `floatingCount`, `floating[]` physical-contact BFS gaps for parts > `maxContactGapMm` from grounded chassis, `issues[]`, `connections[]`, `collisions[]`, `rules`, `jointTypes[]`, `graph`).
-  - Use `--sweep` to sample limited revolute and prismatic mates. Slider travel is in millimetres along connector A’s local Z axis. Add `--animation NAME` to check a clip. The report includes `sweepSamples`, the total number of evaluated positions. Unsolved positions produce a `sweep_failed` error. Each sample shares the static meshes and retains only its diagnostics for the final report.
+  - `cad_query(include_mrc=true, sweep_joints=true|false, require_joint_specs=true|false, optional animation, optional samples)` and `puppycad --project FILE query --mrc [--require-joint-specs] [--sweep] [--animation NAME] [--samples N]` (or `--live query --mrc`) return the structured MRC report (`status`, `errorCount`, `warningCount`, `checkedConnections`, `passedConnections`, `checkedPairs`, `jointCoverage`, `cableConnections`, `checks[]`, `clearanceCount`, `collisionCount` with per-collision bounding-box `overlapMm`/`overlapBoxMm`, `floatingCount`, `floating[]` physical-contact BFS gaps for parts > `maxContactGapMm` from grounded chassis, `issues[]`, `connections[]`, `collisions[]`, `rules`, `jointTypes[]`, `graph`).
+  - Use `--sweep` to exercise each unlocked revolute and prismatic mate. Add `--animation NAME` to check a kinematic clip. `sweepSamples` counts solved poses including keyframes, `sweepIntervals` counts paths and `sweepProbes` counts adaptive checks. A failed solve or an unresolved path produces an error and `sweepComplete: false`.
   - `puppycad --project FILE render OUT.png --mrc-overlay` renders a visual defect overlay coloring colliding parts red, floating/disconnected parts yellow, both orange, and clean connected parts slate.
   - `cad_measure(mesh=true)` performs an exact BVH triangle-mesh overlap scan across assembly instances (`overlapCount`, `overlaps[]`).
-  - `cad_apply` supports `set_mech_rules`, `add_mount_interface`, `remove_mount_interface`, `add_mech_connection`, `remove_mech_connection`, `add_joint_type`, `remove_joint_type`, and `open_mrc` (`filter`: `"all"` | `"errors"` | `"conns"` | `"collisions"` | `"joints"` | `"graph"` | `"rules"`, `graph_mode`: `"kinematic"` | `"all"`, `select`, `sweep_joints`).
+  - `cad_apply` supports `set_mech_rules`, `add_mount_interface`, `remove_mount_interface`, `add_mech_connection`, `remove_mech_connection`, `add_joint_type`, `remove_joint_type`, and `open_mrc` (`filter`: `"all"` | `"errors"` | `"conns"` | `"collisions"` | `"joints"` | `"graph"` | `"rules"` | `"gaps"`, `graph_mode`: `"kinematic"` | `"all"`, `select`, `sweep_joints`).
 
 ### Scale, STEP Uncapping, 3D Pipe Sweeps & Standard Hardware
 - **Scale & STEP Limits**:
-  - `meshBudget` supports `"default"`, `"large"` (`100,000` tris / `65,536` verts / `40M` work, or `131,072` tris in smooth-circle render mode), and `"xl"` (`250,000` tris / `131,072` verts / `100M` work) via `set_mesh_budget`.
+  - `meshBudget` supports `"default"`, `"large"` (`100,000` tris / `65,536` verts / `40M` work, or `131,072` tris in smooth-circle render mode), and `"xl"` (`393,216` tris / `196,608` verts / `100M` work) via `set_mesh_budget`.
   - **Adaptive Circle Render Tessellation (`pc_circle_smooth_render`)**: Enabled in PuppyCAD's GUI and `--render` paths so `circle` primitives render smoothly (`16..48` segments scaled by radius, while keeping `polygon` shapes, edge-referenced chamfers/fillets, and CLI `--export` exact).
   - STEP export and import (`import_step`) support payloads up to `64 MiB` and `256` assembly occurrences.
 - **3D `pipeSweep` (`add_pipe_sweep`)**:
@@ -1128,7 +1301,7 @@ PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check e
 
 ### Exact BVH Clearance, Plug-Approach Keepouts, 2D Cross-Section Slicer & Studio Render
 - **Exact BVH Clearance (`cad_measure(clearance=true)`)**:
-  - Computes exact minimum triangle-to-triangle distance (`distanceMm`) between assembly parts/instances.
+  - Use `cad_measure(a=..., b=..., clearance=true)` or `puppycad --project FILE measure A B`. Read `minClearanceMm` and `meshOverlapping` for the evaluated solids. `minGapMm` and `overlapping` describe their bounding boxes.
 - **Plug-Approach Keepouts**:
   - MRC checks `plug_approach` / `keepout` / `cable_port` 12-triangle clearance prisms via BVH overlap (`plug_approach_blocked`), automatically exempting the cable and plug instances bound to that port.
 - **Cable Connection Requirements & Constant-Length Live 3D Flex Cables (`src/mrc.flex`, `src/cables.flex`)**:

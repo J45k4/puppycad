@@ -34,6 +34,14 @@ fn puppy_mrc_jtype_row_obj(jt) {
     return o;
 }
 
+fn puppy_mrc_issue_in_filter(issue,flt) {
+    let code=j_string(issue,"code");
+    if flt==1 {return m_eq(j_string(issue,"severity"),"error");}
+    if flt==3 {return m_eq(code,"mesh_collision");}
+    if flt==7 {return m_eq(code,"insufficient_clearance") || m_eq(code,"tolerance_clearance");}
+    return 1;
+}
+
 fn puppy_mrc_rows_for_filter(rep,flt) {
     let out=cg_array();
     if flt==2 {
@@ -56,15 +64,17 @@ fn puppy_mrc_rows_for_filter(rep,flt) {
     while iss {
         let code=j_string(iss,"code");
         let sev=j_string(iss,"severity");
-        let keep=1;
-        if flt==1 && !m_eq(sev,"error") {keep=0;}
-        if flt==3 && !m_eq(code,"mesh_collision") {keep=0;}
-        if keep {
+        if puppy_mrc_issue_in_filter(iss,flt) {
             let o=j_object();
             cg_j_text(o,"kind","issue");
             cg_j_text(o,"badge",sev);
             cg_j_text(o,"title",code);
-            cg_j_text(o,"detail",j_string(iss,"message"));
+            if flt==7 {
+                let pair=m_cat(j_string(iss,"instanceA"),m_cat(" / ",j_string(iss,"instanceB")));
+                cg_j_text(o,"detail",m_cat(pair,m_cat("   ",j_string(iss,"pose"))));
+                cg_j_text(o,"checkId",j_string(iss,"checkId"));
+                cg_j_text(o,"measure",puppy_geo_gap_text(cg_number_bounded(j_get(iss,"gapMm"),1000000)));
+            }else {cg_j_text(o,"detail",j_string(iss,"message"));}
             cg_push(out,o);
         }
         iss=load64(iss+24);
@@ -114,6 +124,19 @@ fn puppy_mrc_fix_hint(code) {
     if m_eq(code,"cable_endpoint_detached") {return "Route the physical cable body so its ends reach both connected cable_port origins.";}
     if m_eq(code,"cable_collision") {return "Add link-attached guide waypoints ('guides') or adjust port orientation so the flex cable clears all parts.";}
     if m_eq(code,"cable_bend_radius") {return "Increase bendMm or add guide waypoints so the cable avoids sharp hairpin bends.";}
+    if m_eq(code,"insufficient_clearance") || m_eq(code,"tolerance_clearance") {
+        return "Increase the separation at the reported pose. Allow for both parts' tolerances. Declare intentional seating on the connection.";
+    }
+    if m_eq(code,"guide_misaligned") || m_eq(code,"missing_prismatic_mate") {return "Match the slider to the guide occurrences. Align the two interface axes and check the transverse offset.";}
+    if m_eq(code,"unspecified_prismatic_joint") {return "Declare a prismatic_joint connection for the slider and its guide, using the same two occurrences and mate ID.";}
+    if m_eq(code,"missing_cable_connections") {return "Connect the cable ports in this assembly and check the product's required cable count.";}
+    if m_eq(code,"ground_clearance") {return "Check the ground plane and travel limits. Raise the low point or change its path.";}
+    if m_eq(code,"pinch_risk") {return "Review the closing gap throughout motion. Change the path, add a guard or keep the gap open.";}
+    if m_eq(code,"pinch_unverified") {return "Run Sweep Joints or define a motion that changes the gap between the two parts.";}
+    if m_eq(code,"tool_access_blocked") {return "Check tool diameter, reach and approach direction at the reported hole. Move the obstruction or change the mount.";}
+    if m_eq(code,"insertion_blocked") || m_eq(code,"removal_blocked") {return "Try a different approach, split the assembly or change the order of operations.";}
+    if m_eq(code,"sweep_unverified") || m_eq(code,"sweep_failed") {return "Review joint limits and constraints, and split complex motion into shorter keyframed segments.";}
+    if m_eq(code,"invalid_geometry_rule") {return "Verify the named check, referenced parts, joint limits and dimensions.";}
     if m_eq(code,"mesh_collision") {return "Separate intersecting parts or adjust joint limits / animation keyframes.";}
     if m_eq(code,"floating_part") {return "Move or extend this part so it physically contacts a grounded component within maxContactGapMm.";}
     return "Inspect the referenced mount interfaces and assembly geometry in 3D.";
@@ -121,15 +144,18 @@ fn puppy_mrc_fix_hint(code) {
 
 fn puppy_mrc_wrapped_text(rgb,pw,ph,x,y,max_x,line_h,text,font,tone,max_lines) {
     if !text || !m_len(text) {return y;}
-    let max_chars=(max_x-x)/7;
-    if max_chars<12 {max_chars=12;}
+    let width=max_x-x-2;if width<1 {return y;}
     let n=m_len(text);
     let pos=0;let lines=0;let cy=y;
     while pos<n && lines<max_lines {
-        let end=pos+max_chars;
-        if end>=n {
-            end=n;
-        }else {
+        // The text hit test returns the closest UTF-8 caret. Back up if
+        // that caret is past the edge so a dimension never loses digits.
+        let end=pos+puppy_text_hit_offset(text+pos,width);
+        if end>pos && puppy_toolbar_text_width(m_slice(text+pos,end-pos))>width {
+            end=puppy_utf8_prev(text,end);
+        }
+        if end<=pos {end=puppy_utf8_next(text,pos,n);}
+        if end<n {
             let sp=end;
             while sp>pos && load8(text+sp)!=32 {sp=sp-1;}
             if sp>pos {end=sp;}
@@ -145,6 +171,9 @@ fn puppy_mrc_wrapped_text(rgb,pw,ph,x,y,max_x,line_h,text,font,tone,max_lines) {
 
 fn puppy_mrc_kv_row(rgb,pw,ph,x,y,right_x,label,val,val_tone) {
     puppy_ui_clipped_text(rgb,pw,ph,x,y,label,x,x+94,puppy_toolbar_font,155);
+    if puppy_toolbar_text_width(val)>right_x-x-96 {
+        return puppy_mrc_wrapped_text(rgb,pw,ph,x,y+18,right_x,18,val,puppy_toolbar_font,val_tone,2);
+    }
     puppy_ui_clipped_text(rgb,pw,ph,x+96,y,val,x+96,right_x,puppy_toolbar_font,val_tone);
     return y+18;
 }
@@ -445,17 +474,35 @@ fn puppy_mrc_draw_issue_inspector(rgb,pw,ph,iss,ix0,iw) {
     puppy_ui_clipped_text(rgb,pw,ph,x+68,61,code,x+68,rx,puppy_toolbar_font,238);
 
     let y=86;
-    puppy_ui_clipped_text(rgb,pw,ph,x,y,"Diagnostic:",x,rx,puppy_toolbar_font,165);
+    puppy_ui_clipped_text(rgb,pw,ph,x,y,"Diagnostic",x,rx,puppy_toolbar_font,165);
     y=puppy_mrc_wrapped_text(rgb,pw,ph,x,y+18,rx,16,j_string(iss,"message"),puppy_toolbar_font,225,5);
 
+    y=y+6;
     let cn=j_string(iss,"connection");
-    if m_len(cn) {y=puppy_mrc_kv_row(rgb,pw,ph,x,y+6,rx,"Connection",cn,210);}
+    if m_len(cn) {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Connection",cn,210);}
     let ia=j_string(iss,"instanceA");let ib=j_string(iss,"instanceB");
-    if m_len(ia) || m_len(ib) {
-        y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Parts",m_cat(ia,m_cat(" <-> ",ib)),210);
+    if m_len(ia) {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Part A",ia,210);}
+    if m_len(ib) {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Part B",ib,210);}
+    let pose=j_string(iss,"pose");let check=j_string(iss,"checkId");
+    if m_len(check) {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Check",check,210);}
+    let motion=j_string(iss,"motionId");
+    if m_len(motion) && !m_eq(motion,check) {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Motion",motion,210);}
+    if m_len(pose) {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Pose",pose,210);}
+    if j_get(iss,"holeIndex") {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Hole index",m_int(j_integer(iss,"holeIndex")),210);}
+    if j_get(iss,"progress") && !m_len(pose) {
+        let pct=cg_number(j_get(iss,"progress"))*100;
+        y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Travel",puppy_mrc_fmt_value(pct,"%"),210);
+    }
+    if j_get(iss,"gapMm") {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Gap",puppy_geo_gap_text(cg_number_bounded(j_get(iss,"gapMm"),1000000)),210);}
+    if j_get(iss,"openGapMm") {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Open gap",puppy_geo_gap_text(cg_number_bounded(j_get(iss,"openGapMm"),1000000)),210);}
+    if j_get(iss,"minGapMm") {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Gauge",puppy_geo_gap_text(cg_number(j_get(iss,"minGapMm"))),210);}
+    if j_get(iss,"minClearanceMm") {y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Required",puppy_geo_gap_text(cg_number(j_get(iss,"minClearanceMm"))),210);}
+    if j_get(iss,"toleranceStackMm") && cg_number_bounded(j_get(iss,"toleranceStackMm"),1000000)>0 {
+        y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Allowance",puppy_geo_gap_text(cg_number_bounded(j_get(iss,"toleranceStackMm"),1000000)),210);
+        y=puppy_mrc_kv_row(rgb,pw,ph,x,y,rx,"Worst gap",puppy_geo_gap_text(cg_number_bounded(j_get(iss,"worstCaseGapMm"),1000000)),210);
     }
     y=y+12;
-    puppy_ui_clipped_text(rgb,pw,ph,x,y,"Recommended Fix:",x,rx,puppy_toolbar_font,175);
+    puppy_ui_clipped_text(rgb,pw,ph,x,y,"Recommended fix",x,rx,puppy_toolbar_font,175);
     puppy_mrc_wrapped_text(rgb,pw,ph,x,y+18,rx,16,puppy_mrc_fix_hint(code),puppy_toolbar_font,215,5);
     return 1;
 }
@@ -496,15 +543,18 @@ fn puppy_mrc_draw_node_inspector(rgb,pw,ph,rep,nd,ix0,iw) {
 }
 
 fn puppy_mrc_rule_meta(idx,out_title,out_desc) {
-    if idx==0 {store64(out_title,"Check Support");store64(out_desc,"Every collision-enabled part must have a support path back to a grounded instance.");return 1;}
-    if idx==1 {store64(out_title,"Check BOM Hardware");store64(out_desc,"Verify required M2/M2.5/M3 screws, bearings, bushings, and retention nuts exist in the BOM.");return 1;}
-    if idx==2 {store64(out_title,"Check Revolute Joints");store64(out_desc,"Require every CAD revolute mate to declare a physical revolute_joint connection.");return 1;}
-    if idx==3 {store64(out_title,"Strict Physical Conns");store64(out_desc,"Ignore bare CAD fasten mates during support reachability (require mechanical.connections).");return 1;}
-    if idx==4 {store64(out_title,"Check Cables");store64(out_desc,"Require every required cable_port to have a declared cable connection.");return 1;}
-    if idx==5 {store64(out_title,"Min Clearance");store64(out_desc,"Default minimum axial clearance between rotating hubs and stationary frames.");return 1;}
-    if idx==6 {store64(out_title,"Seating Tolerance");store64(out_desc,"Maximum allowed gap on rigid bolted/clamped seating planes.");return 1;}
-    if idx==7 {store64(out_title,"Hole Alignment Tol");store64(out_desc,"Maximum radial hole center offset between mated bolt patterns or bores.");return 1;}
-    store64(out_title,"Min Radial Wall");store64(out_desc,"Minimum solid wall thickness around clearance holes and bearing pockets.");return 1;
+    if idx==0 {store64(out_title,"Check Support");store64(out_desc,"Every collision-enabled part must have a support path back to a grounded instance.");return "checkSupport";}
+    if idx==1 {store64(out_title,"Check BOM Hardware");store64(out_desc,"Verify required screws, bearings, bushings, and retention nuts exist in the BOM.");return "checkBom";}
+    if idx==2 {store64(out_title,"Check Revolute Joints");store64(out_desc,"Require a matching physical revolute_joint connection for each hinge or rotating shaft.");return "checkRevoluteJoints";}
+    if idx==3 {store64(out_title,"Strict Physical Conns");store64(out_desc,"Require mechanical connections for support even when there are CAD fasten mates.");return "requirePhysicalConnections";}
+    if idx==4 {store64(out_title,"Check Cables");store64(out_desc,"Require a cable connection for each required cable port.");return "checkCables";}
+    if idx==5 {store64(out_title,"Check Prismatic Joints");store64(out_desc,"Require a matching physical prismatic_joint connection for each slider and guide.");return "checkPrismaticJoints";}
+    if idx==6 {store64(out_title,"Min Clearance");store64(out_desc,"Minimum mesh separation in static and moving poses, except declared contacts. Zero disables the nominal gap requirement.");return "minClearanceMm";}
+    if idx==7 {store64(out_title,"Tolerance Per Part");store64(out_desc,"Worst-case allowance on each part. Required separation equals minimum clearance plus twice this value.");return "toleranceMm";}
+    if idx==8 {store64(out_title,"Seating Tolerance");store64(out_desc,"Maximum allowed gap on rigid bolted or clamped seating planes.");return "seatingToleranceMm";}
+    if idx==9 {store64(out_title,"Hole Alignment Tol");store64(out_desc,"Maximum radial hole center offset between mated bolt patterns or bores.");return "alignmentToleranceMm";}
+    if idx==10 {store64(out_title,"Min Radial Wall");store64(out_desc,"Minimum solid wall thickness around clearance holes and bearing pockets.");return "minWallMm";}
+    return 0;
 }
 
 fn puppy_mrc_draw_rule_inspector(rgb,pw,ph,rule_idx,ix0,iw) {
@@ -524,7 +574,7 @@ fn puppy_mrc_draw_inspector(rgb,pw,ph,rep,split_x) {
 
     let flt=puppy_mrc_filter;
     if flt==6 {
-        let ridx=puppy_mrc_sel_idx;if ridx<0 || ridx>8 {ridx=0;}
+        let ridx=puppy_mrc_sel_idx;if ridx<0 || ridx>=11 {ridx=0;}
         return puppy_mrc_draw_rule_inspector(rgb,pw,ph,ridx,ix0,iw);
     }
     if flt==5 {
@@ -568,14 +618,11 @@ fn puppy_mrc_draw_inspector(rgb,pw,ph,rep,split_x) {
         if c {return puppy_mrc_draw_conn_inspector(rgb,pw,ph,rep,c,ix0,iw);}
     }else {
         let iss=puppy_mrc_nth(j_get(rep,"issues"),sel);
-        if flt==1 || flt==3 {
+        if flt==1 || flt==3 || flt==7 {
             // Find matching filtered issue
             let cur=pc_first(j_get(rep,"issues"));let k=0;iss=0;
             while cur {
-                let keep=1;
-                if flt==1 && !m_eq(j_string(cur,"severity"),"error") {keep=0;}
-                if flt==3 && !m_eq(j_string(cur,"code"),"mesh_collision") {keep=0;}
-                if keep {if k==sel {iss=cur;}k=k+1;}
+                if puppy_mrc_issue_in_filter(cur,flt) {if k==sel {iss=cur;}k=k+1;}
                 cur=load64(cur+24);
             }
         }
@@ -587,24 +634,15 @@ fn puppy_mrc_draw_inspector(rgb,pw,ph,rep,split_x) {
 // --- Interactive Rules Tab ---
 fn puppy_mrc_draw_rules(rgb,pw,ph,rep,right_x) {
     let rules=j_get(rep,"rules");
-    let bkeys=cg_array();
-    cg_push(bkeys,"checkSupport");cg_push(bkeys,"checkBom");
-    cg_push(bkeys,"checkRevoluteJoints");cg_push(bkeys,"requirePhysicalConnections");
-    cg_push(bkeys,"checkCables");
-    let nkeys=cg_array();
-    cg_push(nkeys,"minClearanceMm");cg_push(nkeys,"seatingToleranceMm");
-    cg_push(nkeys,"alignmentToleranceMm");cg_push(nkeys,"minWallMm");
-
     let tp=m_take(8);let dp=m_take(8);
     let ry=48;let idx=0;
-    while idx<9 {
-        puppy_mrc_rule_meta(idx,tp,dp);
+    while idx<11 {
+        let k=puppy_mrc_rule_meta(idx,tp,dp);
         let bg_r=24;let bg_g=33;let bg_b=38;
         if idx==puppy_mrc_sel_idx {bg_r=36;bg_g=52;bg_b=62;}
         puppy_ui_rect(rgb,pw,ph,10,ry,right_x-20,30,bg_r,bg_g,bg_b);
         puppy_ui_clipped_text(rgb,pw,ph,18,ry+19,load64(tp),18,right_x-136,puppy_toolbar_font,230);
-        if idx<5 {
-            let k=cg_at(bkeys,idx);
+        if idx<6 {
             let defv=0;if idx<2 {defv=1;}
             let on=puppy_mrc_rule_bool(rules,k,defv);
             let lbl="OFF";let br=58;let bg=70;let bb=76;
@@ -612,8 +650,7 @@ fn puppy_mrc_draw_rules(rgb,pw,ph,rep,right_x) {
             puppy_ui_rect(rgb,pw,ph,right_x-76,ry+5,56,20,br,bg,bb);
             puppy_ui_tinted_text(rgb,pw,ph,right_x-58,ry+19,lbl,right_x-24,puppy_toolbar_font,245);
         }else {
-            let k=cg_at(nkeys,idx-5);
-            let v=cg_number(j_get(rules,k));cg_error=0;
+            let v=puppy_extra_number(rules,k);cg_error=0;
             let vtxt=puppy_mrc_fmt_mm(v);
             puppy_ui_clipped_text(rgb,pw,ph,right_x-136,ry+19,vtxt,right_x-136,right_x-66,puppy_toolbar_font,215);
             puppy_ui_rect(rgb,pw,ph,right_x-64,ry+5,24,20,44,62,70);
@@ -629,22 +666,14 @@ fn puppy_mrc_draw_rules(rgb,pw,ph,rep,right_x) {
 fn puppy_mrc_click_rules(project,lx,ly,right_x) {
     if ly<48 {return 0;}
     let idx=(ly-48)/34;
-    if idx<0 || idx>=9 {return 0;}
+    if idx<0 || idx>=11 {return 0;}
     puppy_mrc_sel_idx=idx;puppy_mrc_dirty=1;
-    let bkeys=cg_array();
-    cg_push(bkeys,"checkSupport");cg_push(bkeys,"checkBom");
-    cg_push(bkeys,"checkRevoluteJoints");cg_push(bkeys,"requirePhysicalConnections");
-    cg_push(bkeys,"checkCables");
-    let nkeys=cg_array();
-    cg_push(nkeys,"minClearanceMm");cg_push(nkeys,"seatingToleranceMm");
-    cg_push(nkeys,"alignmentToleranceMm");cg_push(nkeys,"minWallMm");
-
-    if idx<5 && lx>=right_x-76 && lx<right_x-20 {
+    let meta=m_take(16);let k=puppy_mrc_rule_meta(idx,meta,meta+8);
+    if idx<6 && lx>=right_x-76 && lx<right_x-20 {
         if !project {project=puppy_project_ro();}
         let updated=j_parse(j_encode(project));
         let mech=puppy_mrc_ensure_mechanical(updated);
         let rules=j_get(mech,"rules");
-        let k=cg_at(bkeys,idx);
         let defv=0;if idx<2 {defv=1;}
         let cur=puppy_mrc_rule_bool(rules,k,defv);
         cg_j_set(rules,k,j_new(5,cur==0));
@@ -652,8 +681,8 @@ fn puppy_mrc_click_rules(project,lx,ly,right_x) {
         puppy_mrc_refresh(updated,puppy_mrc_last_sweep);
         return puppy_title(updated,"MRC rule updated");
     }
-    if idx>=5 && lx>=right_x-64 && lx<right_x-12 {
-        let step=50000;if idx==6 || idx==7 {step=100000;}
+    if idx>=6 && lx>=right_x-64 && lx<right_x-12 {
+        let step=50000;if idx==8 || idx==9 {step=100000;}
         let delta=step;
         if lx<right_x-40 {delta=-step;}
         else if lx<right_x-36 {return 1;}
@@ -661,9 +690,9 @@ fn puppy_mrc_click_rules(project,lx,ly,right_x) {
         let updated=j_parse(j_encode(project));
         let mech=puppy_mrc_ensure_mechanical(updated);
         let rules=j_get(mech,"rules");
-        let k=cg_at(nkeys,idx-5);
-        let cur=cg_number(j_get(rules,k));if cg_error || cur<=0 {cg_error=0;cur=200000;}
-        let nxt=cur+delta;if nxt<50000 {nxt=50000;}
+        let cur=puppy_extra_number(puppy_geo_rules(project,0),k);
+        let floor=50000;if idx==6 || idx==7 {floor=0;}
+        let nxt=puppy_limit(cur+delta,floor,5000000000);
         cg_j_set(rules,k,cg_json_number(nxt));
         puppy_push(updated);
         puppy_mrc_refresh(updated,puppy_mrc_last_sweep);
@@ -780,10 +809,11 @@ fn puppy_mrc_draw_graph(rgb,pw,ph,rep,gx0,gy0,gx1,gy1) {
             let bx=load64(rb+16)+load64(rb+32)/2;let by=load64(rb+24)+load64(rb+40)/2;
             let kd=j_string(e,"kind");let st=j_string(e,"status");
             let er=72;let eg=148;let eb=198;let th=2;
-            if m_eq(kd,"revolute_joint") {er=228;eg=138;eb=52;}
+            if m_eq(kd,"revolute_joint") || m_eq(kd,"prismatic_joint") {er=228;eg=138;eb=52;}
             else if m_eq(kd,"coupling") {er=168;eg=112;eb=224;}
             else if m_eq(kd,"cable") {er=56;eg=189;eb=248;}
-            if m_eq(st,"failed") || m_eq(kd,"bare_revolute") {er=224;eg=68;eb=68;}
+            if m_eq(st,"warning") {er=222;eg=161;eb=51;}
+            if m_eq(st,"failed") {er=224;eg=68;eb=68;}
             if puppy_mrc_graph_sel_kind==2 && puppy_mrc_graph_sel_idx==eidx {er=120;eg=235;eb=255;th=3;}
             if m_eq(kd,"coupling") {
                 puppy_mrc_draw_dashed_line(rgb,pw,ph,cx0,cy0,cx1,cy1,ax,ay,bx,by,th,er,eg,eb);
@@ -918,6 +948,7 @@ fn puppy_mrc_draw(w,h) {
         puppy_sch_draw_btn(rgb,pw,ph,246,54,"Joints",puppy_mrc_filter==4,0);
         puppy_sch_draw_btn(rgb,pw,ph,304,54,"Graph",puppy_mrc_filter==5,0);
         puppy_sch_draw_btn(rgb,pw,ph,362,52,"Rules",puppy_mrc_filter==6,0);
+        if pw>=684 {puppy_sch_draw_btn(rgb,pw,ph,418,48,"Gaps",puppy_mrc_filter==7,0);}
         puppy_sch_draw_btn(rgb,pw,ph,pw-212,104,"Sweep Joints",puppy_mrc_last_sweep!=0,0);
         puppy_sch_draw_btn(rgb,pw,ph,pw-102,88,"Back to 3D",0,0);
 
@@ -948,7 +979,9 @@ fn puppy_mrc_draw(w,h) {
                 puppy_ui_rect(rgb,pw,ph,14,ry+3,62,18,br,bg,bb);
                 puppy_ui_tinted_text(rgb,pw,ph,20,ry+16,badge,74,puppy_toolbar_font,245);
                 let mid_x=split_x-190;if mid_x<190 {mid_x=190;}
-                puppy_ui_clipped_text(rgb,pw,ph,84,ry+16,j_string(row,"title"),84,mid_x,puppy_toolbar_font,230);
+                let title=j_string(row,"title");
+                if puppy_mrc_filter==7 {title=j_string(row,"measure");mid_x=184;}
+                puppy_ui_clipped_text(rgb,pw,ph,84,ry+16,title,84,mid_x,puppy_toolbar_font,230);
                 puppy_ui_clipped_text(rgb,pw,ph,mid_x+8,ry+16,j_string(row,"detail"),mid_x+8,split_x-16,puppy_toolbar_font,190);
                 ry=ry+26;idx=idx+1;vis=vis+1;
             }
@@ -969,6 +1002,7 @@ fn puppy_mrc_draw(w,h) {
         m_text(sb," | Conns: ");m_text(sb,m_int(j_integer(rep,"passedConnections")));
         m_text(sb,"/");m_text(sb,m_int(j_integer(rep,"checkedConnections")));
         m_text(sb," | Collisions: ");m_text(sb,m_int(j_integer(rep,"collisionCount")));
+        m_text(sb," | Gaps: ");m_text(sb,m_int(j_integer(rep,"clearanceCount")));
         puppy_ui_clipped_text(rgb,pw,ph,14,ph-8,m_data(sb),14,pw-14,puppy_toolbar_font,225);
     }
 
@@ -1054,9 +1088,12 @@ fn puppy_mrc_handle_event(project,event,w,h) {
             if lx>=246 && lx<300 {puppy_mrc_filter=4;puppy_mrc_scroll=0;puppy_mrc_sel_idx=0;puppy_mrc_dirty=1;return 1;}
             if lx>=304 && lx<358 {puppy_mrc_filter=5;puppy_mrc_scroll=0;puppy_mrc_dirty=1;return 1;}
             if lx>=362 && lx<414 {puppy_mrc_filter=6;puppy_mrc_scroll=0;puppy_mrc_sel_idx=0;puppy_mrc_dirty=1;return 1;}
+            if pw>=684 && lx>=418 && lx<466 {puppy_mrc_filter=7;puppy_mrc_scroll=0;puppy_mrc_sel_idx=0;puppy_mrc_dirty=1;return 1;}
             if lx>=pw-212 && lx<pw-108 {
                 if !project {project=puppy_project_ro();}
-                puppy_mrc_refresh(project,1);return puppy_title(project,"MRC joint sweep complete");
+                let result=puppy_mrc_refresh(project,1);
+                if !j_value(j_get(result,"sweepComplete")) {return puppy_title(project,"MRC joint sweep incomplete");}
+                return puppy_title(project,"MRC joint sweep complete");
             }
             if lx>=pw-102 && lx<pw-14 {
                 if !project {project=puppy_project_ro();}
@@ -1109,6 +1146,7 @@ fn puppy_mrc_apply_select(op) {
         let idx=j_integer(op,"select");
         if puppy_mrc_filter==5 {puppy_mrc_graph_sel_kind=2;puppy_mrc_graph_sel_idx=idx;}
         else {puppy_mrc_sel_idx=idx;}
+        if puppy_mrc_filter==7 && idx>2 {puppy_mrc_scroll=idx-2;}
         puppy_mrc_dirty=1;
         return 1;
     }
@@ -1147,7 +1185,9 @@ fn puppy_mrc_apply_select(op) {
     while i<n {
         let r=cg_at(rows,i);
         let t=j_string(r,"title");
-        if m_eq(t,want) || puppy_mrc_str_has(t,want) {
+        if m_eq(t,want) || puppy_mrc_str_has(t,want)
+            || (puppy_mrc_filter==7 && (m_eq(j_string(r,"checkId"),want) || puppy_mrc_str_has(j_string(r,"detail"),want))) {
+            if puppy_mrc_filter==7 && i>2 {puppy_mrc_scroll=i-2;}
             puppy_mrc_sel_idx=i;puppy_mrc_dirty=1;return 1;
         }
         i=i+1;

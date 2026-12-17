@@ -214,7 +214,7 @@ fn puppy_mate_ground(project) {
     return puppy_mate_accept(project,updated,"Fastened to world");
 }
 fn puppy_fast_surface_hit(ray,parts) {
-    if !ray || !parts || puppy_empty || puppy_step_preview || !puppy_hover_tri_count || puppy_hover_raw_tri_count>=131072 {return 0;}
+    if !ray || !parts || puppy_empty || puppy_step_preview || !puppy_hover_tri_count || !puppy_hover_complete {return 0;}
     let dir=cg_normal(load64(ray+8));if !dir {return 0;}
     let thit=puppy_hover_tri_hit(load64(ray),dir);
     if !thit {return 0;}
@@ -322,7 +322,7 @@ fn puppy_fast_mate_edge_hit(origin,dir,limit2,parts) {
     return pick;
 }
 fn puppy_fast_mate_hit(ray,parts) {
-    if !ray || !parts || puppy_empty || puppy_step_preview || !puppy_hover_tri_count || puppy_hover_raw_tri_count>=131072 {return 0;}
+    if !ray || !parts || puppy_empty || puppy_step_preview || !puppy_hover_tri_count || !puppy_hover_complete {return 0;}
     let origin=load64(ray);let dir=cg_normal(load64(ray+8));if !dir {return 0;}
     let surface=puppy_fast_surface_hit(ray,parts);
     let distance=puppy_radius*puppy_zoom/100+2;
@@ -360,7 +360,7 @@ fn puppy_fast_mate_hit(ray,parts) {
     return 0;
 }
 fn puppy_mate_hit(project,ray) {
-    if !puppy_empty && !puppy_step_preview && puppy_hover_tri_count>0 && puppy_hover_raw_tri_count<131072 && puppy_catalog {
+    if !puppy_empty && !puppy_step_preview && puppy_hover_tri_count>0 && puppy_hover_complete && puppy_catalog {
         return puppy_fast_mate_hit(ray,j_parse(puppy_catalog+24));
     }
     let distance=puppy_radius*puppy_zoom/100+2;
@@ -532,8 +532,8 @@ fn puppy_mate_hover_move(x,y) {
     if !puppy_mate_ensure_vecs() {return 0;}
     // 1. Vertex snap (highest priority, matches pm_pick_body).
     let vidx=puppy_find_visible_vertex(x,y,8500,1);
-    if vidx>=0 && vidx<100000 {
-        let vp=puppy_hover_vertex_ptr(vidx);
+    if vidx>=0 && vidx<puppy_hover_vert_count {
+        let vp=puppy_hover_vertex_ptr(vidx);if !vp {return puppy_mate_hover_clear();}
         let vn=puppy_mate_vertex_normal(vidx);
         puppy_hover_kind=1;puppy_hover_index=vidx;puppy_hover_tri_seed=-1;
         puppy_hover_face_fill_count=0;puppy_hover_face_edge_count=0;puppy_hover_count=0;

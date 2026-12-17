@@ -145,6 +145,11 @@ fn mcp_motion(steps) {
     tc_fields(tc_named(j_get(data,"mates"),"PinHinge"),"{\"limits\":[-45,90]}");
     let packed=mcp_export(compat_client,"pack",json,"repacked.pcad",0);
     ft_str_starts(tc_read(packed),"PCAD","binary round trip");
+    let ir=mcp_export(live_client,"ir",packed,"assembly.pcad.ir",0);
+    ft_str_starts(tc_read(ir),"pcad-ir 1 {\n","native IR export");
+    ft_ok(tc_files_same(ir,mcp_export(compat_client,"ir",json,"compat.pcad.ir",0)),"both MCP bridges agree");
+    ft_ok(tc_files_same(packed,mcp_export(live_client,"pack",ir,"from-ir.pcad",0)),"native IR import");
+    ft_ok(tc_files_same(json,mcp_export(compat_client,"unpack",ir,"from-ir.json",0)),"compatibility IR import");
     mcp_batch(live_client,steps,"remove");
     live_ok(live_undo());
     return 0;

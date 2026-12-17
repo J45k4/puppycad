@@ -34,6 +34,7 @@ global puppy_hover_tri_bytes=0;
 global puppy_hover_tri_norms=0;
 global puppy_hover_tri_norms_bytes=0;
 global puppy_hover_raw_tri_count=0;
+global puppy_hover_complete=0;
 global puppy_hover_vis_first=0;
 global puppy_hover_vis_end=0;
 global puppy_hover_edge_segs=0;
@@ -110,7 +111,7 @@ fn puppy_hover_free_cache() {
     if puppy_hover_tris {syscall(11,puppy_hover_tris,puppy_hover_tri_bytes,0,0,0,0);puppy_hover_tris=0;}
     puppy_hover_tri_count=0;puppy_hover_tri_bytes=0;
     if puppy_hover_tri_norms {syscall(11,puppy_hover_tri_norms,puppy_hover_tri_norms_bytes,0,0,0,0);puppy_hover_tri_norms=0;}
-    puppy_hover_tri_norms_bytes=0;puppy_hover_raw_tri_count=0;
+    puppy_hover_tri_norms_bytes=0;puppy_hover_raw_tri_count=0;puppy_hover_complete=0;
     if puppy_hover_edge_segs {syscall(11,puppy_hover_edge_segs,puppy_hover_edge_seg_bytes,0,0,0,0);puppy_hover_edge_segs=0;}
     puppy_hover_edge_seg_count=0;puppy_hover_edge_seg_bytes=0;
     if puppy_hover_edge_chains {syscall(11,puppy_hover_edge_chains,puppy_hover_edge_chain_bytes,0,0,0,0);puppy_hover_edge_chains=0;}
@@ -771,9 +772,9 @@ fn puppy_uf_find(parent,x) {
     }
     return r;
 }
-fn puppy_hover_edge_add(buckets,edges,ecount_ptr,a,b,part_idx,tri) {
+fn puppy_hover_edge_add(buckets,mask,edges,ecount_ptr,a,b,part_idx,tri) {
     if a>b {let tmp=a;a=b;b=tmp;}
-    let h=((a*73856093)^(b*19349663)^(part_idx*83492791))&4095;
+    let h=((a*73856093)^(b*19349663)^(part_idx*83492791))&mask;
     let idx=load64(buckets+h*8);
     while idx>=0 {
         let e=edges+idx*56;
@@ -803,11 +804,13 @@ fn puppy_hover_sharp_dir_add(sdeg,sdir0,sdir1,v,d,sign) {
     }
     store64(sdeg+v*8,deg+1);return 1;
 }
-fn puppy_hover_cache_mesh(project,mesh,isolated) {
+fn puppy_hover_cache_mesh(styles,mesh,isolated) {
     puppy_hover_free_cache();
     let vlist=j_get(mesh,"vertices");let total=cg_j_count(vlist);
     if !total {return 1;}
-    let cap=total;if cap>131072 {cap=131072;}
+    // Keep both bounds in sync with the XL assembly budget. Allocate only
+    // the vertices and triangles present in the current document.
+    let cap=total;if cap>196608 {cap=196608;}
     let bytes=cap*24;let buf=alloc(bytes);if buf<=0 {return 0;}
     let p=pc_first(vlist);let i=0;let count=0;
     while p && count<cap {
@@ -826,7 +829,8 @@ fn puppy_hover_cache_mesh(project,mesh,isolated) {
     puppy_hover_verts=buf;puppy_hover_vert_count=count;puppy_hover_vert_bytes=bytes;
     puppy_hover_vert_corner=cbuf;puppy_hover_vert_corner_bytes=cbytes;
     let total_tris=j_integer(mesh,"triangles");if !total_tris {return 1;}
-    let tcap=total_tris;if tcap>131072 {tcap=131072;}
+    // Cover the complete XL mesh, including its last occurrence.
+    let tcap=total_tris;if tcap>393216 {tcap=393216;}
     let tbytes=tcap*72;let tbuf=alloc(tbytes);if tbuf<=0 {return 1;}
     let nbytes=tcap*36;let nbuf=alloc(nbytes);
     if nbuf<=0 {syscall(11,tbuf,tbytes,0,0,0,0);return 1;}
@@ -843,9 +847,7 @@ fn puppy_hover_cache_mesh(project,mesh,isolated) {
     while part && raw_idx<tcap {
         let part_start=tcount;
         let pminx=0;let pminy=0;let pminz=0;let pmaxx=0;let pmaxy=0;let pmaxz=0;let pbox_init=0;
-        let rgb=0x66ad94;
-        if project {rgb=puppy_part_rgb_in(project,part);}
-        else {rgb=puppy_parse_rgb(j_string(part,"color"),0x66ad94);}
+        let rgb=puppy_parse_rgb(load64(styles+part_idx*24),0x66ad94);
         let tag=(part_idx<<32)|(rgb&0xffffffff);
         let id=pc_first(j_get(part,"triangles"));
         while id && load64(id+24) && load64(load64(id+24)+24) && raw_idx<tcap {
@@ -938,14 +940,24 @@ fn puppy_hover_cache_mesh(project,mesh,isolated) {
         puppy_hover_vert_tri=vtbuf;puppy_hover_vert_tri_bytes=vtbytes;
     }
     // Build O(T) undirected edge table to group smooth surfaces and detect sharp corners.
-    let buckets=m_take(4096*8);i=0;while i<4096 {store64(buckets+i*8,-1);i=i+1;}
-    let edges=m_take(tcount*3*56);let ecount_ptr=m_take(8);store64(ecount_ptr,0);
+    let size=4096;while size<tcount {size=size*2;}
+    let buckets=m_take(size*8);i=0;while i<size {store64(buckets+i*8,-1);i=i+1;}
+    // Both temporary tables exceed the 16 MiB arena limit for XL assemblies.
+    let edge_bytes=tcount*3*56;let edges=alloc(edge_bytes);
+    let node_bytes=tcount*3*40;let nodes=alloc(node_bytes);
+    if edges<=0 || nodes<=0 {
+        if edges>0 {syscall(11,edges,edge_bytes,0,0,0,0);}
+        if nodes>0 {syscall(11,nodes,node_bytes,0,0,0,0);}
+        syscall(11,tbuf,tbytes,0,0,0,0);syscall(11,nbuf,nbytes,0,0,0,0);
+        puppy_hover_free_cache();return 0;
+    }
+    let ecount_ptr=m_take(8);store64(ecount_ptr,0);
     i=0;while i<tcount {
         let row=tbuf+i*72;let pid=load64(row+48)>>32;
         let a=load64(row);let b=load64(row+8);let c=load64(row+16);
-        puppy_hover_edge_add(buckets,edges,ecount_ptr,a,b,pid,i);
-        puppy_hover_edge_add(buckets,edges,ecount_ptr,b,c,pid,i);
-        puppy_hover_edge_add(buckets,edges,ecount_ptr,c,a,pid,i);
+        puppy_hover_edge_add(buckets,size-1,edges,ecount_ptr,a,b,pid,i);
+        puppy_hover_edge_add(buckets,size-1,edges,ecount_ptr,b,c,pid,i);
+        puppy_hover_edge_add(buckets,size-1,edges,ecount_ptr,c,a,pid,i);
         i=i+1;
     }
     let ecount=load64(ecount_ptr);
@@ -1031,7 +1043,7 @@ fn puppy_hover_cache_mesh(project,mesh,isolated) {
     }
     // Accumulate smooth per-(vertex, smooth-group) normals for curved surface shading.
     let vhead=m_take(count*8);i=0;while i<count {store64(vhead+i*8,-1);i=i+1;}
-    let nodes=m_take(tcount*3*40);let ncount=0;
+    let ncount=0;
     i=0;while i<tcount {
         let row=tbuf+i*72;let grp=load64(row+56);
         let nx=load64(row+24)/1000;let ny=load64(row+32)/1000;let nz=load64(row+40)/1000;
@@ -1083,11 +1095,14 @@ fn puppy_hover_cache_mesh(project,mesh,isolated) {
         }
         i=i+1;
     }
+    syscall(11,nodes,node_bytes,0,0,0,0);
+    puppy_hover_complete=raw_idx==total_tris && count==total;
     puppy_hover_tris=tbuf;puppy_hover_tri_count=tcount;puppy_hover_tri_bytes=tbytes;
     puppy_hover_tri_norms=nbuf;puppy_hover_tri_norms_bytes=nbytes;puppy_hover_raw_tri_count=raw_idx;
     puppy_hover_vis_first=vis_first;puppy_hover_vis_end=vis_end;
-    puppy_hover_cache_cad_edges(buf,count,tbuf,edges,ecount,vis_first,vis_end);
-    return 1;
+    let ok=puppy_hover_cache_cad_edges(buf,count,tbuf,edges,ecount,vis_first,vis_end);
+    syscall(11,edges,edge_bytes,0,0,0,0);
+    return ok;
 }
 fn puppy_cad_edge_next(buf,cedges,cdeg,chead,adj,used,v,cur_ce) {
     if load64(cdeg+v*8)!=2 {return -1;}
@@ -1096,22 +1111,24 @@ fn puppy_cad_edge_next(buf,cedges,cdeg,chead,adj,used,v,cur_ce) {
     let d_cur=cg_normal(cg_sub(buf+ov_cur*24,buf+v*24));if !d_cur {return -1;}
     let node=load64(chead+v*8);
     while node>=0 {
-        let a=adj+node*24;let ne=load64(a);
+        let a=adj+node*16;let ne=load64(a);
         if ne!=cur_ce && !load8(used+ne) {
             let rn=cedges+ne*56;
             if load64(rc+16)==load64(rn+16) && load64(rc+24)==load64(rn+24) && load64(rc+32)==load64(rn+32) {
-                let ov_nxt=load64(a+8);
+                let ov_nxt=load64(rn);if ov_nxt==v {ov_nxt=load64(rn+8);}
                 let d_nxt=cg_normal(cg_sub(buf+ov_nxt*24,buf+v*24));
                 if d_nxt && cg_dot(d_cur,d_nxt)<= -906307787 {return ne;}
             }
         }
-        node=load64(a+16);
+        node=load64(a+8);
     }
     return -1;
 }
 fn puppy_hover_cache_cad_edges(buf,count,tbuf,edges,ecount,vis_first,vis_end) {
     if !ecount {return 1;}
-    let cedges=m_take(ecount*56);let cecount=0;let i=0;
+    // Keep only visible CAD edges. Both records have a 56-byte stride and
+    // the write index cannot pass the current, already-read source record.
+    let cedges=edges;let cecount=0;let i=0;
     while i<ecount {
         let e=edges+i*56;let a=load64(e);let b=load64(e+8);let pid=load64(e+16);
         let t0=load64(e+24);let t1=load64(e+32);let multi=load64(e+40);
@@ -1133,13 +1150,14 @@ fn puppy_hover_cache_cad_edges(buf,count,tbuf,edges,ecount,vis_first,vis_end) {
     if !cecount {return 1;}
     let cdeg=m_take(count*8);gui__zero(cdeg,count*8);
     let chead=m_take(count*8);i=0;while i<count {store64(chead+i*8,-1);i=i+1;}
-    let adj=m_take(cecount*2*24);let acount=0;
+    // Edge index and next link suffice. The endpoints are in cedges.
+    let adj=m_take(cecount*2*16);let acount=0;
     i=0;while i<cecount {
         let ce=cedges+i*56;let a=load64(ce);let b=load64(ce+8);
         store64(cdeg+a*8,load64(cdeg+a*8)+1);store64(cdeg+b*8,load64(cdeg+b*8)+1);
-        let n0=adj+acount*24;store64(n0,i);store64(n0+8,b);store64(n0+16,load64(chead+a*8));
+        let n0=adj+acount*16;store64(n0,i);store64(n0+8,load64(chead+a*8));
         store64(chead+a*8,acount);acount=acount+1;
-        let n1=adj+acount*24;store64(n1,i);store64(n1+8,a);store64(n1+16,load64(chead+b*8));
+        let n1=adj+acount*16;store64(n1,i);store64(n1+8,load64(chead+b*8));
         store64(chead+b*8,acount);acount=acount+1;
         i=i+1;
     }
@@ -1244,7 +1262,7 @@ fn puppy_hover_cache_cad_edges(buf,count,tbuf,edges,ecount,vis_first,vis_end) {
 }
 fn puppy_hover_tri_hit(origin,dir) {
     if !puppy_hover_tri_count {return 0;}
-    if puppy_hover_sbox_valid && puppy_ray_box_near(origin,dir,puppy_hover_sminx,puppy_hover_sminy,puppy_hover_sminz,puppy_hover_smaxx,puppy_hover_smaxy,puppy_hover_smaxz,0)<0 {return 0;}
+    if !puppy_product_inverse && puppy_hover_sbox_valid && puppy_ray_box_near(origin,dir,puppy_hover_sminx,puppy_hover_sminy,puppy_hover_sminz,puppy_hover_smaxx,puppy_hover_smaxy,puppy_hover_smaxz,0)<0 {return 0;}
     let nearest=200000001;let best=-1;let hit_p=m_take(24);
     let pts=m_take(24);let pt=m_take(24);
     let ox=load64(origin);let oy=load64(origin+8);let oz=load64(origin+16);
@@ -1257,12 +1275,21 @@ fn puppy_hover_tri_hit(origin,dir) {
             if t0<puppy_hover_vis_first {t0=puppy_hover_vis_first;}
             if t1>puppy_hover_vis_end {t1=puppy_hover_vis_end;}
             if t1>t0 {
-                let bnear=puppy_ray_box_near(origin,dir,load64(pb),load64(pb+8),load64(pb+16),load64(pb+24),load64(pb+32),load64(pb+40),0);
+                // The triangles and boxes stay in the saved pose. Transform the
+                // ray into that pose for an occurrence moved in View mode.
+                let o=origin;let d=dir;
+                if puppy_product_inverse {
+                    let inv=puppy_product_inverse+pid*104;
+                    if load64(inv) {o=ca_point(inv+8,origin);d=cg_sub(ca_point(inv+8,dir),inv+80);}
+                }
+                let bnear=puppy_ray_box_near(o,d,load64(pb),load64(pb+8),load64(pb+16),load64(pb+24),load64(pb+32),load64(pb+40),0);
                 if bnear>=0 && bnear<nearest {
+                    ox=load64(o);oy=load64(o+8);oz=load64(o+16);
+                    dx=load64(d);dy=load64(d+8);dz=load64(d+16);
                     let i=t0;
                     while i<t1 {
                         let row=puppy_hover_tris+i*72;let n=row+24;
-                        let den=cg_dot(n,dir);
+                        let den=cg_dot(n,d);
                         if den< -10000 {
                             let v0=puppy_hover_verts+load64(row)*24;
                             let dot=((load64(v0)-ox)/1000)*load64(n)
@@ -1300,6 +1327,10 @@ fn puppy_hover_tri_hit(origin,dir) {
             pid=pid+1;
         }
         if best<0 {return 0;}
+        if puppy_product_inverse {
+            let k=0;
+            while k<24 {store64(hit_p+k,load64(origin+k)+nearest*load64(dir+k)/1000000);k=k+8;}
+        }
         return cg_v(best,nearest,hit_p);
     }
     let i=puppy_hover_vis_first;
@@ -1456,18 +1487,25 @@ fn puppy_find_visible_vertex(x,y,tol_scale,check_vis) {
     if best>=0 {return best;}
     if puppy_part_sketch_available() && puppy_hover_skvert_count {
         let sb=puppy_find_vertex_in(puppy_hover_skverts,puppy_hover_skvert_count,origin,dir,limit2,0);
-        if sb>=0 {return 100000+sb;}
+        // Sketch picks follow the entire solid cache. XL meshes can have
+        // more than 100,000 solid vertices, including genuine corners.
+        if sb>=0 {return puppy_hover_vert_count+sb;}
     }
     return -1;
 }
 fn puppy_hover_vertex_ptr(idx) {
-    if idx>=100000 {return puppy_hover_skverts+(idx-100000)*24;}
-    return puppy_hover_verts+idx*24;
+    if idx<0 {return 0;}
+    if idx<puppy_hover_vert_count {
+        if !puppy_hover_verts {return 0;}
+        return puppy_hover_verts+idx*24;
+    }
+    let sketch_idx=idx-puppy_hover_vert_count;
+    if !puppy_hover_skverts || sketch_idx>=puppy_hover_skvert_count {return 0;}
+    return puppy_hover_skverts+sketch_idx*24;
 }
 fn puppy_vertex_select(x,y) {
     let idx=puppy_find_visible_vertex(x,y,6000,1);
-    if idx<0 {return 0;}
-    let v=puppy_hover_vertex_ptr(idx);
+    let v=puppy_hover_vertex_ptr(idx);if !v {return 0;}
     puppy_face_clear();
     puppy_selected_vertex=1;
     puppy_sel_vx=load64(v);puppy_sel_vy=load64(v+8);puppy_sel_vz=load64(v+16);
@@ -1742,12 +1780,13 @@ fn puppy_hover_3d_move(x,y) {
     }
     let best=puppy_find_visible_vertex(x,y,8500,1);
     if best>=0 {
+        let vertex=puppy_hover_vertex_ptr(best);if !vertex {return puppy_hover_clear();}
         let pchanged=puppy_planes_hover_clear_3d_plane_only();
         let bchanged=puppy_pcb3d_hov_clear();
         if puppy_hover_kind==1 && best==puppy_hover_index {return hchanged || pchanged || bchanged;}
         puppy_hover_kind=1;puppy_hover_index=best;puppy_hover_tri_seed=-1;
         puppy_hover_face_fill_count=0;puppy_hover_face_edge_count=0;
-        puppy_vertex_badge_upload(puppy_hover_vertex_ptr(best),4600000,0);
+        puppy_vertex_badge_upload(vertex,4600000,0);
         return 1;
     }
     if !puppy_empty && puppy_hover_edge_seg_count {

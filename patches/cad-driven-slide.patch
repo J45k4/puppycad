@@ -1,0 +1,28 @@
+--- a/cad/project-assembly.flex
++++ b/cad/project-assembly.flex
+@@ -70,6 +70,12 @@
+             store64(rotation,c);store64(rotation+8,-s);store64(rotation+24,s);store64(rotation+32,c);
+             fa=ca_product(fa,rotation);mode=PC_SERVO;
+         }else if m_eq(kind,"revolute") {mode=PC_REVOLUTE;}
++        else if m_eq(kind,"prismatic") && j_get(mate,"electricDrive") {
++            // A powered slider holds its commanded displacement along the local Z axis.
++            rotation=ca_identity();
++            store64(rotation+88,cg_number(j_get(j_get(mate,"electricDrive"),"positionMm")));
++            fa=ca_product(fa,rotation);mode=PC_SERVO;
++        }
+         else if m_eq(kind,"prismatic") {mode=PC_PRISMATIC;}
+         else if m_eq(kind,"planar") {mode=PC_PLANAR;}
+         else if m_eq(kind,"ball") {mode=PC_BALL;}
+@@ -490,7 +496,11 @@
+             if !cg_step() {return 0;}
+             if m_eq(j_string(j_get(row,"a"),"instanceId"),id) {
+                 let kind=j_string(row,"type");
+-                if !m_eq(kind,"fasten") && !(m_eq(kind,"revolute") && pc_mate_servo(data,j_string(row,"id"))) {return 0;}
++                // During a hinge drag the drive holds the same local offset
++                // as pc_assembly_links. A free slide still needs a full solve.
++                let held=m_eq(kind,"prismatic") && j_get(row,"electricDrive");
++                if !m_eq(kind,"fasten") && !held
++                    && !(m_eq(kind,"revolute") && pc_mate_servo(data,j_string(row,"id"))) {return 0;}
+                 let next=j_string(j_get(row,"b"),"instanceId");
+                 if !m_len(next) || ca_find(moving,next) {return 0;}
+                 cg_push(moving,cg_v(next,0,0));

@@ -1,0 +1,73 @@
+--- a/cad/project-assembly.flex
++++ b/cad/project-assembly.flex
+@@ -42,9 +42,42 @@
+ }
+ // Instance fields: ID, source, initial/solved poses, incoming fasten, scale,
+ // mated flag, rigid-group parent and group record.
+-fn pc_instance(instances,world,ref) {
++// The first word of each pose or mate row is its ID. These lists are
++// append-only inside a solve. A local index can therefore check duplicates
++// and find both endpoints without rescanning all earlier rows for each mate.
++fn pc_pose_index(n) {
++    if n<32 || n>65536 {return 0;}
++    let slots=n*2+1;
++    let index=m_take(16+slots*8);store64(index,slots);
++    let at=index+8;let end=index+16+slots*8;
++    while at<end {store64(at,0);at=at+8;}
++    return index;
++}
++fn pc_pose_slot(index,id) {
++    let at=pc_connector_bucket(index,id);let end=index+8+load64(index)*8;
++    while load64(at) && !m_eq(load64(load64(at)),id) {
++        at=at+8;if at==end {at=index+8;}
++    }
++    return at;
++}
++fn pc_pose_find(index,rows,id) {
++    let n=cg_count(rows);
++    if !index || n*2>=load64(index) {return ca_find(rows,id);}
++    // The last word counts the rows already indexed. Never replace the
++    // earliest match, even for an unvalidated list supplied by a caller.
++    let used=index+8+load64(index)*8;let i=load64(used);
++    while i<n {
++        let row=cg_at(rows,i);let slot=pc_pose_slot(index,load64(row));
++        if !load64(slot) {store64(slot,row);}
++        i=i+1;
++    }
++    store64(used,n);
++    return load64(pc_pose_slot(index,id));
++}
++fn pc_instance(instances,world,ref) {return pc_pose_instance(0,instances,world,ref);}
++fn pc_pose_instance(index,instances,world,ref) {
+     if j_kind(j_get(ref,"instanceId"))==0 {return world;}
+-    let instance=ca_find(instances,j_string(ref,"instanceId"));
++    let instance=pc_pose_find(index,instances,j_string(ref,"instanceId"));
+     if !instance {return cg_fail("Unknown mate instance");}return instance;
+ }
+ fn pc_unscaled(row) {
+@@ -88,11 +121,12 @@
+ }
+ fn pc_assembly_links(data,instances,world) {
+     let index=pc_connector_index(data);
++    let members=pc_pose_index(cg_count(instances));let mate_ids=pc_pose_index(cg_j_count(j_get(data,"mates")));
+     let links=cg_array();let seen=cg_array();let mate=pc_first(j_get(data,"mates"));
+     while mate && !cg_error {
+-        let id=j_string(mate,"id");if !m_len(id) || ca_find(seen,id) {return cg_fail("Duplicate or empty assembly mate ID");}
++        let id=j_string(mate,"id");if !m_len(id) || pc_pose_find(mate_ids,seen,id) {return cg_fail("Duplicate or empty assembly mate ID");}
+         cg_push(seen,cg_v(id,mate,0));
+-        let a=j_get(mate,"a");let b=j_get(mate,"b");let left=pc_instance(instances,world,a);let right=pc_instance(instances,world,b);
++        let a=j_get(mate,"a");let b=j_get(mate,"b");let left=pc_pose_instance(members,instances,world,a);let right=pc_pose_instance(members,instances,world,b);
+         if !left || !right || left==right {return cg_fail("Mate needs distinct instances");}
+         let ca=pc_indexed_connector(index,data,a);let cb=pc_indexed_connector(index,data,b);
+         let fa=pc_pose_frame(ca,"position");let fb=pc_pose_frame(cb,"position");
+@@ -204,8 +238,9 @@
+     if j_get(data,"actuators") && j_kind(j_get(data,"actuators"))!=3 {return cg_fail("Expected an array of assembly actuators");}
+     let instance=pc_first(j_get(data,"instances"));let rows=cg_array();
+     if !instance {return cg_fail("Assembly has no instances");}
++    let instance_ids=pc_pose_index(cg_j_count(j_get(data,"instances")));
+     while instance && !cg_error {
+-        let id=j_string(instance,"id");if !m_len(id) || ca_find(rows,id) {return cg_fail("Duplicate or empty assembly instance ID");}
++        let id=j_string(instance,"id");if !m_len(id) || pc_pose_find(instance_ids,rows,id) {return cg_fail("Duplicate or empty assembly instance ID");}
+         cg_push(rows,pc_instance_row(instance));instance=load64(instance+24);
+     }
+     let world=pc_instance_row(0);store64(world+24,load64(world+16));

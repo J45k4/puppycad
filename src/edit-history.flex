@@ -16,6 +16,8 @@ global puppy_ehist_active_id=0;
 global puppy_ehist_pending_author=0; // 0=You, 1=Agent
 global puppy_ehist_pending_label=0;
 global puppy_ehist_dirty_save=0;
+global puppy_ehist_original=0;
+global puppy_ehist_before=0;
 global puppy_ehist_custom_width=0;
 
 // Node layout (128 bytes):
@@ -95,6 +97,8 @@ fn puppy_ehist_snap_owned(snap) {
 }
 
 fn puppy_ehist_clear_all() {
+    if puppy_ehist_original {puppy_drop(puppy_ehist_original);puppy_ehist_original=0;}
+    if puppy_ehist_before {puppy_drop(puppy_ehist_before);puppy_ehist_before=0;}
     if puppy_ehist_nodes {
         let i=0;
         while i<puppy_ehist_count {
@@ -193,6 +197,11 @@ fn puppy_ehist_init(doc,root_snap,eh_saved) {
     let eh=eh_saved;
     if !eh {eh=j_get(doc,"editHistory");}
     if eh && j_kind(eh)==4 {
+        // Working history uses session IDs and computed metrics. Unrelated
+        // edits must keep the original checkpoint IDs, extensions and order.
+        puppy_ehist_original=puppy_snapshot(j_encode(eh));
+        let next=load64(eh+24);
+        if next {puppy_ehist_before=puppy_snapshot(load64(next+32));}
         let cps=j_get(eh,"checkpoints");
         let cp=pc_first(cps);
         while cp {
@@ -420,8 +429,26 @@ fn puppy_ehist_checkpoint_count() {
     return cnt;
 }
 
+fn puppy_ehist_attach(project,eh) {
+    if puppy_ehist_before && !j_get(project,"editHistory") {
+        let link=project+16;
+        while load64(link) {
+            let field=load64(link);
+            if m_eq(load64(field+32),puppy_ehist_before+24) {
+                store64(eh+32,"editHistory");store64(eh+24,field);store64(link,eh);
+                return 1;
+            }
+            link=field+24;
+        }
+    }
+    cg_j_set(project,"editHistory",eh);return 1;
+}
 fn puppy_ehist_inject_into_doc(project) {
     if !project || !puppy_ehist_nodes {return 0;}
+    if puppy_ehist_original {
+        if !puppy_ehist_dirty_save {return puppy_ehist_attach(project,j_parse(puppy_ehist_original+24));}
+        puppy_drop(puppy_ehist_original);puppy_ehist_original=0;
+    }
     let idxs=m_take(128);
     let pick_n=0;let total_bytes=0;
     let i=puppy_ehist_count-1;
@@ -463,7 +490,7 @@ fn puppy_ehist_inject_into_doc(project) {
     if cg_j_count(cps)>0 {
         let eh=j_object();
         cg_j_set(eh,"checkpoints",cps);
-        cg_j_set(project,"editHistory",eh);
+        puppy_ehist_attach(project,eh);
     }else {
         puppy_j_remove(project,"editHistory");
     }

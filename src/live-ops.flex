@@ -303,9 +303,9 @@ fn puppy_live_apply_camera(obj) {
     return 1;
 }
 
-fn puppy_live_find_catalog_box(wanted) {
-    if !puppy_catalog || puppy_empty || !wanted || !m_len(wanted) {return 0;}
-    let entry=pc_first(j_parse(puppy_catalog+24));
+fn puppy_live_find_catalog_box(catalog,wanted) {
+    if !wanted || !m_len(wanted) {return 0;}
+    let entry=pc_first(catalog);
     while entry {
         if m_eq(j_string(entry,"id"),wanted) || m_eq(j_string(entry,"name"),wanted) {
             let eb=j_get(entry,"bounds");
@@ -330,16 +330,23 @@ fn puppy_live_measure_doc(project,req) {
         if !item || !m_eq(j_string(item,"type"),"assembly") {return puppy_live_err("Active item is not an assembly");}
         let clip=puppy_motion_find_clip(j_get(item,"data"),want_anim);
         if !clip {return puppy_live_err("Animation not found");}
-        let samples=j_integer(req,"samples");if samples<=0 {samples=16;}
+        let samples=16;if j_get(req,"samples") {samples=j_integer(req,"samples");}
         let res=puppy_motion_sweep_clip(project,clip,samples,puppy_motion_limits_on);
-        j_add(res,"ok",j_new(5,1));
+        if !j_get(res,"ok") {j_add(res,"ok",j_new(5,1));}
         return res;
+    }
+    // File and server queries have no uploaded viewport catalog.
+    let catalog=0;let mesh=0;
+    if puppy_catalog && !puppy_empty {catalog=j_parse(puppy_catalog+24);}
+    else {
+        mesh=cad_project_mesh(project);catalog=j_get(mesh,"parts");
+        if !catalog {return puppy_live_err("Cannot evaluate geometry for measurement");}
     }
     let out=puppy_live_ok();
     let wa=j_string(req,"a");let wb=j_string(req,"b");
     if m_len(wa) && m_len(wb) {
-        let ba=puppy_live_find_catalog_box(wa);if !ba {return puppy_live_err("Object 'a' not found");}
-        let bb=puppy_live_find_catalog_box(wb);if !bb {return puppy_live_err("Object 'b' not found");}
+        let ba=puppy_live_find_catalog_box(catalog,wa);if !ba {return puppy_live_err("Object 'a' not found");}
+        let bb=puppy_live_find_catalog_box(catalog,wb);if !bb {return puppy_live_err("Object 'b' not found");}
         let alo=load64(ba+8);let ahi=load64(ba+16);
         let blo=load64(bb+8);let bhi=load64(bb+16);
         let gap=m_take(24);let sep=m_take(24);let k=0;
@@ -366,25 +373,24 @@ fn puppy_live_measure_doc(project,req) {
         j_add(out,"minGapMm",cg_json_number(min_gap_nm));
         j_add(out,"centerDistanceMm",cg_json_number(cdist_nm));
         if j_value(j_get(req,"clearance")) {
-            let m_doc=j_parse(j_encode(project));
-            let m_mesh=cad_project_mesh(m_doc);
-            let bodies=puppy_mrc_build_bodies(m_doc,m_mesh);
+            if !mesh {mesh=cad_project_mesh(project);}
+            let bodies=puppy_mrc_build_bodies(project,mesh);
             if bodies {
                 let b_a=puppy_mrc_find_body(bodies,j_string(load64(ba),"id"));
                 let b_b=puppy_mrc_find_body(bodies,j_string(load64(bb),"id"));
                 if b_a && b_b {
-                    let dist_um=puppy_col_mesh_pair_min_dist_um(
-                        load64(b_a+16),load64(b_a+32),load64(b_a+48),load64(b_a+64),load64(b_a+72),load64(b_a+80),load64(b_a+88),load64(b_a+96),load64(b_a+104),
-                        load64(b_b+16),load64(b_b+32),load64(b_b+48),load64(b_b+64),load64(b_b+72),load64(b_b+80),load64(b_b+88),load64(b_b+96),load64(b_b+104));
-                    j_add(out,"minClearanceMm",cg_json_number(dist_um*1000));
+                    let distance=puppy_geo_gap(b_a,b_b,1000000000000);
+                    j_add(out,"minClearanceMm",cg_json_number(distance));
+                    j_add(out,"meshOverlapping",j_new(5,puppy_geo_overlap(b_a,b_b,PATH_TOL)));
                 }
                 puppy_mrc_free_bodies(bodies);
             }
+            if !j_get(out,"minClearanceMm") {return puppy_live_err("Cannot evaluate both solids for clearance");}
         }
         return out;
     }
     if m_len(wa) {
-        let ba=puppy_live_find_catalog_box(wa);if !ba {return puppy_live_err("Object 'a' not found");}
+        let ba=puppy_live_find_catalog_box(catalog,wa);if !ba {return puppy_live_err("Object 'a' not found");}
         let entry=load64(ba);let lo=load64(ba+8);let hi=load64(ba+16);
         let obj=j_object();
         cg_j_text(obj,"id",j_string(entry,"id"));cg_j_text(obj,"name",j_string(entry,"name"));
@@ -398,8 +404,8 @@ fn puppy_live_measure_doc(project,req) {
         return out;
     }
     let boxes=cg_array();
-    if puppy_catalog && !puppy_empty {
-        let entry=pc_first(j_parse(puppy_catalog+24));
+    if catalog {
+        let entry=pc_first(catalog);
         while entry {
             let eb=j_get(entry,"bounds");
             if eb {
@@ -416,9 +422,8 @@ fn puppy_live_measure_doc(project,req) {
     let use_mesh=j_value(j_get(req,"mesh"))!=0;
     let overlaps=j_array();let total=0;let n=cg_count(boxes);
     if use_mesh {
-        let m_doc=j_parse(j_encode(project));
-        let m_mesh=cad_project_mesh(m_doc);
-        let bodies=puppy_mrc_build_bodies(m_doc,m_mesh);
+        if !mesh {mesh=cad_project_mesh(project);}
+        let bodies=puppy_mrc_build_bodies(project,mesh);
         if bodies {
             let bn=cg_count(bodies);let bi=0;
             while bi<bn {
@@ -968,6 +973,20 @@ fn puppy_live_exec_assembly_op(doc,op,flags_out) {
         while row && load64(row+24) {row=load64(row+24);}
         if row {
             let nm=j_string(op,"name");if m_len(nm) {cg_j_text(row,"name",nm);}
+            let drive=j_get(op,"electricDrive");
+            if drive {
+                let limits=j_get(op,"limits");
+                if j_kind(drive)!=4 || !puppy_slide_range(limits,0)
+                    || !puppy_slide_range(j_get(drive,"commandRangeMm"),0) {
+                    return cg_fail("An electric slide needs limits and commandRangeMm including zero");
+                }
+                j_add(row,"limits",j_parse(j_encode(limits)));
+                j_add(row,"electricDrive",j_parse(j_encode(drive)));
+                let mm=0;if j_get(drive,"positionMm") {mm=cg_number(j_get(drive,"positionMm"));}
+                let data=j_get(cad_project_item(next),"data");
+                if cg_error || !puppy_slide_command(row,j_string(drive,"controlId"),mm)
+                    || !puppy_slide_hardware(next,data,row,0) || !pc_apply_assembly(next,data) {return 0;}
+            }
             store64(flags_out+48,j_string(row,"id"));
         }
         store64(flags_out,1);return next;
@@ -992,6 +1011,15 @@ fn puppy_live_exec_assembly_op(doc,op,flags_out) {
     if m_eq(kind,"drive_mate") {
         let mate=puppy_live_find_mate(asm,j_string(op,"mate"));
         if !mate {cg_fail("Mate not found");return 0;}
+        if j_get(op,"distanceMm") || j_get(mate,"electricDrive") {
+            if j_get(op,"angle") {return cg_fail("An electric slider takes distanceMm");}
+            let data=j_get(asm,"data");
+            let value=cg_number(j_get(op,"distanceMm"));if cg_error {return 0;}
+            let control=puppy_req_match(j_get(data,"instances"),j_string(op,"control"));if !control {return 0;}
+            if !puppy_slide_hardware(doc,data,mate,0) || !puppy_slide_command(mate,j_string(control,"id"),value) {return 0;}
+            cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
+            store64(flags_out,1);return pc_apply_assembly(doc,data);
+        }
         let deg=cg_number(j_get(op,"angle"));
         if cg_error {return 0;}
         cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
@@ -1035,10 +1063,11 @@ fn puppy_live_exec_assembly_op(doc,op,flags_out) {
         let has_ang=j_get(op,"angle")!=0;let ang_nm=0;
         if has_ang {ang_nm=cg_number(j_get(op,"angle"));if cg_error {return 0;}}
         let jpos=j_get(op,"position");let jrot=j_get(op,"rotation");
-        if !has_ang && !jpos && !jrot {cg_fail("Keyframe needs angle or position/rotation");return 0;}
+        let distance=j_get(op,"distanceMm");
+        if !distance && !has_ang && !jpos && !jrot {return cg_fail("Keyframe needs angle, distanceMm or position/rotation");}
         if jpos && j_kind(jpos)!=3 {cg_fail("Keyframe position must be [x,y,z]");return 0;}
         if jrot && j_kind(jrot)!=3 {cg_fail("Keyframe rotation must be [rx,ry,rz]");return 0;}
-        if !puppy_motion_set_keyframe(doc,j_string(op,"animation"),j_string(op,"mate"),t_ms,has_ang,ang_nm,jpos,jrot,j_string(op,"easing")) {return 0;}
+        if !puppy_motion_set_keyframe(doc,j_string(op,"animation"),j_string(op,"mate"),t_ms,has_ang,ang_nm,jpos,jrot,distance,j_string(op,"easing")) {return 0;}
         store64(flags_out,1);return doc;
     }
     if m_eq(kind,"open_motion") {
@@ -1725,6 +1754,7 @@ fn puppy_live_exec_mrc_op(doc,op,flags_out) {
             else if m_eq(fw,"joints") || m_eq(fw,"joint_types") {flt=4;}
             else if m_eq(fw,"graph") || m_eq(fw,"netlist") {flt=5;}
             else if m_eq(fw,"rules") {flt=6;}
+            else if m_eq(fw,"gaps") || m_eq(fw,"clearance") {flt=7;}
             let sw=j_value(j_get(op,"sweep_joints"))!=0;
             puppy_mrc_open_view(doc,flt,sw);
             puppy_mrc_apply_select(op);

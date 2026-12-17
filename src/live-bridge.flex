@@ -216,13 +216,15 @@ fn puppy_live_cmd_status(project) {
     cg_j_int(out,"pid",syscall(39,0,0,0,0,0,0));
     if puppy_live_sock_path {cg_j_text(out,"socket",puppy_live_sock_path+24);}
     if puppy_path {cg_j_text(out,"path",puppy_path);}
-    j_add(out,"binary",j_new(5,puppy_file_binary!=0));
+    j_add(out,"binary",j_new(5,puppy_file_format==PUPPY_FILE_BINARY));
+    cg_j_text(out,"format",puppy_format_name(puppy_file_format));
     j_add(out,"unsaved",j_new(5,puppy_has_unsaved_changes()!=0));
     let mode="part";
     if cad_project_is_studio(project) {mode="studio";}
     else if puppy_draft {mode="sketch";}
     else if m_eq(j_string(cad_project_item(project),"type"),"assembly") {mode="assembly";}
     cg_j_text(out,"mode",mode);
+    if puppy_product_view {j_add(out,"viewMode",puppy_product_status());}
     let item=cad_project_item(project);
     if item {
         let ai=j_object();
@@ -332,7 +334,8 @@ fn puppy_live_cmd_status(project) {
 fn puppy_live_cmd_inspect(project,req) {
     let out=puppy_live_ok();
     if puppy_path {cg_j_text(out,"path",puppy_path);}
-    j_add(out,"binary",j_new(5,puppy_file_binary!=0));
+    j_add(out,"binary",j_new(5,puppy_file_format==PUPPY_FILE_BINARY));
+    cg_j_text(out,"format",puppy_format_name(puppy_file_format));
     if j_value(j_get(req,"summary")) {
         let sum=j_object();
         let arr=j_array();
@@ -347,48 +350,69 @@ fn puppy_live_cmd_inspect(project,req) {
     return out;
 }
 
+fn puppy_live_add_bounds(out,lo,hi) {
+    j_add(out,"minMm",puppy_live_mm_vec(load64(lo),load64(lo+8),load64(lo+16)));
+    j_add(out,"maxMm",puppy_live_mm_vec(load64(hi),load64(hi+8),load64(hi+16)));
+    j_add(out,"sizeMm",puppy_live_mm_vec(load64(hi)-load64(lo),load64(hi+8)-load64(lo+8),load64(hi+16)-load64(lo+16)));
+    return out;
+}
+
 fn puppy_live_cmd_query(project,req) {
     let out=puppy_live_ok();
-    if puppy_mesh_bounds && !puppy_empty {
-        let b=j_object();
-        let x0=load64(puppy_mesh_bounds);let y0=load64(puppy_mesh_bounds+8);let z0=load64(puppy_mesh_bounds+16);
-        let x1=load64(puppy_mesh_bounds+24);let y1=load64(puppy_mesh_bounds+32);let z1=load64(puppy_mesh_bounds+40);
-        j_add(b,"minMm",puppy_live_mm_vec(x0,y0,z0));
-        j_add(b,"maxMm",puppy_live_mm_vec(x1,y1,z1));
-        j_add(b,"sizeMm",puppy_live_mm_vec(x1-x0,y1-y0,z1-z0));
-        j_add(out,"bounds",b);
+    let active=cad_project_item(project);
+    let catalog=0;let mesh=0;
+    if puppy_catalog && !puppy_empty {catalog=j_parse(puppy_catalog+24);}
+    else if active && (m_eq(j_string(active,"type"),"part") || m_eq(j_string(active,"type"),"assembly")) {
+        // A file or server query has no viewport buffers. Use the same
+        // evaluated solids for the occurrence list and mechanical checks.
+        mesh=cad_project_mesh(project);
+        if mesh && !j_get(mesh,"error") {catalog=j_get(mesh,"parts");}
+        cg_begin();
     }
+    let overall=0;
+    if !mesh && puppy_mesh_bounds && !puppy_empty {overall=puppy_mesh_bounds;}
     let objs=j_array();
-    if puppy_catalog && !puppy_empty {
-        let entry=pc_first(j_parse(puppy_catalog+24));
+    if catalog {
+        let style=puppy_catalog_styles(project,catalog);
+        let entry=pc_first(catalog);
         while entry {
             let o=j_object();
             cg_j_text(o,"id",j_string(entry,"id"));
             cg_j_text(o,"name",j_string(entry,"name"));
             if m_len(j_string(entry,"part")) {cg_j_text(o,"partId",j_string(entry,"part"));}
-            cg_j_text(o,"color",puppy_resolve_part_color_str(project,entry));
-            cg_j_text(o,"material",puppy_mat_key(puppy_resolve_part_mat_id(project,entry)));
+            cg_j_text(o,"color",load64(style));
+            cg_j_text(o,"material",puppy_mat_key(load64(style+8)));
+            style=style+24;
             let eb=j_get(entry,"bounds");
             if eb {
                 let p0=pc_first(eb);let p1=0;if p0 {p1=load64(p0+24);}
                 if p0 && p1 {
                     let lo=cg_vector(p0,0);let hi=cg_vector(p1,0);
-                    j_add(o,"minMm",puppy_live_mm_vec(load64(lo),load64(lo+8),load64(lo+16)));
-                    j_add(o,"maxMm",puppy_live_mm_vec(load64(hi),load64(hi+8),load64(hi+16)));
-                    j_add(o,"sizeMm",puppy_live_mm_vec(load64(hi)-load64(lo),load64(hi+8)-load64(lo+8),load64(hi+16)-load64(lo+16)));
+                    if mesh {
+                        if !overall {overall=m_take(48);m_copy(overall,lo,24);m_copy(overall+24,hi,24);}
+                        else {
+                            let i=0;
+                            while i<24 {
+                                if load64(lo+i)<load64(overall+i) {store64(overall+i,load64(lo+i));}
+                                if load64(hi+i)>load64(overall+24+i) {store64(overall+24+i,load64(hi+i));}
+                                i=i+8;
+                            }
+                        }
+                    }
+                    puppy_live_add_bounds(o,lo,hi);
                 }
             }
             j_add(objs,0,o);
             entry=load64(entry+24);
         }
     }
+    if overall {j_add(out,"bounds",puppy_live_add_bounds(j_object(),overall,overall+24));}
     j_add(out,"objects",objs);
     let sel=j_object();
     if puppy_pick_id {cg_j_text(sel,"id",puppy_pick_id+24);}
     if puppy_selected_edge {cg_j_text(sel,"edge",puppy_selected_edge+24);}
     if puppy_sel_edge_length>0 {j_add(sel,"edgeLengthMm",cg_json_number(puppy_sel_edge_length));}
     j_add(out,"selection",sel);
-    let active=cad_project_item(project);
     if active && m_eq(j_string(active,"type"),"part") {
         if j_value(j_get(req,"include_edges")) {j_add(out,"edges",puppy_live_part_edges_json(active));}
         if j_value(j_get(req,"include_faces")) {j_add(out,"faces",puppy_live_part_faces_json(active));}
@@ -415,16 +439,21 @@ fn puppy_live_cmd_query(project,req) {
         if snid && m_len(snid) {cg_j_text(out,"selectedNetId",snid);}
     }
     if j_value(j_get(req,"include_bom")) {
+        puppy_assembly_report_begin(active);
         let bom_report=puppy_bom_build(project,j_string(req,"assembly"));
+        if cg_error {return puppy_live_err(cg_error);}
         if bom_report {j_add(out,"bom",bom_report);}
     }
     if j_value(j_get(req,"include_bom_usage")) {
+        puppy_assembly_report_begin(active);
         let wanted=j_string(req,"assembly");
         if m_len(wanted) {
             let assembly=puppy_req_assembly(project,wanted);
             if !assembly {return puppy_live_err(cg_error);}
             j_add(out,"bomUsage",puppy_bom_usage(project,assembly));
         }else {j_add(out,"bomUsage",puppy_bom_usage_project(project));}
+        // A failed collection must never look like a bill with zero lines.
+        if cg_error {return puppy_live_err(cg_error);}
     }
     if j_value(j_get(req,"include_mrc")) {
         let mech=puppy_mrc_mechanical(project);
@@ -433,7 +462,10 @@ fn puppy_live_cmd_query(project,req) {
         let sw=j_value(j_get(req,"sweep_joints"))!=0;
         let anim=j_string(req,"animation");
         let samp=j_integer(req,"samples");
-        j_add(out,"mrc",puppy_mrc_check(project,j_string(req,"assembly"),sw,anim,samp));
+        if !puppy_geo_valid_samples(req) {samp=-1;}
+        let policy=j_object();
+        if j_value(j_get(req,"require_joint_specs")) {j_add(policy,"requireJointSpecs",j_new(5,1));}
+        j_add(out,"mrc",puppy_mrc_run(project,j_string(req,"assembly"),sw,anim,samp,policy,mesh));
     }
     if j_value(j_get(req,"include_pdn")) {
         j_add(out,"pdn",puppy_pdn_solve(project,req));
@@ -729,6 +761,9 @@ fn puppy_live_handle(req_text) {
     if m_eq(cmd,"query") {return puppy_live_cmd_query(project,req);}
     if m_eq(cmd,"check_requirements") {return puppy_req_report(project,req);}
     if m_eq(cmd,"measure") {return puppy_live_measure_doc(project,req);}
+    if puppy_product_view && !m_eq(cmd,"camera") && !m_eq(cmd,"view") && !m_eq(cmd,"screenshot") {
+        return puppy_live_err("Exit View mode before editing the design");
+    }
     if m_eq(cmd,"save") {
         puppy_save(project);
         let out=puppy_live_ok();cg_j_text(out,"path",puppy_path);
@@ -922,7 +957,10 @@ fn puppy_live_client_rpc(sock_path,req_json) {
     if !sa {return cg_fail("Invalid socket path");}
     let fd=syscall(41,1,1|0x80000,0,0,0,0); // blocking AF_UNIX SOCK_STREAM
     if fd<0 {return cg_fail("Cannot create local socket");}
-    puppy_sock_set_timeout(fd,120);
+    let timeout=120;
+    if puppy_mrc_str_has(req_json,"\"requirements\"") || puppy_mrc_str_has(req_json,"\"include_mrc\"")
+        || puppy_mrc_str_has(req_json,"\"animation\"") {timeout=300;}
+    puppy_sock_set_timeout(fd,timeout);
     if syscall(42,fd,sa,2+m_len(sock_path)+1,0,0,0)<0 {
         syscall(3,fd,0,0,0,0,0);
         return cg_fail(m_cat("Cannot connect to live PuppyCAD GUI at ",sock_path));

@@ -1,0 +1,11 @@
+--- a/cad/author.flex
++++ b/cad/author.flex
+@@ -375,7 +375,7 @@
+             frame=pc_reference_frame(j_string(target,"plane"));
+         }else if m_eq(kind,"face") {
+             if !sources {
+-                sources=cg_array();pc_walk_features(part,sources,cg_array());
++                sources=cg_array();pc_walk_features(part,sources,j_array());
+                 if cg_error {return 0;}
+             }
+             let source=pc_find_source(sources,j_string(target,"sourceId"));

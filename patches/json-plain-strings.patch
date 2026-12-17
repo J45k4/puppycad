@@ -1,0 +1,21 @@
+--- a/json/tree.flex
++++ b/json/tree.flex
+@@ -34,7 +34,17 @@
+     else {n=4;store8(p,240|(c>>18));store8(p+1,128|((c>>12)&63));store8(p+2,128|((c>>6)&63));store8(p+3,128|(c&63));}m_append(b,p,n);return 0;
+ }
+ fn j_parse_string() {
+-    if j_pos>=j_size || load8(j_source+j_pos)!=34 {j_error=1;return "";}j_pos=j_pos+1;let b=m_buffer();
++    if j_pos>=j_size || load8(j_source+j_pos)!=34 {j_error=1;return "";}j_pos=j_pos+1;
++    // Most CAD keys, IDs and labels have no escapes. Copy those bytes
++    // directly instead of retaining a growable buffer for each string.
++    let end=j_pos;
++    while end<j_size && load8(j_source+end)>=32 && load8(j_source+end)!=92 {
++        if load8(j_source+end)==34 {
++            let plain=m_slice(j_source+j_pos,end-j_pos);j_pos=end+1;return plain;
++        }
++        end=end+1;
++    }
++    let b=m_buffer();
+     while j_pos<j_size && !j_error {
+         let c=load8(j_source+j_pos);j_pos=j_pos+1;
+         if c==34 {return m_data(b);}if c<32 {j_error=1;return "";}

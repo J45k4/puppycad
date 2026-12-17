@@ -13,7 +13,9 @@ fn browser_ready(backend) {
     let deadline=ft_proc_now_ms()+25000;
     let state=0;
     while ft_proc_now_ms()<deadline {
-        state=chrome_eval("({status:document.documentElement.dataset.status || '', backend:document.documentElement.dataset.backend || '', pathname:location.pathname, search:location.search})");
+        // Navigation can create a document before its root element exists.
+        // Keep polling until the editor publishes both readiness fields.
+        state=chrome_eval("({status:document.documentElement?.dataset.status || '', backend:document.documentElement?.dataset.backend || '', pathname:location.pathname, search:location.search})");
         let status=j_string(state,"status");
         if ft_p_starts(status,"Error:") || ft_p_starts(status,"Open failed:") {ft_require(0,status);}
         if m_len(status) && m_len(j_string(state,"backend")) {
@@ -84,4 +86,53 @@ fn test_browser_webgl2_project_route_and_new_document() {
 
 fn test_browser_webgpu_legacy_project_query() {
     return browser_check("webgpu","/?project=demo&backend=webgpu");
+}
+
+fn test_browser_download_preserves_pcad_ir() {
+    let exe=chrome_executable();
+    if !exe {ft_skip("headless Chromium unavailable, set CHROME_BIN");return 0;}
+    let path="examples/arm.pcad.ir";
+    web_start(tc_path("ir.flexdb"),0);
+    web_upload("/api/projects/demo?name=Arm.pcad.ir",tc_read(path),tc_file_size(path));
+    chrome_open(exe,"ir",m_cat(web_base,"/project/demo?backend=webgl2"));
+    browser_ready("webgl2");
+    let opts=j_object();cg_j_text(opts,"behavior","allow");cg_j_text(opts,"downloadPath",ft_path_abs(tc_dir));
+    chrome_call("Page.setDownloadBehavior",opts);
+    chrome_eval("document.getElementById('btn-download').click()");
+    let dest=tc_path("Arm.pcad.ir");let deadline=ft_proc_now_ms()+10000;
+    while !ft_isreg(dest) && ft_proc_now_ms()<deadline {tc_wait(100);}
+    ft_require(ft_isreg(dest),"download retained .pcad.ir filename");
+    ft_ok(tc_files_same(path,dest),"WASM opening and downloading an IR project preserves canonical text");
+    return 0;
+}
+
+fn browser_ir_click(x,y) {
+    let ev=tc_json("{\"type\":\"mousePressed\",\"button\":\"left\",\"clickCount\":1}");
+    cg_j_int(ev,"x",x);cg_j_int(ev,"y",y);
+    chrome_call("Input.dispatchMouseEvent",ev);
+    cg_j_text(ev,"type","mouseReleased");chrome_call("Input.dispatchMouseEvent",ev);
+    return tc_wait(150);
+}
+
+fn test_browser_save_as_text_keeps_original_project() {
+    let exe=chrome_executable();
+    if !exe {ft_skip("headless Chromium unavailable, set CHROME_BIN");return 0;}
+    web_start(tc_path("ir-copy.flexdb"),0);
+    web_upload("/api/projects/demo?name=Arm.pcad",tc_read(tc_arm),tc_file_size(tc_arm));
+    chrome_open(exe,"ir-copy",m_cat(web_base,"/project/demo?backend=webgl2"));
+    browser_ready("webgl2");tc_wait(350);
+    browser_ir_click(172,55);browser_ir_click(200,173);
+    let key=tc_json("{\"type\":\"keyDown\",\"code\":\"Enter\",\"key\":\"Enter\",\"windowsVirtualKeyCode\":13}");
+    chrome_call("Input.dispatchKeyEvent",key);
+    cg_j_text(key,"type","keyUp");chrome_call("Input.dispatchKeyEvent",key);
+    let deadline=ft_proc_now_ms()+6000;let path="/project/demo";
+    while m_eq(path,"/project/demo") && ft_proc_now_ms()<deadline {
+        tc_wait(150);path=j_value(chrome_eval("location.pathname"));
+    }
+    ft_require(!m_eq(path,"/project/demo"),m_cat("new project after Save as IR, saw ",j_value(chrome_eval("document.documentElement.dataset.status"))));
+    ft_str_eq(j_value(chrome_eval("document.getElementById('current-project-label').textContent")),"Arm.pcad.ir","copy filename");
+    let copy=web_text(web_get(m_cat("/api/projects/",path+9),200));
+    ft_str_starts(copy,"pcad-ir 1 {\n","browser stored the new project as text");
+    web_verify_bytes("/api/projects/demo",tc_read(tc_arm),tc_file_size(tc_arm),"Arm.pcad");
+    return 0;
 }

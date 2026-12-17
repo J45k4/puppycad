@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "assembly": "OpenCar EV-1 (60 kWh)",
+  "rules": [
+    {
+      "id": "assembly.geometry",
+      "type": "mechanical",
+      "description": "Check the assembled car, each joint, the powered window clip and a door moving with its window.",
+      "minConnections": 8,
+      "minCableConnections": 1,
+      "requireJointSpecs": true,
+      "minClearanceMm": 2,
+      "sweepJoints": true,
+      "animation": "PowerWindows",
+      "samples": 5,
+      "checks": [
+        {
+          "id": "driver.door.and.glass",
+          "type": "motion",
+          "drives": [
+            {"mate": "FrontLeftDoor", "from": 0, "to": -65},
+            {"mate": "Glass FL", "from": 0, "to": -475}
+          ]
+        },
+        {
+          "id": "driver.glass.fit",
+          "type": "clearance",
+          "a": "FrontDoorGlass_Left",
+          "b": "FrontDoor_Left",
+          "minClearanceMm": 0.4,
+          "toleranceAMm": 0.1,
+          "toleranceBMm": 0.1
+        },
+        {
+          "id": "door.closing.edge",
+          "type": "pinch",
+          "a": "FrontDoor_Left",
+          "b": "RearDoor_Left",
+          "minGapMm": 8
+        },
+        {
+          "id": "underbody.height",
+          "type": "ground",
+          "targets": ["CabinFloorDeck", "BatterySkidTray_60kWh"],
+          "groundZMm": 0,
+          "minClearanceMm": 150
+        },
+        {
+          "id": "aux.battery.install",
+          "type": "insertion",
+          "target": "AuxBattery_12V_LFP",
+          "offsetMm": [0, 0, 650],
+          "exclude": ["AuxBatteryClamps", "SurgeTank", "FrunkHood"]
+        },
+        {
+          "id": "aux.battery.service",
+          "type": "removal",
+          "target": "AuxBattery_12V_LFP",
+          "offsetMm": [0, 0, 650],
+          "exclude": ["AuxBatteryClamps", "FrunkHood"]
+        },
+        {
+          "id": "rear.pack.socket",
+          "type": "toolAccess",
+          "connection": "Rear pack mount L",
+          "side": "a",
+          "reverse": true,
+          "offsetMm": 22,
+          "diameterMm": 32,
+          "lengthMm": 150
+        }
+      ]
+    }
+  ]
+}

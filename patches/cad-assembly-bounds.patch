@@ -1,0 +1,35 @@
+--- a/cad/mesh.flex
++++ b/cad/mesh.flex
+@@ -249,8 +249,8 @@
+         let triangles=cg_json_array();let face_spans=0;let first_triangle=total_triangles;
+         if normals {face_spans=cg_json_array();}
+         let edges=cg_edge_map();
+-        let minimum=cg_v(500000001,500000001,500000001);
+-        let maximum=cg_v(-500000001,-500000001,-500000001);
++        let minimum=cg_v(5000000001,5000000001,5000000001);
++        let maximum=cg_v(-5000000001,-5000000001,-5000000001);
+         let volume=0;
+         let j=0;
+         while j<cg_count(polygons) && !cg_error {
+--- a/cad/assembly.flex
++++ b/cad/assembly.flex
+@@ -457,7 +457,7 @@
+ }
+ fn ca_bounds(shape) {
+     let out=m_take(48);let k=0;
+-    while k<3 {store64(out+k*8,500000001);store64(out+24+k*8,-500000001);k=k+1;}
++    while k<3 {store64(out+k*8,5000000001);store64(out+24+k*8,-5000000001);k=k+1;}
+     let i=0;while i<cg_count(shape) && !cg_error {
+         let verts=load64(cg_at(shape,i));let j=0;
+         while j<cg_count(verts) && !cg_error {
+--- a/cad/playback.flex
++++ b/cad/playback.flex
+@@ -58,7 +58,7 @@
+     let check=j_object();cg_j_text(check,"status","unchecked");cg_j_text(check,"method","Playback frames are not collision-checked; inspect a selected pose");j_add(check,"pairs",j_array());
+     let metadata=ca_metadata(assembly,from);j_add(metadata,"collision_check",check);j_add(mesh,"assembly",metadata);
+     let moving=cg_array();let displayed=cg_array();let inverse=cg_array();let bounds=cg_array();let ids=cg_json_array();let rows=load64(assembly);let i=0;
+-    let minimum=cg_v(500000001,500000001,500000001);let maximum=cg_v(-500000001,-500000001,-500000001);
++    let minimum=cg_v(5000000001,5000000001,5000000001);let maximum=cg_v(-5000000001,-5000000001,-5000000001);
+     let solid_index=0;
+     while i<cg_count(rows) && !cg_error {
+         let row=cg_at(rows,i);let moves=cap_moving(row);

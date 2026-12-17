@@ -24,29 +24,6 @@ fn puppy_rename_trim(text) {
     while end && load8(text)<=32 {text=text+1;end=end-1;}
     return m_slice(text,end);
 }
-fn puppy_path_base(path) {
-    let base=path;let i=0;
-    while load8(path+i) {if load8(path+i)==47 {base=path+i+1;}i=i+1;}
-    return base;
-}
-fn puppy_path_dir(path) {
-    let base=puppy_path_base(path);
-    return m_slice(path,base-path);
-}
-fn puppy_path_is_json(path) {
-    let n=m_len(path);
-    return n>=5 && m_eq(path+n-5,".json");
-}
-fn puppy_path_is_pcad(path) {
-    let n=m_len(path);
-    return n>=5 && m_eq(path+n-5,".pcad");
-}
-fn puppy_path_stem(path) {
-    let base=puppy_path_base(path);let n=m_len(base);
-    if n>=10 && m_eq(base+n-10,".pcad.json") {n=n-10;}
-    else if n>=5 && (m_eq(base+n-5,".pcad") || m_eq(base+n-5,".json")) {n=n-5;}
-    return m_slice(base,n);
-}
 fn puppy_design_renameable(row) {
     if !row || !load64(row+24) {return 0;}
     let kind=load64(row+16);
@@ -65,6 +42,7 @@ fn puppy_rename_prompt_text() {
     if puppy_rename_mode==4 {return "New project";}
     if puppy_rename_mode==5 {return "Save as binary";}
     if puppy_rename_mode==6 {return "Save as JSON";}
+    if puppy_rename_mode==7 {return "Save as text IR";}
     return "Rename";
 }
 fn puppy_rename_item_begin(project,row) {
@@ -90,6 +68,7 @@ fn puppy_rename_file_begin(project) {
     puppy_rename_close();
     let label="Rename file (.pcad)";
     if puppy_path_is_json(puppy_path) {label="Rename file (.json)";}
+    if puppy_file_format==PUPPY_FILE_IR {label="Rename file (.pcad.ir)";}
     puppy_rename_mode=2;puppy_rename_label=puppy_snapshot(label);
     puppy_text_open(project,puppy_path_base(puppy_path));
     return puppy_title(project,"Rename file");
@@ -99,16 +78,22 @@ fn puppy_save_as_begin(project) {
     puppy_rename_close();
     let label="Save as (.pcad)";
     if puppy_path_is_json(puppy_path) {label="Save as (.json)";}
+    if puppy_file_format==PUPPY_FILE_IR {label="Save as (.pcad.ir)";}
     puppy_rename_mode=3;puppy_rename_label=puppy_snapshot(label);
     puppy_text_open(project,puppy_path_base(puppy_path));
     return puppy_title(project,"Save as");
 }
-fn puppy_save_format_begin(project,as_binary) {
+fn puppy_save_format_begin(project,format) {
     if puppy_reader_report {return 1;}
     puppy_rename_close();
     let stem=puppy_path_stem(puppy_path);
     if !m_len(stem) {stem="untitled";}
-    if as_binary {
+    if format==PUPPY_FILE_IR {
+        puppy_rename_mode=7;puppy_rename_label=puppy_snapshot("Save as text IR (.pcad.ir)");
+        puppy_text_open(project,m_cat(stem,".pcad.ir"));
+        return puppy_title(project,"Save as text IR");
+    }
+    if format==PUPPY_FILE_BINARY {
         puppy_rename_mode=5;puppy_rename_label=puppy_snapshot("Save as binary (.pcad)");
         puppy_text_open(project,m_cat(stem,".pcad"));
         return puppy_title(project,"Save as binary");
@@ -161,17 +146,13 @@ fn puppy_rename_file_apply(project,text) {
     if !n || m_eq(name,".") || m_eq(name,"..") || load8(name+n-1)==47 {
         return puppy_title(project,"Enter a file name");
     }
-    if !puppy_path_is_pcad(name) && !puppy_path_is_json(name) {
-        if puppy_path_is_json(puppy_path) {name=m_cat(name,".json");}
-        else {name=m_cat(name,".pcad");}
-        n=m_len(name);
-    }
+    name=puppy_project_filename(name,puppy_path_format(puppy_path));n=m_len(name);
     let has_slash=0;let i=0;
     while i<n {if load8(name+i)==47 {has_slash=1;}i=i+1;}
     let target=name;
     if !has_slash {target=m_cat(puppy_path_dir(puppy_path),name);}
     let base=puppy_path_base(target);
-    if !m_len(base) || m_eq(base,".pcad") || m_eq(base,"..pcad") || m_eq(base,".json") || m_eq(base,"..json") || m_eq(base,".pcad.json") {
+    if !puppy_valid_basename(base) {
         return puppy_title(project,"Enter a file name");
     }
     if m_eq(target,puppy_path) {
@@ -192,8 +173,9 @@ fn puppy_rename_file_apply(project,text) {
         }
         cg_j_int(project,"revision",puppy_revision+1);
     }
-    let save_bin=!puppy_path_is_json(target);
-    let payload=puppy_serialize_document(project,save_bin);
+    let format=puppy_path_format(target);
+    let payload=puppy_editor_payload(project,format);
+    if !payload {return puppy_title(project,cg_error);}
     let bytes=load64(payload);let size=load64(payload+8);
     let staged=puppy_stage(target,bytes,size);
     if !staged {return puppy_title(project,"Rename failed");}
@@ -206,32 +188,27 @@ fn puppy_rename_file_apply(project,text) {
     if puppy_disk {syscall(87,puppy_path,0,0,0,0,0);}
     let next_path=puppy_snapshot(target);
     puppy_rename_drop_path();puppy_path_owned=next_path;puppy_path=next_path+24;
-    puppy_file_binary=save_bin;puppy_live_write_registry();
+    puppy_file_format=format;puppy_live_write_registry();
     if updated_part {puppy_push(project);}
     if puppy_disk {puppy_drop(puppy_disk);}
     puppy_disk=puppy_disk_snapshot(bytes,size);puppy_revision=puppy_revision+1;
-    puppy_saved_history=puppy_history;puppy_projection_save_needed=0;
+    puppy_saved_history=puppy_history;puppy_projection_save_needed=0;puppy_ehist_dirty_save=0;
     puppy_number_close();puppy_tree_dirty=1;puppy_toolbar_dirty=1;
     return puppy_title(project,m_cat("Renamed to ",puppy_path_base(puppy_path)));
 }
-fn puppy_save_as_with_format(project,text,as_binary,allow_inplace) {
+fn puppy_save_as_with_format(project,text,format,allow_inplace) {
     let name=puppy_rename_trim(text);let n=m_len(name);
     if !n || m_eq(name,".") || m_eq(name,"..") || load8(name+n-1)==47 {
         return puppy_title(project,"Enter a file name");
     }
-    if puppy_path_is_json(name) {as_binary=0;}
-    else if puppy_path_is_pcad(name) {as_binary=1;}
-    else {
-        if !as_binary && (allow_inplace || puppy_path_is_json(puppy_path)) {name=m_cat(name,".json");}
-        else {name=m_cat(name,".pcad");}
-        n=m_len(name);
-    }
+    name=puppy_project_filename(name,format);n=m_len(name);
+    format=puppy_path_format(name);
     let has_slash=0;let i=0;
     while i<n {if load8(name+i)==47 {has_slash=1;}i=i+1;}
     let target=name;
     if !has_slash {target=m_cat(puppy_path_dir(puppy_path),name);}
     let base=puppy_path_base(target);
-    if !m_len(base) || m_eq(base,".pcad") || m_eq(base,"..pcad") || m_eq(base,".json") || m_eq(base,"..json") || m_eq(base,".pcad.json") {
+    if !puppy_valid_basename(base) {
         return puppy_title(project,"Enter a file name");
     }
     let inplace=m_eq(target,puppy_path);
@@ -253,7 +230,8 @@ fn puppy_save_as_with_format(project,text,as_binary,allow_inplace) {
         }
         cg_j_int(project,"revision",puppy_revision+1);
     }
-    let payload=puppy_serialize_document(project,as_binary);
+    let payload=puppy_editor_payload(project,format);
+    if !payload {return puppy_title(project,cg_error);}
     let bytes=load64(payload);let size=load64(payload+8);
     if inplace {
         if !puppy_write(target,bytes,size) {return puppy_title(project,"Save failed");}
@@ -269,31 +247,32 @@ fn puppy_save_as_with_format(project,text,as_binary,allow_inplace) {
     }
     let next_path=puppy_snapshot(target);
     puppy_rename_drop_path();puppy_path_owned=next_path;puppy_path=next_path+24;
-    puppy_file_binary=as_binary;puppy_live_write_registry();
+    puppy_file_format=format;puppy_live_write_registry();
     if updated_part {puppy_push(project);}
     if puppy_disk {puppy_drop(puppy_disk);}
     puppy_disk=puppy_disk_snapshot(bytes,size);puppy_revision=puppy_revision+1;
-    puppy_saved_history=puppy_history;puppy_projection_save_needed=0;
+    puppy_saved_history=puppy_history;puppy_projection_save_needed=0;puppy_ehist_dirty_save=0;
     puppy_number_close();puppy_tree_dirty=1;puppy_toolbar_dirty=1;
-    if allow_inplace && as_binary {return puppy_title(project,m_cat("Saved binary: ",puppy_path_base(puppy_path)));}
-    if allow_inplace && !as_binary {return puppy_title(project,m_cat("Saved JSON: ",puppy_path_base(puppy_path)));}
+    if allow_inplace && format==PUPPY_FILE_IR {return puppy_title(project,m_cat("Saved text IR: ",puppy_path_base(puppy_path)));}
+    if allow_inplace && format==PUPPY_FILE_BINARY {return puppy_title(project,m_cat("Saved binary: ",puppy_path_base(puppy_path)));}
+    if allow_inplace && format==PUPPY_FILE_JSON {return puppy_title(project,m_cat("Saved JSON: ",puppy_path_base(puppy_path)));}
     return puppy_title(project,m_cat("Saved as ",puppy_path_base(puppy_path)));
 }
 fn puppy_save_as_apply(project,text) {
-    return puppy_save_as_with_format(project,text,puppy_file_binary,0);
+    return puppy_save_as_with_format(project,text,puppy_path_format(puppy_path),0);
 }
 fn puppy_new_project_apply(project,text) {
     let name=puppy_rename_trim(text);let n=m_len(name);
     if !n || m_eq(name,".") || m_eq(name,"..") || load8(name+n-1)==47 {
         return puppy_title(project,"Enter a file name");
     }
-    if !puppy_path_is_pcad(name) && !puppy_path_is_json(name) {name=m_cat(name,".pcad");n=m_len(name);}
+    name=puppy_project_filename(name,PUPPY_FILE_BINARY);n=m_len(name);
     let has_slash=0;let i=0;
     while i<n {if load8(name+i)==47 {has_slash=1;}i=i+1;}
     let target=name;
     if !has_slash {target=m_cat(puppy_path_dir(puppy_path),name);}
     let base=puppy_path_base(target);
-    if !m_len(base) || m_eq(base,".pcad") || m_eq(base,"..pcad") || m_eq(base,".json") || m_eq(base,"..json") || m_eq(base,".pcad.json") {
+    if !puppy_valid_basename(base) {
         return puppy_title(project,"Enter a file name");
     }
     let stat=m_take(144);
@@ -328,11 +307,12 @@ fn puppy_new_project_apply(project,text) {
     puppy_camera_set_angles(42000,26000,0);puppy_zoom=280;gui__zero(puppy_pan,24);
     let next_path=puppy_snapshot(target);
     puppy_rename_drop_path();puppy_path_owned=next_path;puppy_path=next_path+24;
-    puppy_file_binary=!puppy_path_is_json(target);puppy_bin_gpu_cache_clear();puppy_live_write_registry();
+    puppy_file_format=puppy_path_format(target);puppy_bin_gpu_cache_clear();puppy_live_write_registry();
     if puppy_disk {puppy_drop(puppy_disk);puppy_disk=0;}
     if puppy_root {puppy_trim(puppy_root);puppy_root=0;puppy_history=0;puppy_saved_history=0;}
     let encoded=j_encode(fresh);
     puppy_history=puppy_history_snapshot(encoded);puppy_root=puppy_history;puppy_saved_history=puppy_history;puppy_doc_gen=puppy_doc_gen+1;
+    puppy_ehist_init(fresh,puppy_history,0);
     puppy_number_close();
     puppy_refresh(fresh);
     let first_item=pc_first(j_get(fresh,"items"));
@@ -344,7 +324,8 @@ fn puppy_rename_apply(project,text) {
     if puppy_rename_mode==2 {return puppy_rename_file_apply(project,text);}
     if puppy_rename_mode==3 {return puppy_save_as_apply(project,text);}
     if puppy_rename_mode==4 {return puppy_new_project_apply(project,text);}
-    if puppy_rename_mode==5 {return puppy_save_as_with_format(project,text,1,1);}
-    if puppy_rename_mode==6 {return puppy_save_as_with_format(project,text,0,1);}
+    if puppy_rename_mode==5 {return puppy_save_as_with_format(project,text,PUPPY_FILE_BINARY,1);}
+    if puppy_rename_mode==6 {return puppy_save_as_with_format(project,text,PUPPY_FILE_JSON,1);}
+    if puppy_rename_mode==7 {return puppy_save_as_with_format(project,text,PUPPY_FILE_IR,1);}
     return puppy_rename_item_apply(project,text);
 }

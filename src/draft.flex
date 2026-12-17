@@ -642,14 +642,7 @@ fn puppy_draft_resolve_frame(project) {
         if m_eq(kind,"referencePlane") {
             frame=pc_reference_frame(j_string(target,"plane"));
         }else if m_eq(kind,"face") {
-            cg_begin();
-            let sources=cg_array();pc_walk_features(part,sources,cg_array());
-            if !cg_error {
-                let source=pc_find_source(sources,j_string(target,"sourceId"));
-                let number=pc_face_number(target);
-                if source && number && number<=pc_source_face_count(source) {frame=pc_source_frame(source,number);}
-            }
-            cg_error=0;
+            frame=puppy_sketch_ctx_resolve_face(part,target);
         }else if m_len(j_string(sketch,"plane")) {
             frame=pc_reference_frame(j_string(sketch,"plane"));
         }

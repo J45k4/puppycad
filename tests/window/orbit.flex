@@ -48,6 +48,49 @@ fn test_orbit_pivot_and_standard_view_reset() {
     return 0;
 }
 
+fn check_large_marker(before,dx,dy) {
+    let img=ui_frame(0);let after=marker(img);image_free(img);
+    ft_lt(cg_abs(load64(after)-load64(before)-dx*1000000),2000000,"large assembly marker X within two pixels");
+    ft_lt(cg_abs(load64(after+8)-load64(before+8)-dy*1000000),2000000,"large assembly marker Y within two pixels");
+    return 0;
+}
+
+fn orbit_large_assembly() {
+    ui_key("3");ui_verify("Top view");
+    let img=ui_frame(0);let before=marker(img);image_free(img);
+    let x=(load64(before)+500000)/1000000;let y=(load64(before+8)+500000)/1000000;
+    // The marker is 1.8 m from the centre. Keeping it fixed during this
+    // turn takes more than a metre of camera travel on two different axes.
+    ui_drag_begin(3,x,y);
+    let dx=40;
+    while dx<=160 {
+        ui_pointer(x+dx,y);ui_sync(120);
+        check_large_marker(before,0,0);
+        dx=dx+40;
+    }
+    ui_drag_end(3);
+    ui_key("3");ui_verify("Top view");
+    ui_drag(2,x,y,x+80,y+30);
+    check_large_marker(before,80,30);
+    // Starting another orbit must not snap the panned view back.
+    ui_drag(3,x+80,y+30,x+88,y+30);
+    check_large_marker(before,80,30);
+    return 0;
+}
+
+fn test_large_assembly_orbit_and_pan() {
+    let doc=tc_load(ui_fixture("orbit.pcad"));
+    tc_set(doc,"nodes/0/size",tc_json("[4000,1000,60]"));
+    tc_set(doc,"nodes/1/size",tc_json("[240,240,8]"));
+    tc_set(doc,"assembly/mates/1/parent_frame/position",tc_json("[80,380,60]"));
+    let path=tc_write(tc_path("Long assembly.pcad"),j_encode(doc));
+    ui_open(path,"PCAD design opened",0);
+    orbit_large_assembly();
+    ui_key("o");ui_verify("Perspective");orbit_large_assembly();
+    ui_key("Escape");ui_closed();
+    return 0;
+}
+
 fn opposite_view(index,label) {
     ui_click(905,182);ui_click(905,182+(index+1)*24);
     ui_verify(m_cat(label," view"));ui_click(904,128);return ui_verify(m_cat(label," view"));

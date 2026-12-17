@@ -118,10 +118,48 @@ cp -aL "$FLEXSCRIPT_LIB" "$stage/libs"
 if grep -Fq 'if m_eq(load64(field+32),key) {store64(link,load64(field+24));return 1;}' "$stage/libs/cad/project-history.flex"; then
     patch --silent --forward -d "$stage/libs" -p1 < patches/cad-json-tail.patch
 fi
+# Large PCAD documents contain hundreds of thousands of short keys. The
+# pinned parser retains a 1 KiB response buffer for every unescaped string.
+if grep -Fq 'j_source+j_pos)!=34 {j_error=1;return "";}j_pos=j_pos+1;let b=m_buffer();' "$stage/libs/json/tree.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/json-plain-strings.patch
+fi
+# The history walker writes a JSON array, including its tail at byte 40.
+if grep -Fq 'pc_walk_features(part,sources,cg_array());' "$stage/libs/cad/author.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/cad-sketch-status.patch
+fi
 # The 5 m bounds change also scaled two dimensionless chamfer weights.
 # Keep them at 0.5 so normalizing the cut plane cannot overflow.
 if grep -Fq "cet_slice_plane(a,b,5000000000,5000000000,setback,0)" "$stage/libs/cad/project-edge.flex"; then
     patch --silent --forward -d "$stage/libs" -p1 < patches/cad-curved-chamfer.patch
+fi
+# A motor holds a slider at a commanded distance, including while its parent rotates.
+if ! grep -Fq 'j_get(mate,"electricDrive")' "$stage/libs/cad/project-assembly.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/cad-driven-slide.patch
+fi
+# Resolve a world-driven first occurrence before using its saved pose.
+if grep -Fq 'let first=cg_at(instances,0);if !load64(first+24)' "$stage/libs/cad/project-assembly.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/cad-world-drive.patch
+fi
+# A drag commit resolves both connector references for every assembly mate.
+if grep -Fq 'let ca=pc_connector(data,a);let cb=pc_connector(data,b);' "$stage/libs/cad/project-assembly.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/cad-connector-index.patch
+fi
+# Index append-only pose and mate rows for repeated solves on a large assembly.
+if grep -Fq 'fn pc_connector_bucket(index,id)' "$stage/libs/cad/project-assembly.flex" && grep -Fq 'ca_find(seen,id)' "$stage/libs/cad/project-assembly.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/cad-pose-index.patch
+fi
+# Keep detailed assemblies within the weld work budget and stream the same
+# local vertex numbering through a shared 3MF scratch table.
+if grep -Fq 'cg_mesh_bins=m_take(4096*8)' "$stage/libs/cad/mesh.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/cad-xl-assembly.patch
+fi
+# A closed triangulated shell typically needs about two faces per vertex.
+if grep -Fq 'cg_triangle_limit=250000;' "$stage/libs/cad/project-assembly.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/cad-xl-triangles.patch
+fi
+# Mesh and playback bounds must cover the SDK's full 5 m coordinate range.
+if grep -Fq 'let minimum=cg_v(500000001,' "$stage/libs/cad/mesh.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/cad-assembly-bounds.patch
 fi
 FLEXSCRIPT_LIB="$stage/libs"
 if [[ ${1:-build} == web ]]; then

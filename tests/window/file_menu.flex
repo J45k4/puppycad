@@ -50,13 +50,13 @@ fn test_rename_design_and_file_then_save_as() {
     let k=0;
     while k<18 {ui_pointer(190+k%4*10,86+k%3*28);ui_sync(20);k=k+1;}
     let menu=ui_frame("save-dropdown-hover.png");let first=0;let last=0;let n=0;let y=60;
-    while y<240 {
+    while y<268 {
         if tc_count_pixels(menu,120,y,390,y+1,0x596f6d,0)>200 {
             if !n {first=y;}last=y;n=n+1;
         }
         y=y+1;
     }
-    image_free(menu);ft_eq(n,2,"two menu borders");ft_eq(last-first+1,142,"dropdown height");
+    image_free(menu);ft_eq(n,2,"two menu borders");ft_eq(last-first+1,170,"dropdown height");
     ui_click(200,117);
     ui_verify("Save as");
     ui_type("housing-copy");

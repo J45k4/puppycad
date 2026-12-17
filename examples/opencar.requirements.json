@@ -39,6 +39,38 @@
       "stationary": ["CabinFloorDeck", "FrontDoor_Right", "RearDoor_Left"]
     },
     {
+      "id": "window.front.left", "type": "electricSlide",
+      "target": "FrontDoorGlass_Left", "axis": "Z", "rangeMm": [-475, 0], "maxStepMm": 10,
+      "homePose": {"translationMm": [0, 839, 0], "rotationDeg": [0, 0, 0]},
+      "motor": "WindowLift_FL", "motorPartNumber": "5G4-837-461-REG", "control": "WindowControls_FL",
+      "powerPath": ["HingeBoot_FL", "DashLoom", "PDU_12V", "AuxBattery_12V_LFP"],
+      "stationary": ["FrontDoor_Left", "CabinFloorDeck", "FrontDoorGlass_Right", "RearDoorGlass_Left", "RearDoorGlass_Right"]
+    },
+    {
+      "id": "window.front.right", "type": "electricSlide",
+      "target": "FrontDoorGlass_Right", "axis": "Z", "rangeMm": [-475, 0], "maxStepMm": 10,
+      "homePose": {"translationMm": [0, -853, 0], "rotationDeg": [0, 0, 0]},
+      "motor": "WindowLift_FR", "motorPartNumber": "5G4-837-461-REG", "control": "WindowControls_FR",
+      "powerPath": ["HingeBoot_FR", "DashLoom", "PDU_12V", "AuxBattery_12V_LFP"],
+      "stationary": ["FrontDoor_Right", "CabinFloorDeck", "FrontDoorGlass_Left", "RearDoorGlass_Left", "RearDoorGlass_Right"]
+    },
+    {
+      "id": "window.rear.left", "type": "electricSlide",
+      "target": "RearDoorGlass_Left", "axis": "Z", "rangeMm": [-465, 0], "maxStepMm": 10,
+      "homePose": {"translationMm": [-380, 846, 960], "rotationDeg": [0, 0, 0]},
+      "motor": "WindowLift_RL", "motorPartNumber": "5G4-837-461-REG", "control": "WindowControls_RL",
+      "powerPath": ["HingeBoot_RL", "DashLoom", "PDU_12V", "AuxBattery_12V_LFP"],
+      "stationary": ["RearDoor_Left", "CabinFloorDeck", "FrontDoorGlass_Left", "FrontDoorGlass_Right", "RearDoorGlass_Right"]
+    },
+    {
+      "id": "window.rear.right", "type": "electricSlide",
+      "target": "RearDoorGlass_Right", "axis": "Z", "rangeMm": [-465, 0], "maxStepMm": 10,
+      "homePose": {"translationMm": [-380, -846, 960], "rotationDeg": [0, 0, 0]},
+      "motor": "WindowLift_RR", "motorPartNumber": "5G4-837-461-REG", "control": "WindowControls_RR",
+      "powerPath": ["HingeBoot_RR", "DashLoom", "PDU_12V", "AuxBattery_12V_LFP"],
+      "stationary": ["RearDoor_Right", "CabinFloorDeck", "FrontDoorGlass_Left", "FrontDoorGlass_Right", "RearDoorGlass_Left"]
+    },
+    {
       "id": "steering.left", "type": "rotation",
       "drive": "SteeringKnuckle_Left", "target": "Tire_FrontLeft",
       "axis": "Z", "pivotMm": [1310, 716, 225], "rangeDeg": [-32, 32], "maxStepDeg": 4,

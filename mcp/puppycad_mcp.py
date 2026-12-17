@@ -36,7 +36,8 @@ def live_rpc(payload: dict) -> dict:
     sock_path = discover_socket()
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(120.0 if "requirements" in payload else 15.0)
+            mechanical = "requirements" in payload or payload.get("include_mrc") or payload.get("animation")
+            s.settimeout(300.0 if mechanical else 15.0)
             s.connect(sock_path)
             s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
             s.shutdown(socket.SHUT_WR)
@@ -83,19 +84,20 @@ TOOLS = [
                 "include_pcb": {"type": "boolean", "description": "Optional: include PCB boards and live DRC diagnostic report."},
                 "include_bom": {"type": "boolean", "description": "Optional: include the structured Bill of Materials (mechanical parts, actuators/smart servos, PCBs, electrical components, hardware)."},
                 "include_bom_usage": {"type": "boolean", "description": "Report unused BOM items, mismatched quantities and invalid allocations. Omit assembly for unusedInProject across all assemblies."},
-                "include_mrc": {"type": "boolean", "description": "Optional: include mechanical connection spec and live MRC-L/MRC-P verification report."},
-                "sweep_joints": {"type": "boolean", "description": "Optional (with include_mrc): sweep all limited revolute/prismatic mates for BVH mesh collisions."},
+                "include_mrc": {"type": "boolean", "description": "Return mechanical connections, joint coverage, mesh collisions, clearances and saved mechanical checks. Use mrc.status to determine success."},
+                "require_joint_specs": {"type": "boolean", "description": "With include_mrc, require physical connections for rotating and sliding mates."},
+                "sweep_joints": {"type": "boolean", "description": "With include_mrc, check travel between poses of hinges, wheels and sliders. Inspect sweepComplete and issues."},
                 "board": {"type": "string", "description": "Optional PCB board ID or name for DRC."},
                 "assembly": {"type": "string", "description": "Optional assembly ID or name for BOM or MRC scoping."},
-                "animation": {"type": "string", "description": "Optional (with include_mrc): animation clip name to sweep for BVH mesh collisions."},
-                "samples": {"type": "integer", "description": "Optional (with include_mrc): sample count per swept joint or animation."},
+                "animation": {"type": "string", "description": "With include_mrc, check all tracks together including motion between keyframes."},
+                "samples": {"type": "integer", "description": "With include_mrc, request 2 to 4096 poses per joint or clip. Keyframes and adaptive probes are additional."},
             },
             "additionalProperties": False,
         },
     },
     {
         "name": "cad_check_requirements",
-        "description": "Check the current assembly against independent version 1 product rules (present, rotation, mechanical, bomUsage). Read only. Fix failing IDs via cad_apply and rerun the same rules until passed is true. An ok response alone does not mean the design passed.",
+        "description": "Check the current assembly against independent version 1 product rules (present, rotation, electricSlide, mechanical, bomUsage). Mechanical rules accept sweepJoints, animation, samples, requireJointSpecs, minCableConnections, minClearanceMm, toleranceMm and checks for motion, clearance, pinch, ground, insertion, removal and toolAccess. Read only. Fix failing IDs via cad_apply and rerun the same rules until passed is true. An ok response alone does not mean the design passed.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -119,16 +121,16 @@ TOOLS = [
     },
     {
         "name": "cad_measure",
-        "description": "Measure exact 3D bounding-box gap/overlap and center-to-center delta between two parts/occurrences (a and b), scan all scene pairs, or sweep an assembly animation clip for minGapMm & collisions.",
+        "description": "Measure pairwise clearance or overlap, scan scene pairs, or check an animation for gaps and collisions between keyframes.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "a": {"type": "string", "description": "Optional ID or name of the first part or occurrence."},
                 "b": {"type": "string", "description": "Optional ID or name of the second part or occurrence."},
                 "animation": {"type": "string", "description": "Optional animation ID/name to collision-sweep across its duration."},
-                "samples": {"type": "integer", "description": "Optional sample count for animation sweep (default 16, max 32)."},
+                "samples": {"type": "integer", "description": "Timeline buckets for an animation sweep, 2 to 4096, default 16."},
                 "mesh": {"type": "boolean", "description": "Optional: use exact BVH triangle-mesh overlap instead of AABB bounds."},
-                "clearance": {"type": "boolean", "description": "Optional: compute exact BVH minimum surface-to-surface clearance in mm."},
+                "clearance": {"type": "boolean", "description": "Return minClearanceMm and meshOverlapping for the two evaluated solids. minGapMm and overlapping describe their boxes."},
             },
             "additionalProperties": False,
         },
@@ -140,12 +142,12 @@ TOOLS = [
             "Supported ops: create_part, create_assembly, open_item, delete_item, rename, "
             "add_sketch (plane/face), add_rectangle, add_circle, add_line, add_polygon, add_arc, add_spline, add_ellipse, add_slot, add_regular_polygon, add_point, toggle_construction, set_dimension, "
             "extrude (endCondition/flip/targetId), revolve, loft, fillet, chamfer, edge_finish, suppress_feature, delete_feature, rollback, "
-            "insert_occurrence (scale/color/material), move_occurrence, remove_occurrence, replace_occurrence_part, ground_occurrence, add_mate, remove_mate, drive_mate, solve_assembly, "
-            "set_mate_limits, create_animation, delete_animation, set_keyframe, open_motion, "
+            "insert_occurrence (scale/color/material), move_occurrence, remove_occurrence, replace_occurrence_part, ground_occurrence, add_mate (prismatic supports limits and electricDrive), remove_mate, drive_mate (angle or electric slider control and distanceMm), solve_assembly, "
+            "set_mate_limits, create_animation, delete_animation, set_keyframe (electric sliders use distanceMm), open_motion, "
             "add_net_class, remove_net_class, add_component, remove_component, add_net, remove_net, connect_pin, disconnect_pin, set_pin_no_connect, open_netlist, generate_schematic, place_symbol, wire_pins, open_schematic, "
             "generate_pcb, set_board_outline, place_footprint, add_track, remove_track, add_via, add_mounting_hole, add_copper_zone, add_pcb_text, update_pcb_text, remove_pcb_text, auto_route_pcb (preserveExisting), sync_pcb_to_3d, open_pcb (focusComponent|focusNet), focus_pcb_item, "
             "set_bom_meta (target|part|actuator|board|component, manufacturer, part_number, supplier, supplier_sku, procurement, unit_cost), add_bom_item, remove_bom_item, open_bom, "
-            "set_mech_rules, add_mount_interface, remove_mount_interface, add_mech_connection, remove_mech_connection, open_mrc, "
+            "set_mech_rules (minClearanceMm, toleranceMm per part, checkRevoluteJoints, checkPrismaticJoints, minCableConnections, checks), add_mount_interface, remove_mount_interface, add_mech_connection, remove_mech_connection, open_mrc (filter gaps for clearance or collisions for penetration), "
             "set_mesh_budget, import_step, add_pipe_sweep, add_hardware, "
             "import_footprint, add_land_pattern, set_board_stackup, add_keepout, add_registration_check, set_footprint_model, export_pcb_fab, export_section, "
             "set_collision, set_appearance (material|color), set_plane_visibility, set_camera, view (iso|top|front|right|back|left|bottom|fit), undo, redo, save."
@@ -211,16 +213,16 @@ TOOLS = [
     },
     {
         "name": "cad_export",
-        "description": "Export a saved .pcad or .json file to .step, .stl, .3mf, .pdf, .net (KiCad netlist), .net.json (JSON netlist + ERC), .kicad_pcb (KiCad 8 board), .bom.csv, .csv, or .bom.json (with optional assembly selector), pack/unpack between binary .pcad and .json, or inspect container headers.",
+        "description": "Export a saved .pcad, .pcad.ir or .json file to .step, .stl, .3mf, .pdf, .net (KiCad netlist), .net.json (JSON netlist + ERC), .kicad_pcb (KiCad 8 board), .bom.csv, .csv, or .bom.json (with optional assembly selector), convert between binary, JSON and Git-friendly text IR, or inspect PCAD files.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "input": {"type": "string", "description": "Input .pcad or .json path (defaults to currently open GUI file)."},
-                "output": {"type": "string", "description": "Output file path (.step, .stl, .3mf, .pdf, .net, .net.json, .kicad_pcb, .bom.csv, .csv, .bom.json, .pcad, or .json). Required except for mode='inspect'."},
+                "input": {"type": "string", "description": "Input .pcad, .pcad.ir or .json path (defaults to currently open GUI file)."},
+                "output": {"type": "string", "description": "Output file path (.step, .stl, .3mf, .pdf, .net, .net.json, .kicad_pcb, .bom.csv, .csv, .bom.json, .pcad, .pcad.ir, or .json). Required except for mode='inspect'."},
                 "mode": {
                     "type": "string",
-                    "enum": ["export", "pack", "unpack", "inspect"],
-                    "description": "Default 'export'. Use 'pack' (JSON->binary .pcad), 'unpack' (binary .pcad->.json), or 'inspect' (print .pcad container summary).",
+                    "enum": ["export", "pack", "unpack", "ir", "inspect"],
+                    "description": "Default 'export'. Use 'ir' for .pcad.ir, 'pack' for binary .pcad, 'unpack' for JSON, or 'inspect' for a summary.",
                 },
                 "assembly": {"type": "string", "description": "Optional assembly name/ID for mode='export' (--assembly NAME)."},
             },
@@ -259,6 +261,8 @@ def handle_tool_call(name: str, args: dict, pinned: dict | None = None) -> dict:
             payload["include_bom_usage"] = True
         if args.get("include_mrc"):
             payload["include_mrc"] = True
+        if args.get("require_joint_specs"):
+            payload["require_joint_specs"] = True
         if args.get("sweep_joints"):
             payload["sweep_joints"] = True
         if args.get("board"):
@@ -363,7 +367,7 @@ def handle_tool_call(name: str, args: dict, pinned: dict | None = None) -> dict:
         out_path = args.get("output")
         if not out_path:
             return {"content": [{"type": "text", "text": "'output' path is required unless mode='inspect'."}], "isError": True}
-        flag = {"export": "--export", "pack": "--pack", "unpack": "--unpack"}[mode]
+        flag = {"export": "--export", "pack": "--pack", "unpack": "--unpack", "ir": "--ir"}[mode]
         cmd = [str(PUPPYCAD_BIN), flag, in_path, out_path]
         if mode == "export" and args.get("assembly"):
             cmd.extend(["--assembly", str(args["assembly"])])

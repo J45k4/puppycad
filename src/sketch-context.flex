@@ -99,7 +99,8 @@ fn puppy_sketch_ctx_resolve_face(part,target) {
     if !part {return 0;}
     cg_begin();
     let sources=cg_array();
-    pc_walk_features(part,sources,cg_array());
+    // Sources are a geometry vector. The feature walk appends JSON statuses.
+    pc_walk_features(part,sources,j_array());
     let frame=0;
     if !cg_error {
         let source=pc_find_source(sources,j_string(target,"sourceId"));

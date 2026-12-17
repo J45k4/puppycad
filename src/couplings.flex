@@ -1,6 +1,7 @@
 // Native mechanical joint couplings: gear ratios and closed-loop 4-bar linkages.
 // Solved automatically on drive_mate, servo drag, Value Editor edits, animations,
 // and MRC sweeps so a single actuator drives coupled mechanisms in real time.
+import "cad/studio/pcad-circuit-math.flex";
 
 fn puppy_couplings_f64_from_nm(nm) {
     return f64_div(f64_from_i64(nm),f64_from_i64(1000000));
@@ -15,6 +16,18 @@ fn puppy_couplings_json_f64(node,def_val) {
     let nm=cg_number(node);
     if cg_error {cg_error=0;return def_val;}
     return puppy_couplings_f64_from_nm(nm);
+}
+
+// A gear coefficient is dimensionless. Decoding it as a CAD length would
+// reject derived ratios with more than six decimal places, silently replacing
+// them with 1. Convert to fixed-point only after evaluating the driven angle.
+fn puppy_couplings_gear_value(node,def_val) {
+    if !node {return def_val;}
+    let value=psc_number(node);
+    if !f64_is_finite(value) || f64_gt(f64_magnitude(value),f64_from_i64(5000)) {
+        return cg_fail("Gear ratio and offset must be finite numbers within +/-5000");
+    }
+    return value;
 }
 
 fn puppy_couplings_wrap180_f64(deg) {
@@ -301,10 +314,12 @@ fn puppy_couplings_solve_data(data,driven_mate_id) {
             while cp && !m_len(next_target) {
                 let ctype=j_string(cp,"type");
                 if m_eq(ctype,"gear") && m_eq(j_string(cp,"slaveMateId"),target_id) {
-                    let ratio=puppy_couplings_json_f64(j_get(cp,"ratio"),fone);
+                    let ratio=puppy_couplings_gear_value(j_get(cp,"ratio"),fone);
+                    if cg_error {return 0;}
                     let ar=ratio;if f64_lt(ar,fzero) {ar=f64_sub(fzero,ar);}
                     if f64_lt(eps,ar) {
-                        let off=puppy_couplings_json_f64(j_get(cp,"offsetDeg"),fzero);
+                        let off=puppy_couplings_gear_value(j_get(cp,"offsetDeg"),fzero);
+                        if cg_error {return 0;}
                         let sv=puppy_couplings_f64_from_nm(puppy_couplings_get_deg_nm(data,target_id));
                         let mv=f64_div(f64_sub(sv,off),ratio);
                         let mid=j_string(cp,"masterMateId");
@@ -340,8 +355,9 @@ fn puppy_couplings_solve_data(data,driven_mate_id) {
                     let mid=j_string(cp,"masterMateId");
                     let sid=j_string(cp,"slaveMateId");
                     if m_len(mid) && m_len(sid) {
-                        let ratio=puppy_couplings_json_f64(j_get(cp,"ratio"),fone);
-                        let off=puppy_couplings_json_f64(j_get(cp,"offsetDeg"),fzero);
+                        let ratio=puppy_couplings_gear_value(j_get(cp,"ratio"),fone);
+                        let off=puppy_couplings_gear_value(j_get(cp,"offsetDeg"),fzero);
+                        if cg_error {return 0;}
                         let mv=puppy_couplings_f64_from_nm(puppy_couplings_get_deg_nm(data,mid));
                         let sv=f64_add(f64_mul(ratio,mv),off);
                         let sv_nm=puppy_couplings_nm_from_f64(sv);
@@ -546,7 +562,7 @@ fn puppy_couplings_exec_op(doc,op,flags_out) {
         }
         j_add(coups,0,cp);
         cg_j_set(doc,"selectedPath",pc_item_path_json(j_get(doc,"items"),j_string(asm,"id")));
-        puppy_couplings_solve_data(data,"");
+        if !puppy_couplings_solve_data(data,"") {return cg_fail("Coupled linkage cannot close at the initial pose");}
         let next=pc_apply_assembly(doc,data);
         if !next {return 0;}
         store64(flags_out,1);

@@ -46,3 +46,23 @@ fn test_inline_and_external_blobs_persist_after_restart() {
     web_verify_bytes("/api/projects/demo",tc_read(tc_arm),tc_file_size(tc_arm),"Assembly.pcad");
     return web_stop();
 }
+
+fn test_remote_apply_keeps_pcad_ir() {
+    let path="examples/arm.pcad.ir";
+    web_start(tc_path("ir.flexdb"),0);
+    web_upload("/api/projects/arm?name=Arm.pcad.ir",tc_read(path),tc_file_size(path));
+    let edit=tc_args(web_agent("--live","arm"),"apply");
+    ft_vec_push(edit,"[{\"op\":\"set_appearance\",\"target\":\"Base\",\"material\":\"aluminum\"}]");
+    tc_fields(tc_output(edit,0),"{\"ok\":true,\"applied\":1}");
+    let res=web_get("/api/projects/arm",200);
+    ft_str_eq(http_client_header(res,"X-Project-Name"),"Arm.pcad.ir","remote project name");
+    let data=web_text(res);
+    ft_str_starts(data,"pcad-ir 1 {\n","remote edit keeps the format");
+    let saved=tc_write(tc_path("remote.pcad.ir"),data);
+    let doc=tc_output(ft_vec_push(tc_cmd("--dump"),saved),0);
+    tc_fields(tc_row(doc,"items",0),"{\"name\":\"Base\",\"material\":\"aluminum\"}");
+    let replace=tc_args(web_agent("--live","arm"),"set-doc");
+    tc_fields(tc_output(ft_vec_push(replace,path),0),"{\"ok\":true}");
+    web_verify_bytes("/api/projects/arm",tc_read(path),tc_file_size(path),"Arm.pcad.ir");
+    return web_stop();
+}

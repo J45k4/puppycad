@@ -15,6 +15,10 @@ __pycache__/
 # Local build, SDK checkout, and scratch artifacts
 workdir
 
+# Local design checkout or symlink, including private models and exports
+/designs
+/examples/opencar-engineering/
+
 # Default PuppyCAD drawing and STEP exports in the repo root
 /untitled.pcad
 /untitled.step

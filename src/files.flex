@@ -1,3 +1,6 @@
+// Match the large file buffer already used by the CAD exporters.
+global PUPPY_FILE_LIMIT=33554432;
+
 fn puppy_read(path) {return puppy_read_limit(path,0);}
 fn puppy_read_bytes(path) {
     let fd=syscall(2,path,0x80000,0,0,0,0);
@@ -5,8 +8,11 @@ fn puppy_read_bytes(path) {
     let st=m_take(144);
     if syscall(5,fd,st,0,0,0,0)==0 {
         let fsize=load64(st+48);
-        if fsize>0 && fsize<16000000 {
-            let data=m_take(fsize+1);
+        if fsize>=PUPPY_FILE_LIMIT {syscall(3,fd,0,0,0,0,0);return cg_fail("File exceeds the 32 MiB input limit");}
+        if fsize>0 {
+            let data=0;
+            if fsize>=16777215 {data=m_take_block(PUPPY_FILE_LIMIT);}
+            else {data=m_take(fsize+1);}
             let at=0;let n=1;
             while at<fsize && (n>0 || n==-4) {
                 n=syscall(0,fd,data+at,fsize-at,0,0,0);
@@ -55,6 +61,15 @@ fn puppy_read_limit(path,limit) {
     syscall(3,fd,0,0,0,0,0);
     if n<0 {return 0;}return m_data(buffer);
 }
+fn puppy_write_all(fd,ptr,len) {
+    let sent=0;
+    while sent<len {
+        let w=syscall(1,fd,ptr+sent,len-sent,0,0,0);
+        if w>0 {sent=sent+w;}
+        else if w!=-4 {return 0;}
+    }
+    return 1;
+}
 // Write beside the destination so a failed export cannot truncate an existing drawing.
 fn puppy_stage(path,bytes,size) {
     let temporary=m_cat(path,m_cat(".tmp-",m_int(syscall(39,0,0,0,0,0,0))));
@@ -63,11 +78,7 @@ fn puppy_stage(path,bytes,size) {
     if syscall(4,path,stat,0,0,0,0)==0 {mode=load64(stat+24)&511;}
     let fd=syscall(2,temporary,0x800c1,mode,0,0,0);
     if fd<0 {return 0;}
-    let at=0;let ok=1;
-    while ok && at<size {
-        let written=syscall(1,fd,bytes+at,size-at,0,0,0);
-        if written>0 {at=at+written;}else if written!=-4 {ok=0;}
-    }
+    let ok=puppy_write_all(fd,bytes,size);
     if syscall(3,fd,0,0,0,0,0)!=0 {ok=0;}
     if ok {return temporary;}
     syscall(87,temporary,0,0,0,0,0);return 0;

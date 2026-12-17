@@ -18,6 +18,7 @@ import "properties-panel.flex";
 import "couplings.flex";
 import "coupled-drag.flex";
 import "motion.flex";
+import "view-mode.flex";
 import "physics-sim.flex";
 import "netlist.flex";
 import "schematic.flex";
@@ -143,14 +144,18 @@ fn puppy_upload(project,mesh) {
     if !puppy_pcb3d_upload_scene(project,mesh) {return 0;}
     m_copy(puppy_mesh_bounds,low,24);m_copy(puppy_mesh_bounds+24,high,24);
     puppy_frame_bounds(low,high);
-    puppy_hover_cache_mesh(project,mesh,isolated);
+    let style=puppy_catalog_styles(project,parts);
+    puppy_hover_cache_mesh(style,mesh,isolated);
     if !puppy_cables_upload(project) {return 0;}
     let triangles=j_integer(mesh,"triangles");
-    let data=m_take(triangles*84);let at=0;let corner=0;
+    let bytes=triangles*84;let data=0;let at=0;let corner=0;
+    if bytes>=16777216 {
+        data=alloc(bytes);if data<=0 {return 0;}
+    }else {data=m_take(bytes);}
     puppy_visible_first=0;puppy_visible_count=triangles*3;
     puppy_first=0;puppy_last=0;puppy_face_clear();let part=pc_first(parts);
     while part {
-        let rgb=puppy_part_rgb_in(project,part);let mat_id=puppy_part_mat_in(project,part);
+        let rgb=puppy_parse_rgb(load64(style),0x66ad94);let mat_id=load64(style+8);
         if puppy_mrc_overlay_on {
             let ost=puppy_mrc_overlay_status(j_string(part,"id"),j_string(part,"name"));
             if ost==3 {rgb=0xff6b00;}
@@ -168,16 +173,19 @@ fn puppy_upload(project,mesh) {
             at=at+28;corner=corner+1;id=load64(id+24);
         }
         let entry=j_object();cg_j_text(entry,"id",j_string(part,"id"));cg_j_text(entry,"name",j_string(part,"name"));
-        let occurrence=pc_find(instances,j_string(part,"id"));
+        let occurrence=load64(style+16);
+        if !occurrence && instances {occurrence=pc_find(instances,j_string(part,"id"));}
         if j_get(occurrence,source_field) {cg_j_text(entry,"part",j_string(occurrence,source_field));}
         cg_j_int(entry,"first",start);cg_j_int(entry,"count",corner-start);
         j_add(entry,"bounds",j_parse(j_encode(j_get(part,"bounds"))));j_add(catalog,0,entry);
         if part==isolated {puppy_visible_first=start;puppy_visible_count=corner-start;}
         if puppy_pick_id && m_eq(puppy_pick_id+24,j_string(part,"id")) {puppy_first=start;puppy_last=corner;}
-        part=load64(part+24);
+        part=load64(part+24);style=style+24;
     }
-    if !render_mesh_upload(puppy_surface,data,corner,0x88e4) {return 0;}
-    puppy_bin_gpu_cache_store(data,corner);
+    let uploaded=render_mesh_upload(puppy_surface,data,corner,0x88e4);
+    if uploaded {puppy_bin_gpu_cache_store(data,corner);}
+    if bytes>=16777216 {syscall(11,data,bytes,0,0,0,0);}
+    if !uploaded {return 0;}
     if puppy_solved_assembly {puppy_drop(puppy_solved_assembly);puppy_solved_assembly=0;}
     let assembly=j_get(mesh,"assembly");
     if assembly {puppy_solved_assembly=puppy_snapshot(j_encode(assembly));}
@@ -185,6 +193,13 @@ fn puppy_upload(project,mesh) {
     puppy_catalog=puppy_snapshot(j_encode(catalog));puppy_sec3d_mark_dirty();puppy_tree_dirty=1;return 1;
 }
 
+fn puppy_catalog_pose(poses,index,id) {
+    // The catalog normally follows instance order. Hidden or filtered bodies
+    // can shift the indices, so check the ID before using the direct lookup.
+    let row=cg_at(poses,index);
+    if row && m_eq(load64(row),id) {return load64(row+24);}
+    return puppy_mrc_pose_for(poses,id);
+}
 fn puppy_upload_rigid_commit_data(old_project,new_data,new_poses) {
     if !old_project || !new_data || !new_poses || cad_project_is_studio(old_project) || puppy_isolated {return 0;}
     if !puppy_last_gpu_buf || puppy_last_gpu_verts<=0 || !puppy_hover_verts || !puppy_hover_tris
@@ -209,11 +224,16 @@ fn puppy_upload_rigid_commit_data(old_project,new_data,new_poses) {
         }
     }
 
+    // Validate the entire update before writing to the shared picking buffers.
+    let pairs=m_take(pcount*16);
     let chk_part=pc_first(parts);
     let chk_pi=0;
     while chk_part && chk_pi<pcount {
         let chk_id=j_string(chk_part,"id");
-        if !puppy_mrc_pose_for(old_poses,chk_id) || !puppy_mrc_pose_for(new_poses,chk_id) {return 0;}
+        let prior=puppy_catalog_pose(old_poses,chk_pi,chk_id);
+        let next=puppy_catalog_pose(new_poses,chk_pi,chk_id);
+        if !prior || !next {return 0;}
+        store64(pairs+chk_pi*16,prior);store64(pairs+chk_pi*16+8,next);
         chk_part=load64(chk_part+24);chk_pi=chk_pi+1;
     }
 
@@ -226,10 +246,8 @@ fn puppy_upload_rigid_commit_data(old_project,new_data,new_poses) {
     let part=pc_first(parts);
     let pi=0;
     while part && pi<pcount {
-        let iid=j_string(part,"id");
-        let p_old=puppy_mrc_pose_for(old_poses,iid);
-        let p_new=puppy_mrc_pose_for(new_poses,iid);
-        if !p_old || !p_new {return 0;}
+        let p_old=load64(pairs+pi*16);
+        let p_new=load64(pairs+pi*16+8);
         if !puppy_cables_poses_equal(p_old,p_new) {
             let dmat=ca_product(p_new,ca_inverse(p_old));
             let d00=load64(dmat);let d01=load64(dmat+8);let d02=load64(dmat+16);
@@ -420,6 +438,13 @@ fn puppy_eye(distance) {
     render_orbit_eye(p,puppy_center,puppy_cam_basis,distance);
     return p;
 }
+// Orbit, pan and cursor zoom all translate the same camera target. A tighter
+// limit in one gesture lets the picked point slip on large assemblies.
+fn puppy_shift_pan(axis,shift) {
+    let p=puppy_pan+axis;
+    store64(p,puppy_limit(load64(p)+shift,-5000000000,5000000000));
+    return 1;
+}
 fn puppy_zoom_wheel(dy) {
     if !dy {return 1;}
     let old_zoom=puppy_zoom;
@@ -437,8 +462,7 @@ fn puppy_zoom_wheel(dy) {
                 while k<24 {
                     let focal=load64(puppy_center+k)*1000000+load64(puppy_pan+k);
                     let off=load64(pt+k)-focal;
-                    let shift=off*(d0-d1)/d0;
-                    store64(puppy_pan+k,puppy_limit(load64(puppy_pan+k)+shift,-5000000000,5000000000));
+                    puppy_shift_pan(k,off*(d0-d1)/d0);
                     k=k+8;
                 }
             }
@@ -582,9 +606,18 @@ fn puppy_draw_frame(do_swap) {
     else {
         let sel_a=puppy_first;let sel_b=puppy_last;
         if puppy_props_open || puppy_capture_clean {sel_a=0;sel_b=0;}
+        if puppy_product_view {
+            sel_a=0;sel_b=0;
+            let control=puppy_product_hover;if !control {control=puppy_product_active_part;}
+            if control && !puppy_capture_clean {
+                sel_a=j_integer(control,"first");sel_b=sel_a+j_integer(control,"count");
+            }
+        }
         if !puppy_bind_camera(camera,distance,sel_a,sel_b) {return 0;}
         if !puppy_sec3d_apply_clip(1) {return 0;}
-        if puppy_empty {drawn=puppy_draw_face_selection();}
+        if puppy_product_view {
+            drawn=puppy_draw_occurrences() && puppy_pcb3d_draw_scene() && puppy_cables_draw() && puppy_draw_harness();
+        }else if puppy_empty {drawn=puppy_draw_face_selection();}
         else if puppy_edge_kind && puppy_edge_preview_count {drawn=puppy_edge_draw_preview() && puppy_draw_face_selection();}
         else {drawn=puppy_draw_occurrences() && puppy_draw_face_selection_fills() && puppy_pcb3d_draw_scene() && puppy_cables_draw() && puppy_draw_face_selection_edges() && puppy_draw_harness();}
         if !puppy_sec3d_apply_clip(0) {return 0;}
@@ -599,7 +632,7 @@ fn puppy_draw_frame(do_swap) {
     }
     if puppy_capture_clean {return drawn && puppy_finish_frame(window,do_swap);}
     if puppy_reader_report {return drawn && puppy_toolbar_draw(w,h) && puppy_finish_frame(window,do_swap);}
-    if puppy_step_input {return drawn && puppy_toolbar_draw(w,h) && puppy_cube_draw() && puppy_finish_frame(window,do_swap);}
+    if puppy_product_view || puppy_step_input {return drawn && puppy_toolbar_draw(w,h) && puppy_cube_draw() && puppy_finish_frame(window,do_swap);}
     if drawn && puppy_draft && puppy_tool==-11 && !puppy_reader_report && !puppy_line_report && !puppy_patterns && !puppy_loft_open {
         drawn=puppy_dim_overlay_draw(w,h);
     }

@@ -1,0 +1,15 @@
+--- a/cad/project-assembly.flex
++++ b/cad/project-assembly.flex
+@@ -125,7 +125,11 @@
+         let row=cg_at(instances,i);store64(row+16,load64(row+24));store64(row+24,0);i=i+1;
+     }
+     pc_propagate(links,1);
+-    let first=cg_at(instances,0);if !load64(first+24) {store64(first+24,load64(first+16));}
++    // A drive can connect the first occurrence directly to world. Resolve
++    // it before borrowing a saved pose for an ungrounded assembly.
++    let first=cg_at(instances,0);
++    if !load64(first+24) && !pc_propagate(links,0) {return 0;}
++    if !load64(first+24) {store64(first+24,load64(first+16));}
+     pc_propagate(links,0);i=0;
+     while i<cg_count(instances) && !cg_error {
+         let row=cg_at(instances,i);

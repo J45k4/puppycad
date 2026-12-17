@@ -262,6 +262,19 @@ fn tc_fixture(name) {
     return ft_path_join("tests/fixtures",name);
 }
 
+// Product models live in a separate checkout. Only a missing default
+// directory is optional. A configured or partial checkout must be usable.
+fn tc_opencar(name) {
+    let root=ft_getenv("PUPPYCAD_OPENCAR_DIR");
+    if !root || !load8(root) {
+        root="designs/opencar";
+        if !ft_exists(root) {ft_skip("OpenCar integration data unavailable (set PUPPYCAD_OPENCAR_DIR)");return 0;}
+    }
+    let path=ft_path_join(root,name);
+    ft_require(ft_isreg(path),m_cat("Required OpenCar file missing: ",path));
+    return path;
+}
+
 fn tc_count(text,token) {
     let i=0;let n=0;let len=m_len(token);
     while load8(text+i) {

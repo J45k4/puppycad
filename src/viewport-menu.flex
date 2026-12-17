@@ -53,8 +53,9 @@ fn puppy_tmenu_entries(group) {
     }else if group==7 {
         cg_push(rows,cg_v("Save  (Ctrl+S)",-101,puppy_icon_save()));
         cg_push(rows,cg_v("Save as...",-102,puppy_icon_save_as()));
-        if puppy_file_binary {cg_push(rows,cg_v("Save as JSON (.json)...",-106,puppy_icon_save_as()));}
-        else {cg_push(rows,cg_v("Save as binary (.pcad)...",-105,puppy_icon_save_as()));}
+        if puppy_file_format!=PUPPY_FILE_BINARY {cg_push(rows,cg_v("Save as binary (.pcad)...",-105,puppy_icon_save_as()));}
+        if puppy_file_format!=PUPPY_FILE_JSON {cg_push(rows,cg_v("Save as JSON (.json)...",-106,puppy_icon_save_as()));}
+        if puppy_file_format!=PUPPY_FILE_IR {cg_push(rows,cg_v("Save as text IR (.pcad.ir)...",-107,puppy_icon_save_as()));}
         cg_push(rows,cg_v("Rename file...  (Ctrl+Shift+S)",-103,puppy_icon_rename_file()));
         cg_push(rows,cg_v("New project...  (Ctrl+N)",-104,puppy_icon_new_file()));
     }
@@ -100,8 +101,9 @@ fn puppy_tmenu_activate(choice) {
         if tid==-102 {return puppy_save_as_begin(project);}
         if tid==-103 {return puppy_rename_file_begin(project);}
         if tid==-104 {return puppy_new_project_begin(project);}
-        if tid==-105 {return puppy_save_format_begin(project,1);}
-        if tid==-106 {return puppy_save_format_begin(project,0);}
+        if tid==-105 {return puppy_save_format_begin(project,PUPPY_FILE_BINARY);}
+        if tid==-106 {return puppy_save_format_begin(project,PUPPY_FILE_JSON);}
+        if tid==-107 {return puppy_save_format_begin(project,PUPPY_FILE_IR);}
         return 1;
     }
     return puppy_draft_select_tool(project,tid);

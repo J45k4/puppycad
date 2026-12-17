@@ -118,7 +118,7 @@ fn puppy_write_field(project,field,value) {
     }else if m_eq(j_string(cad_project_item(project),"type"),"assembly") {
         let owner=0;let id=j_string(target,"mateId");let slot=puppy_placement_slot;
         let ro_doc=puppy_project_ro();
-        if slot<0 && ro_doc && ro_doc==puppy_ro_doc {
+        if slot<0 && puppy_can_commit_assembly(ro_doc) {
             let orig_item=cad_project_item(ro_doc);
             if orig_item && m_eq(j_string(orig_item,"type"),"assembly") {
                 let fast_id=id;

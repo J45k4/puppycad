@@ -570,11 +570,7 @@ fn puppy_design_name(node,fallback) {
 fn puppy_design_item_name(item,kind) {
     let name=puppy_design_name(item,kind);
     if !m_eq(j_string(item,"id"),"native-part-1") || !m_eq(kind,"part") {return name;}
-    let base=puppy_path;let p=puppy_path;
-    while load8(p) {if load8(p)==47 {base=p+1;}p=p+1;}
-    let end=p-base;
-    if end>=5 && (m_eq(p-5,".pcad") || m_eq(p-5,".json")) {end=end-5;}
-    if m_eq(name,m_slice(base,end)) {return "Part 1";}
+    if m_eq(name,puppy_path_stem(puppy_path)) {return "Part 1";}
     return name;
 }
 // Each row holds the label, key, kind, document record, parent, depth,

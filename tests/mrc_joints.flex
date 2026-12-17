@@ -42,7 +42,7 @@ fn test_revolute_hardware_custom_joint_contracts_and_panel_views() {
     live_shot("mrc-joints-panel.png","{\"ui\":true}",10000);
     live_action("{\"op\":\"open_mrc\",\"open\":true,\"filter\":\"joints\",\"select\":\"clevis_pin\"}");
     live_shot("mrc-viz-joints.png","{\"ui\":true}",10000);
-    live_action("{\"op\":\"open_mrc\",\"open\":true,\"filter\":\"rules\",\"select\":2}");
+    live_action("{\"op\":\"open_mrc\",\"open\":true,\"filter\":\"rules\",\"select\":7}");
     live_shot("mrc-viz-rules.png","{\"ui\":true}",10000);
     return 0;
 }

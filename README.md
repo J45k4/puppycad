@@ -1,6 +1,6 @@
 # PuppyCAD
 
-PuppyCAD is a native Flexscript CAD editor for a single `.pcad` or `.json` file. The application
+PuppyCAD is a native Flexscript CAD editor for a single `.pcad`, `.pcad.ir` or `.json` file. The application
 starts at [main.flex](main.flex). Its window, viewport and editing tools live in
 [src/](src/). The editor and Biscuit share the CAD solver and manufacturing code
 from Flexscript's `libs/cad/` and generic 3D utilities from `libs/render/`.
@@ -17,10 +17,11 @@ on your PATH. Then run from the repository root.
 
 The launcher builds and opens the native editor. Running `./run.sh` with no
 arguments opens `untitled.pcad` in the current directory. New `.pcad` files
-default to the compact binary container format, while `.json` (and `.pcad.json`)
-files write plain JSON; existing JSON `.pcad` files and Biscuit standalone
-documents are auto-detected on open. Ctrl+S saves to that path.
-The same executable edits, queries, exports, or renders `.pcad` / `.json` files headlessly from the CLI (`--render` and `--project FILE render` use headless EGL OpenGL with no Xvfb or window required):
+default to the compact binary container. Choose `.pcad.ir` for Git or `.json`
+for JSON. PuppyCAD detects legacy JSON drawings and Biscuit standalone
+documents on open. Ctrl+S writes the current format back to disk.
+The same executable edits, queries, exports and renders these files headlessly.
+`--render` and `--project FILE render` use EGL OpenGL without a window or Xvfb.
 
 ```sh
 workdir/flexscript/puppycad --project drawing.pcad status
@@ -32,6 +33,22 @@ workdir/flexscript/puppycad --export tests/fixtures/extruded-rectangle.pcad /tmp
 workdir/flexscript/puppycad --render tests/fixtures/assembly.pcad workdir/turntable.gif --studio --grid --dims --no-planes --frames 36 --fps 24 --fit
 workdir/flexscript/puppycad --simulate model.pcad --animation PhysicsDrive --duration 3200
 ```
+
+## Version a design with Git
+
+Choose **Save → Save as text IR (.pcad.ir)** or run `--ir`. You can edit the
+[text project](examples/arm.pcad.ir) directly in PuppyCAD. IDs and names
+identify records, and changing a dimension leaves neighboring lines alone.
+
+```sh
+cad=workdir/flexscript/puppycad
+"$cad" --ir drawing.pcad drawing.pcad.ir
+"$cad" --project drawing.pcad.ir status
+"$cad" --pack drawing.pcad.ir workdir/drawing.pcad
+```
+
+See [PCAD text IR for Git](docs/pcad-ir.md) for merge checks, the OpenCar
+example and readable diffs of existing binary files.
 
 ## Tests
 
@@ -64,7 +81,46 @@ cad=workdir/flexscript/puppycad
 Start the agent's MCP server with `--mcp --requirements product.requirements.json`
 to hold the criteria fixed and get a new report with every successful edit batch.
 See [the OpenCar example](examples/opencar.requirements.json) for separate checks
-of steering, rolling, door travel, and the parts that should move together.
+of steering, rolling, door travel and the four [electric windows](docs/product-requirements.md#electric-slides).
+Each pane must lower and return under its own control while the other panes stay closed.
+
+Use [mechanical checks](docs/mechanical-checks.md) to find collisions and small
+gaps between poses. The [OpenCar geometry example](examples/opencar-geometry.requirements.json)
+also checks a door moving with its window, physical joint specifications,
+tolerances, assembly and service paths, tool access, pinch points and ground
+clearance. Its dimensions are example design targets.
+
+## Local designs
+
+Keep product files in a separate Git checkout under `designs/`. PuppyCAD
+ignores that path, including when it is a symlink. If you already have a
+checkout next to PuppyCAD and the local path is free, link it once from
+the PuppyCAD root.
+
+```sh
+ln -s ../designs designs
+```
+
+The [arm example](examples/arm.pcad.ir) ships with PuppyCAD. The following
+walkthrough and [OpenCar integration tests](docs/flexscript-native.md#optional-integration-data)
+use the optional files under `designs/opencar/`.
+
+Open `OpenCar-EV1.pcad.ir` and choose **Views → Cockpit** to inspect the cabin or **Views → Outside**
+to return to the whole vehicle. The open-door and camping files include
+dedicated doorway and bed views. You can also inspect the wheel bolts,
+bearings, splined shafts and suspension mounts.
+The example includes exploded views, two staged wheel builds and checks
+that trace the connections from the drive outputs to the tires and from
+the tires to the floor. The full car still has open clearance findings.
+
+Press **F5** in an assembly to enter [View mode](docs/flexscript-native.md#view-mode).
+For OpenCar, choose **Switches** and click a rocker to move its window.
+Click a door handle to operate the hinge. **Esc** returns to the editor
+and discards the preview. To open directly in View mode, run
+
+```sh
+./run.sh --view-mode designs/opencar/OpenCar-EV1.pcad.ir
+```
 
 ## WebAssembly, WebGPU / WebGL2 & FlexDB Server
 

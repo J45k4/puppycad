@@ -2382,8 +2382,18 @@ fn puppy_cables_rebuild_ex(project,pose_buf,pose_n,frame_obs_in) {
     if !mech || !item || !m_eq(j_string(item,"type"),"assembly") {
         puppy_cables_count=0;puppy_cables_err_count=0;puppy_cables_warn_count=0;puppy_cables_set_alert("");return 1;
     }
-    puppy_cables_ensure_obstacles(project);
     let asm_id=j_string(item,"id");
+    // Skip building per-occurrence obstacle transforms for a cable-free
+    // assembly. Other mechanical connections do not need a cable preview.
+    let cable=pc_first(j_get(mech,"connections"));
+    while cable && !(m_eq(j_string(cable,"kind"),"cable")
+        && (!m_len(asm_id) || m_eq(j_string(cable,"assemblyId"),asm_id))) {
+        cable=load64(cable+24);
+    }
+    if !cable {
+        puppy_cables_count=0;puppy_cables_err_count=0;puppy_cables_warn_count=0;puppy_cables_set_alert("");return 1;
+    }
+    puppy_cables_ensure_obstacles(project);
     let data=j_get(item,"data");
     let instances=j_get(data,"instances");
     let poses=0;

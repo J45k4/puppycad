@@ -1,0 +1,53 @@
+--- a/cad/project-assembly.flex
++++ b/cad/project-assembly.flex
+@@ -52,14 +52,49 @@
+     while k<24 {if cg_abs(load64(scale+k)-1000000)>1 {return 0;}k=k+8;}
+     return 1;
+ }
++// Build once per solve. Resolving both ends of each mate by walking the
++// entire connector list makes a single mouse release quadratic in part count.
++fn pc_connector_bucket(index,id) {
++    let h=0;let i=0;
++    while load8(id+i) {h=(h*31+load8(id+i))&0xffffffff;i=i+1;}
++    return index+8+(h%load64(index))*8;
++}
++fn pc_connector_index(data) {
++    let connectors=j_get(data,"connectors");let n=cg_j_count(connectors);
++    if n<32 || n>65536 {return 0;}
++    let index=m_take(8+n*24);store64(index,n);
++    let entry=index+8+n*8;let b=index+8;
++    while b<entry {store64(b,0);b=b+8;}
++    let row=pc_first(connectors);
++    while row {
++        let bucket=pc_connector_bucket(index,j_string(row,"id"));
++        store64(entry,row);store64(entry+8,load64(bucket));store64(bucket,entry);
++        entry=entry+16;row=load64(row+24);
++    }
++    return index;
++}
++fn pc_indexed_connector(index,data,ref) {
++    if !index {return pc_connector(data,ref);}
++    let id=j_string(ref,"connectorId");let owner=j_string(ref,"instanceId");
++    let entry=load64(pc_connector_bucket(index,id));let found=0;
++    // Chains run in reverse document order. Preserve pc_connector's first match.
++    while entry {
++        let row=load64(entry);
++        if m_eq(j_string(row,"id"),id) && m_eq(j_string(row,"instanceId"),owner) {found=row;}
++        entry=load64(entry+8);
++    }
++    if !found {return cg_fail("Unknown assembly connector");}
++    return found;
++}
+ fn pc_assembly_links(data,instances,world) {
++    let index=pc_connector_index(data);
+     let links=cg_array();let seen=cg_array();let mate=pc_first(j_get(data,"mates"));
+     while mate && !cg_error {
+         let id=j_string(mate,"id");if !m_len(id) || ca_find(seen,id) {return cg_fail("Duplicate or empty assembly mate ID");}
+         cg_push(seen,cg_v(id,mate,0));
+         let a=j_get(mate,"a");let b=j_get(mate,"b");let left=pc_instance(instances,world,a);let right=pc_instance(instances,world,b);
+         if !left || !right || left==right {return cg_fail("Mate needs distinct instances");}
+-        let ca=pc_connector(data,a);let cb=pc_connector(data,b);
++        let ca=pc_indexed_connector(index,data,a);let cb=pc_indexed_connector(index,data,b);
+         let fa=pc_pose_frame(ca,"position");let fb=pc_pose_frame(cb,"position");
+         let kind=j_string(mate,"type");let mode=PC_FASTEN;let rotation=0;
+         if m_eq(kind,"fasten") {store64(right+32,1);}

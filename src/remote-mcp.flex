@@ -143,10 +143,12 @@ fn puppy_remote_fetch_doc(slug) {
     let st=load64(res+8);
     if st==404 {return cg_fail(m_cat("Project not found on server: ",slug));}
     if st<200 || st>=300 {return cg_fail(m_cat("Server GET failed with HTTP ",m_int(st)));}
-    let ptr=load64(res+16);let sz=load64(res+24);
+    let ptr=load64(res+16);
     let doc=0;
-    if puppy_is_binary_pcad(ptr,sz) {
-        doc=puppy_bin_unpack_doc(ptr,sz);
+    let format=puppy_input_format(res+16,puppy_remote_last_name);
+    puppy_file_format=format;
+    if format!=PUPPY_FILE_JSON {
+        doc=puppy_raw_document(res+16,format);
         if !doc {return 0;}
     }else {
         let rep=cad_project_inspect_source(ptr);
@@ -166,9 +168,10 @@ fn puppy_remote_fetch_doc(slug) {
 fn puppy_remote_push_doc(slug,doc,label) {
     if !m_len(puppy_remote_server) || !m_len(slug) || !doc {return cg_fail("Missing server/project/doc");}
     puppy_remote_ensure_cid();
-    puppy_ehist_inject_into_doc(doc);
-    let packed=puppy_bin_pack(doc,0);
-    if !packed {return cg_fail("Failed to pack binary .pcad");}
+    let format=PUPPY_FILE_BINARY;
+    if puppy_path_is_ir(puppy_remote_last_name) {format=PUPPY_FILE_IR;}
+    let packed=puppy_serialize_document(doc,format,0);
+    if !packed {return 0;}
     let ptr=load64(packed);let sz=load64(packed+8);
     let dom=puppy_remote_domain_of(doc);
     let m=m_take(40);
@@ -279,6 +282,7 @@ fn puppy_remote_exec_json(cmd,args) {
         let mres=puppy_remote_req("GET",mu,"",0,0);
         let out=puppy_live_ok();
         cg_j_text(out,"mode","server");
+        cg_j_text(out,"format",puppy_format_name(puppy_file_format));
         cg_j_text(out,"server",puppy_remote_server);
         cg_j_text(out,"project",puppy_remote_slug);
         cg_j_text(out,"name",puppy_remote_last_name);
@@ -345,6 +349,7 @@ fn puppy_remote_exec_json(cmd,args) {
         }
         let lbl=puppy_remote_op_label(first_kind);
         if load64(flags) || has_cp {
+            puppy_ehist_inject_into_doc(doc);
             if !puppy_remote_push_doc(puppy_remote_slug,doc,lbl) {
                 return j_encode(puppy_live_err(cg_error));
             }
@@ -362,6 +367,15 @@ fn puppy_remote_exec_json(cmd,args) {
     if m_eq(cmd,"set_doc") {
         let doc=j_get(args,"document");
         if !doc || j_kind(doc)!=4 {return j_encode(puppy_live_err("Missing 'document' object"));}
+        // A direct set-doc may be the first call for this project. Use the
+        // destination name instead of inheriting the last catalog entry.
+        let url=m_cat(puppy_remote_server,m_cat("/api/projects/",m_cat(puppy_remote_url_enc(puppy_remote_slug),"/meta")));
+        let res=puppy_remote_req("GET",url,"",0,0);
+        if !load64(res) {return j_encode(puppy_live_err(load64(res+32)));}
+        if load64(res+8)!=200 && load64(res+8)!=404 {return j_encode(puppy_live_err("Cannot read project metadata"));}
+        let name=j_string(j_parse(load64(res+16)),"name");
+        if !m_len(name) {name=m_cat(puppy_remote_slug,".pcad");}
+        puppy_remote_last_name=puppy_remote_persist_str(name);
         let staged=j_parse(j_encode(doc));
         if !puppy_remote_push_doc(puppy_remote_slug,staged,"Replaced document") {
             return j_encode(puppy_live_err(cg_error));
@@ -429,6 +443,7 @@ fn puppy_remote_live_cli(server,slug,author,sub,argc,argv,idx) {
             let arg=load64(argv+(idx+1)*8);
             let first=load8(arg);
             if first==123 || first==91 {src=arg;}
+            else if m_eq(sub,"set-doc") {src=puppy_load_pcad_source(arg,0);}
             else {src=puppy_read(arg);}
         }
         if !src {return puppy_error("Cannot read JSON input");}

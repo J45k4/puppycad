@@ -66,9 +66,10 @@ empty project. For a remote project, add `--server URL --project SLUG`.
 2. Change the candidate with a coherent `cad_apply` batch. A successful edit
    returns its own `ok` plus a fresh report under `requirements`. A full
    `cad_set_doc` replacement receives the same checks.
-3. Inspect `requirements.results`. If a collision occurs, look at
-   `failedAtDeg`, `instanceA`, and `instanceB`. If a mate cannot reach the
-   target, compare its stops and command range with the required travel.
+3. Inspect `requirements.results`. For a collision, read `instanceA` and
+   `instanceB` along with `failedAtDeg` for a hinge or `failedAtMm` for a slide.
+   If a mate cannot reach the target, compare its stops and command range
+   with the required travel.
    For a pose mismatch, compare `expectedPose` with `actualPose` for the
    reported instance.
 4. Repeat on the design. Keep the criteria and checking policy intact.
@@ -89,13 +90,80 @@ option. The live RPC command is `check_requirements` with a `requirements` objec
 | Type | Required fields beyond `id` and `type` | What passes |
 | --- | --- | --- |
 | `present` | `instances` | Every listed name or ID resolves to one unsuppressed occurrence with solid geometry. |
-| `rotation` | `target`, `axis`, `rangeDeg` | The target reaches both travel limits and returns to its saved home pose without interference at the sampled positions. |
-| `mechanical` | None | Static MRC has zero errors, at most `maxWarnings` warnings (default 0), at least `minConnections` checked connections (default 0), and full coverage of instance pairs. Support, physical contact and BOM checks must be enabled. |
+| `rotation` | `target`, `axis`, `rangeDeg` | The target reaches both travel limits and returns to its saved home pose. The checker tests for interference at poses and along the motion path. |
+| `electricSlide` | `target`, `axis`, `rangeMm`, `motor`, `motorPartNumber`, `control`, `powerPath` | The specified switch and motor have an installed power path. The commanded stroke and return must work, including a check for interference between poses. |
+| `mechanical` | None | MRC and any requested sweeps or named checks have zero errors, at most `maxWarnings` warnings (default 0), at least `minConnections` checked connections (default 0), and full coverage of instance pairs. Support, physical contact and BOM checks must be enabled. |
 | `bomUsage` | None | The BOM is nonempty, every quantity is allocated and the links resolve. Optional positive integer `minLines` and `minQuantity` protect against a shrinking bill. |
 
 The checker rejects empty rule lists, duplicate IDs, unknown rule types and
 misspelled fields. A missing or ambiguous assembly fails the check. Version 1
 targets a native v4 assembly. It expects one evaluated solid per occurrence.
+
+## Mechanical acceptance
+
+The [OpenCar geometry rules](../examples/opencar-geometry.requirements.json)
+show how to require specific clearances, tolerance allowances, joint and
+cable coverage, and access for assembly, tools and maintenance. A mechanical
+rule can request `sweepJoints`, a clip by `animation`, or both. Add a named
+`motion` in `checks` to move multiple inputs together. Include a `pinch` or
+`ground` check to follow a gap or the lowest point of a moving assembly.
+
+The report includes `jointCoverage`, `collisionCount`, `clearanceCount` and
+the results in `checks`. For a sweep, inspect both `sweepComplete` and the
+rule's `passed` field. A complete sweep can find a collision. The
+[mechanical checks guide](mechanical-checks.md) covers the JSON fields,
+contact allowances, search resolution and limits of each check.
+
+### Required mechanical connections
+
+Use `connectionPaths` in a `mechanical` rule when the order of the parts
+matters. This example follows a wheel into the steering knuckle.
+
+```json
+{
+  "id": "front.left.mount",
+  "type": "mechanical",
+  "connectionPaths": [{
+    "id": "wheel.to.knuckle",
+    "instances": ["Rim_FrontLeft", "FrontRotor_Left", "Hub_FrontLeft",
+                  "BearingHousing_FL", "SteeringKnuckle_Left"],
+    "kinds": ["bolted", "bolted", "revolute_joint", "bolted"]
+  }]
+}
+```
+
+Give each path a unique ID and at least two distinct installed instances.
+Use instance names or IDs. Every adjacent pair needs a direct mechanical
+connection that passed inspection in this assembly. Either orientation
+counts. A positioning mate, a cable or a detour through other parts cannot
+fill a missing link. The optional `kinds` array specifies one exact
+connection kind per pair. Omit it to accept any passing non-cable kind.
+
+Inspect `results[].connectionPaths[]` even if other mechanical checks fail.
+Each row includes the matched connection IDs in order. A break identifies
+the first missing pair by `aId` and `bId`, or reports an invalid instance.
+Path resolution has a separate time budget after the mechanical checks.
+If resolution stops early, the path fails even when every resolved link passed.
+This tests the declared connections and their existing geometry checks.
+It cannot establish weld quality, joint strength or fatigue life.
+
+The optional [OpenCar design](../README.md#local-designs)
+includes the saved assembly and ten paths from tires to cabin floor. Six run
+through the suspension arms and four run through the spring seats and towers.
+Two more paths follow the rear drive outputs to their tires through three
+splined connections, two bolted interfaces and a bead seat on each side.
+Its separate frame example requires physical support at every member.
+
+The full car also lists the door liners, release handles, controls, bins and
+speaker parts in each door's `movesWith` array. The window rules check those
+same parts as stationary obstacles while the glass travels. This distinguishes
+the two motions even though the window and liner share a door. The static
+clearance rule still applies to fitted trim and display layers.
+
+Within one requirement evaluation the checker builds the home-position mesh
+once for the selected assembly. Mechanical rules reuse it and run their own
+contact, clearance and motion checks. Each new evaluation starts from the
+current project.
 
 ## Rotation
 
@@ -128,11 +196,86 @@ targets a native v4 assembly. It expects one evaluated solid per occurrence.
   adjacent parts and objects hidden from ordinary collision checks. Rigidly
   attached pairs have constant relative geometry and need one home check.
 
-Static MRC and sampled movement answer different questions. Include both for
-a moving product. Each rotation rule starts at home and moves one input plus
-its coupled outputs. Check simultaneous independent inputs with an animation
-sweep. A sampled pass can miss interference between samples. These are CAD
-checks and provide no physical validation of loads, durability or road safety.
+Include a mechanical rule alongside the movement rules for a moving product.
+Each rotation rule starts at home and moves one input plus its coupled
+outputs. The checker also searches the intervening rigid motion for mesh
+collisions. Use an animation or a named motion to exercise independent inputs
+together. These CAD checks provide no physical validation of loads, durability
+or road safety.
+
+## Electric slides
+
+[OpenCar](../examples/opencar.requirements.json) has one rule for each door
+window. With the doors shut, each front pane must lower 475 mm and each rear
+pane 465 mm. These distances put the tops of the panes below their respective
+sills. Each pane must return to the specified closed `homePose`. The door,
+floor and other three panes must stay still throughout that window's test.
+
+```json
+{
+  "id": "window.front.left",
+  "type": "electricSlide",
+  "target": "FrontDoorGlass_Left",
+  "axis": "Z",
+  "rangeMm": [-475, 0],
+  "maxStepMm": 10,
+  "homePose": {"translationMm": [0, 839, 0], "rotationDeg": [0, 0, 0]},
+  "motor": "WindowLift_FL",
+  "motorPartNumber": "5G4-837-461-REG",
+  "control": "WindowControls_FL",
+  "powerPath": ["HingeBoot_FL", "DashLoom", "PDU_12V", "AuxBattery_12V_LFP"],
+  "stationary": ["FrontDoor_Left", "CabinFloorDeck", "FrontDoorGlass_Right", "RearDoorGlass_Left", "RearDoorGlass_Right"]
+}
+```
+
+The target must be on side B of one unlocked prismatic mate. The drive
+displacement follows connector A's local Z. The checker compares the solved
+motion against the rule's world axis, including the orientation of the pane.
+Both mechanical stops and the motor's command range must cover `rangeMm`,
+which includes zero and spans at least 0.1 mm. The check starts at zero,
+visits each nonzero endpoint and returns to zero. `maxStepMm` defaults to 10
+and accepts integers from 1 to 100. Each leg has at least two intervals.
+For wider intervals the checker also samples 1 mm inside each endpoint.
+`homePose`, `movesWith` and `stationary` follow the same conventions as rotation.
+
+The drive stores instance IDs. The rule can use names or IDs. All hardware
+must resolve to distinct, unsuppressed solid occurrences that stay in place.
+The motor's `part` allocation must match `motorPartNumber` and target the pane.
+The switch must target that motor, and the first harness must target both.
+Each adjacent pair in `powerPath` needs a `part` allocation linking the two
+instances in either direction. Include at least the harness and the supply.
+These checks use the assembly's BOM links. Electrical continuity, current,
+motor force and anti-pinch performance require separate verification.
+
+For example, after removing the fixed joint on the front left pane, the
+following `cad_apply` operation installs the drive using OpenCar's connector
+frames and hardware IDs.
+
+```json
+{
+  "op": "add_mate", "name": "Glass FL", "type": "prismatic",
+  "a": {"instance": "FrontDoor_Left", "position": [-959.5, 14, -345]},
+  "b": {"instance": "FrontDoorGlass_Left", "position": [0, 0, 0]},
+  "limits": [-475, 0],
+  "electricDrive": {
+    "motorId": "inst-572", "controlId": "inst-578",
+    "powerPath": ["inst-580", "inst-729", "inst-693", "inst-66"],
+    "commandRangeMm": [-475, 0], "positionMm": 0
+  }
+}
+```
+
+Use an absolute `distanceMm` for a switch command. Send zero to raise the
+pane again. An incorrect control, a disconnected path or a command outside
+either range causes the edit to fail.
+
+```json
+{"op":"drive_mate","mate":"Glass FL","control":"WindowControls_FL","distanceMm":-475}
+```
+
+To animate the drive, use `set_keyframe` with `distanceMm` as its sole pose
+field. The Motion panel's **+ Key** records the current displacement.
+Sweep a clip with all four tracks to check simultaneous travel.
 
 ## BOM usage
 
@@ -142,6 +285,11 @@ assemblies and the project's PCB placements.
 ```sh
 workdir/flexscript/puppycad --project model.pcad query --bom-usage | jq '.bomUsage.unusedInProject'
 ```
+
+The parts list and usage check each start a fresh time budget after the query
+lists the geometry. If the check times out, the query returns an error and a
+product rule reports `unavailable`. Only a completed check can report unused
+items or quantity mismatches.
 
 Without an assembly filter, `bomUsage.assembliesChecked` is the number of
 assemblies searched. `unusedInProject` lists each BOM ID with zero uses in
@@ -202,7 +350,9 @@ test runner. The build prepares the native editor, WASM and server.
 ./build.sh test tests/requirements*.flex tests/mcp.flex -v
 ```
 
-`requirements.flex` exercises file-based checks and BOM allocation.
+`requirements.flex` exercises file-based checks, BOM allocation, power path
+failures and a mid-stroke obstruction. The live tests also install a powered
+slide, operate the switch, save keyframes and reopen the project.
 `requirements_live.flex` and `mcp.flex` exercise both local MCP bridges under
 Xvfb. `requirements_remote.flex` starts a blank product with pinned rules on
 a temporary FlexDB server, checks a first revision with insufficient travel

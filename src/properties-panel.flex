@@ -13,16 +13,8 @@ global puppy_props_tex=0;
 
 fn puppy_j_remove(obj,key) {
     if j_kind(obj)!=4 {return 0;}
-    let prev=0;let p=load64(obj+16);
-    while p {
-        if m_eq(load64(p+32),key) {
-            let next=load64(p+24);
-            if prev {store64(prev+24,next);}else {store64(obj+16,next);}
-            return 1;
-        }
-        prev=p;p=load64(p+24);
-    }
-    return 0;
+    // Keep the JSON tail valid when a final field (e.g. editHistory) is reattached.
+    return pc_remove_field(obj,key);
 }
 fn puppy_find_doc_item(items,id) {
     if !items || !id || !m_len(id) {return 0;}
@@ -112,65 +104,60 @@ fn puppy_swatch_hex(idx) {
     return "#262b30";
 }
 
-// Resolve effective color hex string & material ID for a mesh part in `project`.
-fn puppy_resolve_part_color_str(project,part) {
-    let fallback=j_string(part,"color");
-    if !cg_color(fallback) {fallback="#66ad94";}
-    if !project {return fallback;}
-    if cad_project_is_studio(project) {
-        let pid=j_string(part,"id");
-        let p=pc_find(j_get(project,"parts"),pid);
-        if !p {
-            let inst=pc_find(j_get(j_get(project,"assembly"),"instances"),pid);
-            if inst {p=pc_find(j_get(project,"parts"),j_string(inst,"part"));}
-        }
-        let col=j_string(p,"color");
-        if cg_color(col) {return col;}
-        return fallback;
-    }
-    let item=cad_project_item(project);
-    if !item {return fallback;}
-    if m_eq(j_string(item,"type"),"assembly") {
-        let inst=pc_find(j_get(j_get(item,"data"),"instances"),j_string(part,"id"));
-        if inst {
-            let ic=j_string(inst,"color");
-            if cg_color(ic) {return ic;}
-            let src=puppy_find_doc_item(j_get(project,"items"),j_string(inst,"partId"));
-            if src {
-                let sc=j_string(src,"color");
-                if cg_color(sc) {return sc;}
+// One scratch record per visible part, in mesh order. The hover cache, GPU
+// upload and object queries must agree about overrides on an occurrence.
+// [0] color text, [8] material ID, [16] occurrence in the native assembly.
+fn puppy_part_style(project,part,occurrence,out) {
+    let source=0;let inst=0;
+    if project {
+        if cad_project_is_studio(project) {
+            let id=j_string(part,"id");
+            source=pc_find(j_get(project,"parts"),id);
+            if !source {
+                let body=pc_find(j_get(j_get(project,"assembly"),"instances"),id);
+                if body {source=pc_find(j_get(project,"parts"),j_string(body,"part"));}
             }
+        }else {
+            let item=cad_project_item(project);
+            if m_eq(j_string(item,"type"),"assembly") {
+                let id=j_string(part,"id");
+                // Hidden or filtered bodies can break the normal instance order.
+                inst=occurrence;
+                if !inst || !m_eq(j_string(inst,"id"),id) {
+                    inst=pc_find(j_get(j_get(item,"data"),"instances"),id);
+                }
+                if inst {source=puppy_find_doc_item(j_get(project,"items"),j_string(inst,"partId"));}
+            }else {source=item;}
         }
-        return fallback;
     }
-    let pc=j_string(item,"color");
-    if cg_color(pc) {return pc;}
-    return fallback;
+    let hex=j_string(inst,"color");
+    if !cg_color(hex) {hex=j_string(source,"color");}
+    if !cg_color(hex) {hex=j_string(part,"color");}
+    if !cg_color(hex) {hex="#66ad94";}
+    let mat=j_string(inst,"material");
+    if !m_len(mat) {mat=j_string(source,"material");}
+    store64(out,hex);store64(out+8,puppy_mat_id_from_name(mat));store64(out+16,inst);
+    return out;
+}
+
+fn puppy_catalog_styles(project,parts) {
+    let part=pc_first(parts);if !part {return 0;}
+    let styles=m_take(cg_j_count(parts)*24);let row=styles;
+    let item=cad_project_item(project);
+    let next=pc_first(j_get(j_get(item,"data"),"instances"));
+    while part {
+        puppy_part_style(project,part,next,row);
+        next=load64(row+16);if next {next=load64(next+24);}
+        row=row+24;part=load64(part+24);
+    }
+    return styles;
+}
+
+fn puppy_resolve_part_color_str(project,part) {
+    return load64(puppy_part_style(project,part,0,m_take(24)));
 }
 fn puppy_resolve_part_mat_id(project,part) {
-    if !project {return 0;}
-    if cad_project_is_studio(project) {
-        let pid=j_string(part,"id");
-        let p=pc_find(j_get(project,"parts"),pid);
-        if !p {
-            let inst=pc_find(j_get(j_get(project,"assembly"),"instances"),pid);
-            if inst {p=pc_find(j_get(project,"parts"),j_string(inst,"part"));}
-        }
-        return puppy_mat_id_from_name(j_string(p,"material"));
-    }
-    let item=cad_project_item(project);
-    if !item {return 0;}
-    if m_eq(j_string(item,"type"),"assembly") {
-        let inst=pc_find(j_get(j_get(item,"data"),"instances"),j_string(part,"id"));
-        if inst {
-            let im=j_string(inst,"material");
-            if m_len(im) {return puppy_mat_id_from_name(im);}
-            let src=puppy_find_doc_item(j_get(project,"items"),j_string(inst,"partId"));
-            if src {return puppy_mat_id_from_name(j_string(src,"material"));}
-        }
-        return 0;
-    }
-    return puppy_mat_id_from_name(j_string(item,"material"));
+    return load64(puppy_part_style(project,part,0,m_take(24))+8);
 }
 fn puppy_part_rgb_in(project,part) {
     return puppy_parse_rgb(puppy_resolve_part_color_str(project,part),0x66ad94);

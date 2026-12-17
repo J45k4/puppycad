@@ -1,5 +1,6 @@
 import "support/display.flex";
 import "support/images.flex";
+import "support/cylinder-grid.flex";
 
 fn before_all() {
     xv_setup("1280x800x24");
@@ -27,6 +28,23 @@ fn test_capture_two_lighting_presets() {
     let studio=clean_frame("render-clean-studio.png","--clean --studio --grid --dims --no-planes --fit");
     let dark=clean_frame("render-dark-planes.png","--clean --planes --grid --fit");
     ft_ok(!tc_files_same(studio,dark),"studio and dark planes render differently");
+    return 0;
+}
+
+// 1,008 cylinders with 252 triangles apiece exercise the full XL viewport.
+fn test_capture_large_assembly_picking_cache() {
+    // The full picking cache and vertex upload both exceed 16 MiB here.
+    let doc=tc_cylinder_grid(28,36,64);
+    cg_j_text(j_get(tc_row(doc,"items",1),"data"),"meshBudget","xl");
+    let assembly=tc_write(tc_path("grid.json"),j_encode(doc));
+    let path=tc_path("grid.png");
+    tc_render(assembly,path,"--clean --no-planes --fit --width 800 --height 640");
+    let image=tc_image_read(path);
+    let background=tc_pixel(image,0,0);
+    let pixels=tc_count_pixels(image,0,0,800,640,background,3);
+    ft_gt(800*640-pixels,10000,"cylinders appear in the rendered assembly");
+    tc_image_save(image,"workdir/render-xl-assembly.png");
+    image_free(image);
     return 0;
 }
 

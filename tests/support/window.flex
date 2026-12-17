@@ -131,8 +131,13 @@ fn ui_type(text) {
 }
 
 fn ui_open(path,ready,tree) {
+    let args=0;if path {args=ft_vec_push(tc_cmd(""),path);}
+    return ui_open_args(args,ready,tree);
+}
+
+fn ui_open_args(args,ready,tree) {
     ft_require(!ui_pid,"close previous editor before opening another");
-    if path {ui_pid=tc_start(ft_vec_push(tc_cmd(""),path),0,-1,-1);}
+    if args {ui_pid=tc_start(args,0,-1,-1);}
     else {ui_pid=tc_start(ft_vec_push(ft_vec_new(),ft_path_abs("run.sh")),tc_dir,-1,-1);}
     let deadline=ft_proc_now_ms()+15000;
     while !ui_win && ft_proc_now_ms()<deadline {

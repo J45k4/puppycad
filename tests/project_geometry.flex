@@ -2,9 +2,27 @@
 // solids or solver reports with checked-in reference measurements.
 import "support/geometry.flex";
 import "cad/project-offset-author.flex";
+import "cad/author.flex";
 
 fn before_all() {return tc_setup();}
 fn after_all() {return tc_cleanup();}
+
+fn test_face_sketch_paths_at_arena_boundary() {
+    let doc=tc_document(tc_fixture("face-sketch.pcad"));
+    let ids=cg_array();cg_push(ids,"native-sketch-2");cg_push(ids,"native-sketch-3");
+    // Keep an actual guard just beyond the available arena. Leave space for
+    // the clock, result, sources and a 24-byte vector, but not a JSON node.
+    // The feature walker appends to a JSON array, including its tail at +40.
+    let mark=m_mark();m_take(8);m_capacity=m_capacity-24;
+    m_take(m_capacity-m_used-(16+24+24+24));
+    let guard=m_blocks+16+m_capacity;store64(guard+16,12345);
+    let paths=cad_project_world_sketch_paths(doc,ids);
+    let intact=load64(guard+16);let count=cg_count(paths);
+    m_reset(mark);
+    ft_eq(intact,12345,"face history stays inside its allocation");
+    ft_eq(count,2,"both face sketches resolve in world space");
+    return 0;
+}
 
 fn series_edit(doc,row) {
     let before=j_encode(doc);

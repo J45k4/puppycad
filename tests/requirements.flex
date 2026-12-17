@@ -1,5 +1,5 @@
 // Offline acceptance checks run the native CLI, including stdin and binary files.
-import "support/cli.flex";
+import "support/slider.flex";
 
 fn before_all() {return tc_setup();}
 fn after_all() {return tc_cleanup();}
@@ -46,8 +46,52 @@ fn test_requirements_examples() {
     ft_str_has(help,"--validate-requirements","validation command");
     ft_str_has(help,"--mcp [--requirements","pinning option");
     valid_example(tc_spec,2);
-    valid_example("examples/opencar.requirements.json",14);
+    valid_example("examples/opencar.requirements.json",18);
+    valid_example("examples/opencar-geometry.requirements.json",1);
     valid_example("examples/opencar-bom.requirements.json",1);
+    return 0;
+}
+
+fn test_opencar_engineering_requirements() {
+    let product=tc_opencar("product.requirements.json");if !product {return 0;}
+    valid_example(product,19);
+    valid_example(tc_opencar("Frame.requirements.json"),1);
+    valid_example(tc_opencar("Rolling-Chassis.requirements.json"),6);
+    valid_example(tc_opencar("Front-Left-Wheel.assembly.requirements.json"),1);
+    valid_example(tc_opencar("Rear-Left-Wheel.assembly.requirements.json"),1);
+    return 0;
+}
+
+fn check_opencar_trim(assembly,rules,side,suffix) {
+    let door=tc_one(rules,"id",m_cat("door.",side));
+    let window=tc_one(rules,"id",m_cat("window.",side));
+    let moving=j_encode(j_get(door,"movesWith"));
+    let fixed=j_encode(j_get(window,"stationary"));
+    let names=tc_json("[\"TrimCard_\",\"InnerPull_\",\"DoorArm_\",\"DoorBin_\",\"Speaker_\",\"WindowControls_\",\"WindowIndex0_\"]");
+    let part=pc_first(names);
+    while part {
+        let name=m_cat(j_value(part),suffix);
+        tc_instance(assembly,name);
+        let quoted=ft_p_cat3("\"",name,"\"");
+        ft_str_has(moving,quoted,m_cat("moves with door ",name));
+        ft_str_has(fixed,quoted,m_cat("stays put during glass travel ",name));
+        part=load64(part+24);
+    }
+    return 0;
+}
+
+fn test_opencar_cabin_in_motion_checks() {
+    let car=tc_opencar("OpenCar-EV1.pcad.ir");if !car {return 0;}
+    let spec=tc_load(tc_opencar("product.requirements.json"));
+    let assembly=tc_get(tc_output(ft_vec_push(tc_cmd("--dump"),car),0),"items/0/data");
+    let rules=j_get(spec,"rules");
+    check_opencar_trim(assembly,rules,"front.left","FL");
+    check_opencar_trim(assembly,rules,"front.right","FR");
+    check_opencar_trim(assembly,rules,"rear.left","RL");
+    check_opencar_trim(assembly,rules,"rear.right","RR");
+    let checks=j_get(tc_one(rules,"id","assembly.mechanical"),"checks");
+    let hood=tc_one(checks,"id","grip.ClusterPeak");
+    tc_fields(hood,"{\"type\":\"clearance\",\"a\":\"SteeringWheel\",\"b\":\"ClusterPeak\",\"minClearanceMm\":32}");
     return 0;
 }
 
@@ -111,6 +155,20 @@ fn test_requirements_reject_invalid_rotation() {
 
 fn mechanical_rule() {return tc_json("{\"type\":\"mechanical\",\"id\":\"mrc\"}");}
 
+fn test_mechanical_rules_share_the_home_mesh_across_motion() {
+    let spec=arm_rules(mechanical_rule());
+    let rules=j_get(spec,"rules");
+    j_add(rules,0,tc_copy(tc_row(tc_load(tc_spec),"rules",1)));
+    j_add(rules,0,tc_json("{\"type\":\"mechanical\",\"id\":\"after\"}"));
+    let report=check_candidate(tc_arm,spec,0);
+    ft_ok(j_value(j_get(tc_row(report,"results",1),"returnedHome")),"elbow returns before rechecking");
+    let before=tc_row(report,"results",0);let after=tc_row(report,"results",2);
+    ft_eq(j_integer(before,"checkedPairs"),3,"all arm bodies evaluated");
+    cg_j_text(after,"id","mrc");
+    tc_expect(after,before,"mechanical observations are independent of intervening motion");
+    return 0;
+}
+
 fn test_requirements_binary_and_json() {
     let product=tc_load(tc_spec);
     let passed=check_candidate(tc_arm,product,0);
@@ -136,26 +194,6 @@ fn test_requirements_binary_and_json() {
     let absent=tc_output(ft_vec_push(tc_project(tc_path("missing.pcad"),"check-requirements"),tc_spec),2);
     ft_ok(!j_value(j_get(absent,"ok")),"missing file is an input error");
     return 0;
-}
-
-fn ground_link(data,id,position) {
-    let world=m_cat("world-",id);let anchor=m_cat("anchor-",id);
-    let loc=j_object();j_add(loc,"instanceId",j_new(0,0));cg_j_text(loc,"connectorId",world);
-    let link=j_object();cg_j_text(link,"instanceId",id);cg_j_text(link,"connectorId",anchor);
-    let joint=tc_json("{\"type\":\"fasten\"}");
-    cg_j_text(joint,"id",m_cat("ground-",id));j_add(joint,"a",loc);j_add(joint,"b",link);
-    j_add(j_get(data,"mates"),0,joint);
-    let origin=tc_json("{\"instanceId\":null}");
-    cg_j_text(origin,"id",world);j_add(origin,"position",tc_json(position));
-    let local=j_object();cg_j_text(local,"id",anchor);cg_j_text(local,"instanceId",id);
-    j_add(j_get(data,"connectors"),0,origin);j_add(j_get(data,"connectors"),0,local);
-    return 0;
-}
-
-fn grounded_arm() {
-    let doc=tc_load(tc_arm);
-    ground_link(tc_data(doc),"base-1","{\"x\":0,\"y\":0,\"z\":0}");
-    return doc;
 }
 
 fn evaluate_rule(doc,rule,code) {
@@ -386,5 +424,75 @@ fn test_sweep_preserves_contacts_and_reports_failed_poses() {
         issue=load64(issue+24);
     }
     ft_eq(failed,4,"four rejected slider positions");
+    return 0;
+}
+
+fn test_requirements_power_window_schema() {
+    let spec=tc_load("examples/opencar.requirements.json");
+    let rules=tc_select(j_get(spec,"rules"),"type","electricSlide");
+    ft_eq(cg_j_count(rules),4,"four power window rules");
+    let panes=tc_json("[\"FrontDoorGlass_Left\",\"FrontDoorGlass_Right\",\"RearDoorGlass_Left\",\"RearDoorGlass_Right\"]");
+    let pane=pc_first(panes);
+    while pane {
+        let rule=tc_one(rules,"target",j_value(pane));
+        let other=pc_first(panes);
+        while other {
+            if other!=pane {ft_str_has(j_encode(j_get(rule,"stationary")),j_value(other),"other windows stay closed");}
+            other=load64(other+24);
+        }
+        let travel=tc_at(j_get(rule,"rangeMm"),0);
+        ft_le(j_value(travel),-460,"full window travel");
+        pane=load64(pane+24);
+    }
+    let missing=pc_first(tc_json("[\"control\",\"motor\",\"motorPartNumber\",\"powerPath\",\"rangeMm\",\"axis\"]"));
+    while missing {
+        let rule=slider_rule();tc_drop(rule,j_value(missing));
+        invalid_rule(j_encode(rule));missing=load64(missing+24);
+    }
+    let bad=tc_json("[{\"rangeMm\":[0,0]},{\"rangeMm\":[0,-40]},{\"rangeMm\":[-40,-1]},{\"rangeMm\":[\"-40\",0]},{\"rangeMm\":[0]},{\"powerPath\":[\"loom\"]},{\"powerPath\":[\"loom\",\"loom\"]},{\"maxStepMm\":0},{\"maxStepMm\":1.5},{\"rangeDeg\":[-40,0]},{\"maxStepDeg\":1}]");
+    let row=pc_first(bad);
+    while row {invalid_rule(j_encode(tc_update(slider_rule(),j_encode(row))));row=load64(row+24);}
+    return 0;
+}
+
+fn test_requirements_powered_slide_and_return() {
+    let doc=slider_doc();
+    let result=evaluate_rule(doc,slider_rule(),0);
+    tc_fields(result,"{\"returnedHome\":true,\"samplesPassed\":12,\"control\":\"button\",\"motor\":\"motor\",\"powerPath\":[\"loom\",\"battery\"]}");
+    evaluate_rule(doc,tc_update(slider_rule(),"{\"axis\":\"X\"}"),"wrong_motion");
+    evaluate_rule(doc,tc_update(slider_rule(),"{\"homePose\":{\"translationMm\":[0,30,68],\"rotationDeg\":[0,0,0]}}"),"wrong_home_pose");
+    let joint=tc_get(tc_data(doc),"mates/1");
+    tc_set(joint,"electricDrive/positionMm",j_number(-5));evaluate_rule(doc,slider_rule(),"wrong_home");
+    tc_set(joint,"electricDrive/positionMm",j_number(0));
+    tc_set(joint,"limits",tc_json("[-39,0]"));evaluate_rule(doc,slider_rule(),"travel_limit");
+    tc_set(joint,"limits",tc_json("[-40,0]"));
+    tc_set(joint,"electricDrive/commandRangeMm",tc_json("[-30,0]"));evaluate_rule(doc,slider_rule(),"command_limit");
+    tc_drop(joint,"electricDrive");evaluate_rule(doc,slider_rule(),"missing_drive");
+    cg_j_text(joint,"type","fasten");evaluate_rule(doc,slider_rule(),"missing_motion");
+    return 0;
+}
+
+fn test_requirements_power_window_wiring() {
+    let doc=slider_doc();
+    evaluate_rule(doc,tc_update(slider_rule(),"{\"motorPartNumber\":\"manual\"}"),"disconnected_drive");
+    evaluate_rule(doc,tc_update(slider_rule(),"{\"control\":\"missing\"}"),"hardware_missing");
+    evaluate_rule(doc,tc_update(slider_rule(),"{\"powerPath\":[\"battery\",\"loom\"]}"),"wrong_drive");
+    let cuts=pc_first(tc_json("[\"instances/3/bomUses/0/targets/0\",\"instances/4/bomUses/0/targets/0\",\"instances/5/bomUses/0/targets/0\",\"instances/5/bomUses/0/targets/1\",\"instances/5/bomUses/0/targets/2\"]"));
+    while cuts {
+        let copy=tc_copy(doc);tc_set(tc_data(copy),j_value(cuts),j_text("base-1"));
+        evaluate_rule(copy,slider_rule(),"disconnected_drive");cuts=load64(cuts+24);
+    }
+    tc_set(tc_data(doc),"mates/1/electricDrive/controlId",j_text("loom"));
+    evaluate_rule(doc,slider_rule(),"wrong_drive");
+    return 0;
+}
+
+fn test_requirements_power_window_intermediate_collision() {
+    let doc=slider_doc();let data=tc_data(doc);
+    let obstacle=tc_json("{\"id\":\"stop\",\"partId\":\"part-arm\",\"name\":\"Obstruction\",\"collision\":false}");
+    j_add(j_get(data,"instances"),0,obstacle);ground_link(data,"stop","{\"x\":0,\"y\":30,\"z\":49}");
+    let hit=evaluate_rule(doc,slider_rule(),"collision");
+    tc_expect(j_get(hit,"failedAtMm"),j_number(-20),"first blocked intermediate position");
+    ft_ok(m_eq(j_string(hit,"instanceA"),"Obstruction") || m_eq(j_string(hit,"instanceB"),"Obstruction"),"blocked window identifies obstruction");
     return 0;
 }

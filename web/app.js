@@ -332,9 +332,11 @@ function connectRoomEvents(slug) {
                     const lbl = d.label || rec.lastLabel || "Remote update";
                     let syncedOk = false;
                     try {
-                        activeHost.vfs.writeFile("/remote.pcad", rec.data);
+                        // Keep incoming bytes separate from user files such as remote.pcad.
+                        const incoming = "/.puppycad/remote.pcad";
+                        activeHost.vfs.writeFile(incoming, rec.data);
                         syncedOk = Boolean(activeExports.puppy_web_sync_doc(
-                            activeHost.allocCString("/remote.pcad"),
+                            activeHost.allocCString(incoming),
                             isAgent,
                             activeHost.allocCString(lbl)
                         ));
@@ -465,7 +467,7 @@ function generateProjectId(len = 10) {
 
 function slugify(name) {
     const s = String(name || "untitled")
-        .replace(/\.pcad(\.json)?$/i, "")
+        .replace(/\.pcad(?:\.json|\.ir)?$/i, "")
         .replace(/\.json$/i, "")
         .replace(/[^a-zA-Z0-9._-]+/g, "-")
         .replace(/^-+|-+$/g, "");
@@ -537,7 +539,7 @@ function readWasmMeta() {
 
 async function exportCurrentBytes() {
     if (!activeExports || !activeHost) return null;
-    const outPath = "/export.pcad";
+    const outPath = "/.puppycad/export.pcad";
     const ok = activeExports.puppy_web_export(activeHost.allocCString(outPath));
     if (!ok) return null;
     return activeHost.vfs.readFile(outPath);
@@ -577,18 +579,7 @@ async function refreshProjectList(selectId = currentProjectId) {
     btnDelete.disabled = projects.length === 0;
 }
 
-async function openProjectInWasm(id, name, bytes, opts = {}) {
-    if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = 0;
-    }
-    activeTickFn = null;
-    disconnectRoomEvents();
-    if (activeExports && activeHost) {
-        try { activeExports.puppy_web_close(); } catch {}
-        activeHost.detach();
-    }
-
+function selectProject(id, name, opts = {}) {
     currentProjectId = id;
     currentProjectName = name;
     serverRevision = opts.revision || 1;
@@ -610,7 +601,22 @@ async function openProjectInWasm(id, name, bytes, opts = {}) {
             }
         } catch {}
     }
+}
 
+async function openProjectInWasm(id, name, bytes, opts = {}) {
+    if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+    }
+    activeTickFn = null;
+    disconnectRoomEvents();
+    if (activeExports && activeHost) {
+        try { activeExports.puppy_web_close(); } catch {}
+        activeHost.detach();
+    }
+
+    selectProject(id, name, opts);
+    let projectPath = "/" + (name.split("/").pop() || "project.pcad");
     const host = createPuppyCadHost({
         canvas,
         webgpu: webgpuContext,
@@ -624,8 +630,19 @@ async function openProjectInWasm(id, name, bytes, opts = {}) {
             (catalogOverlay && !catalogOverlay.hidden) ||
             (newProjectOverlay && !newProjectOverlay.hidden)
         ),
-        onProjectSaved: async (_path, savedBytes) => {
+        onProjectSaved: async (target, savedBytes) => {
+            // The VFS also renames temporary files for exports. Wait for
+            // the editor to finish switching paths before publishing a save.
+            await Promise.resolve();
+            if (activeHost !== host || target !== host.readCString(activeExports.puppy_web_project_path())) return;
             try {
+                const switched = target !== projectPath;
+                if (switched) {
+                    const copy = host.vfs.hasFile(projectPath);
+                    disconnectRoomEvents();
+                    selectProject(copy ? generateProjectId() : currentProjectId, target.split("/").pop());
+                    projectPath = target;
+                }
                 const wm = readWasmMeta();
                 await persistBytes(storageMode, currentProjectId, currentProjectName, savedBytes, {
                     label: wm.label || "Saved",
@@ -634,6 +651,7 @@ async function openProjectInWasm(id, name, bytes, opts = {}) {
                 });
                 lastSyncedDocGen = activeExports ? Number(activeExports.puppy_web_doc_gen()) : lastSyncedDocGen;
                 await refreshProjectList(currentProjectId);
+                if (switched) connectRoomEvents(currentProjectId);
                 captureAndUploadThumbnail(currentProjectId);
             } catch (err) {
                 console.error(err);
@@ -643,7 +661,7 @@ async function openProjectInWasm(id, name, bytes, opts = {}) {
     });
 
     if (bytes && bytes.byteLength > 0) {
-        host.vfs.writeFile("/project.pcad", bytes);
+        host.vfs.writeFile(projectPath, bytes);
     }
 
     const mod = await getWasmModule();
@@ -652,7 +670,7 @@ async function openProjectInWasm(id, name, bytes, opts = {}) {
     activeHost = host;
     activeExports = instance.exports;
 
-    const ok = activeExports.puppy_web_open(host.allocCString("/project.pcad"));
+    const ok = activeExports.puppy_web_open(host.allocCString(projectPath));
     if (!ok) {
         const err = host.readCString(activeExports.puppy_web_last_error());
         setStatus(`Open failed: ${err || "unknown error"}`);
@@ -828,7 +846,7 @@ if (newProjectForm) {
             if (newProjectName) newProjectName.focus();
             return;
         }
-        const name = raw.endsWith(".pcad") || raw.endsWith(".json") ? raw : `${raw}.pcad`;
+        const name = raw.endsWith(".pcad") || raw.endsWith(".pcad.ir") || raw.endsWith(".json") ? raw : `${raw}.pcad`;
         const id = generateProjectId();
         const desc = newProjectDesc ? newProjectDesc.value.trim() : "";
         const tags = newProjectTags ? newProjectTags.value.trim() : "";
@@ -873,7 +891,8 @@ fileImport.addEventListener("change", async () => {
 btnDownload.addEventListener("click", async () => {
     const bytes = await exportCurrentBytes();
     if (!bytes) return;
-    const blob = new Blob([bytes], { type: "application/octet-stream" });
+    const type = currentProjectName.endsWith(".pcad.ir") ? "text/plain;charset=utf-8" : "application/octet-stream";
+    const blob = new Blob([bytes], { type });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -1032,7 +1051,7 @@ async function refreshCatalog() {
     }
     lastCatalogItems = items;
     if (items.length === 0) {
-        catalogGrid.innerHTML = `<div class="cat-empty">No matching designs found. Click <strong>+ New Design</strong> or import a <code>.pcad</code> file.</div>`;
+        catalogGrid.innerHTML = `<div class="cat-empty">No matching designs found. Click <strong>+ New Design</strong> or import a <code>.pcad</code>, <code>.pcad.ir</code> or <code>.json</code> file.</div>`;
         return;
     }
     catalogGrid.innerHTML = items.map((p) => {
@@ -1180,9 +1199,10 @@ if (catalogGrid) {
             if (catalogMetaEditor) catalogMetaEditor.hidden = false;
         } else if (act === "dup" && serverOnline) {
             const src = lastCatalogItems.find((it) => it.id === id);
-            const baseName = String(src?.name || id).replace(/\.pcad(\.json)?$/i, "");
+            const baseName = String(src?.name || id).replace(/\.pcad(?:\.json|\.ir)?$/i, "");
             const toId = generateProjectId();
-            await duplicateServerProject(id, toId, `${baseName} Copy.pcad`);
+            const suffix = src?.name?.endsWith(".pcad.ir") ? ".pcad.ir" : ".pcad";
+            await duplicateServerProject(id, toId, baseName + " Copy" + suffix);
             await refreshCatalog();
             await refreshProjectList(currentProjectId);
         } else if (act === "del") {

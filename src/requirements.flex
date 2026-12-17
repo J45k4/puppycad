@@ -2,7 +2,9 @@
 // named occurrences even when a design doesn't yet contain the necessary mate.
 // A successful RPC only means we evaluated the request. 'passed' is the gate.
 
+import "assembly-members.flex";
 import "bom-usage.flex";
+import "electric-slide.flex";
 
 fn puppy_req_error(message) {
     let out=puppy_live_err(message);
@@ -36,15 +38,24 @@ fn puppy_req_fields(obj,kind) {
             allowed=m_eq(k,"version") || m_eq(k,"assembly") || m_eq(k,"rules");
         }else if m_eq(kind,"homePose") {
             allowed=m_eq(k,"translationMm") || m_eq(k,"rotationDeg");
+        }else if m_eq(kind,"connectionPath") {
+            allowed=m_eq(k,"id") || m_eq(k,"instances") || m_eq(k,"kinds");
         }else {
             allowed=m_eq(k,"id") || m_eq(k,"type") || m_eq(k,"description");
-            if m_eq(kind,"rotation") {
-                allowed=allowed || m_eq(k,"target") || m_eq(k,"drive") || m_eq(k,"axis")
-                    || m_eq(k,"rangeDeg") || m_eq(k,"pivotMm") || m_eq(k,"homeDeg")
-                    || m_eq(k,"homePose") || m_eq(k,"maxStepDeg") || m_eq(k,"continuous") || m_eq(k,"movesWith")
-                    || m_eq(k,"stationary");
+            if m_eq(kind,"rotation") || m_eq(kind,"electricSlide") {
+                allowed=allowed || m_eq(k,"target") || m_eq(k,"axis") || m_eq(k,"homePose")
+                    || m_eq(k,"movesWith") || m_eq(k,"stationary");
+                if m_eq(kind,"rotation") {
+                    allowed=allowed || m_eq(k,"drive") || m_eq(k,"rangeDeg") || m_eq(k,"pivotMm")
+                        || m_eq(k,"homeDeg") || m_eq(k,"maxStepDeg") || m_eq(k,"continuous");
+                }else {
+                    allowed=allowed || m_eq(k,"rangeMm") || m_eq(k,"maxStepMm") || m_eq(k,"motor")
+                        || m_eq(k,"motorPartNumber") || m_eq(k,"control") || m_eq(k,"powerPath");
+                }
             }else if m_eq(kind,"mechanical") {
-                allowed=allowed || m_eq(k,"minConnections") || m_eq(k,"maxWarnings");
+                allowed=allowed || m_eq(k,"minConnections") || m_eq(k,"maxWarnings") || m_eq(k,"checks") || m_eq(k,"connectionPaths")
+                    || m_eq(k,"minClearanceMm") || m_eq(k,"toleranceMm") || m_eq(k,"requireJointSpecs")
+                    || m_eq(k,"minCableConnections") || m_eq(k,"sweepJoints") || m_eq(k,"animation") || m_eq(k,"samples");
             }else if m_eq(kind,"bomUsage") {
                 allowed=allowed || m_eq(k,"minLines") || m_eq(k,"minQuantity");
             }else if m_eq(kind,"present") {allowed=allowed || m_eq(k,"instances");}
@@ -60,10 +71,42 @@ fn puppy_req_home(rule) {
     return 0;
 }
 
+fn puppy_req_validate_paths(paths) {
+    let path=pc_first(paths);
+    if j_kind(paths)!=3 || !path {return "Expected a nonempty connectionPaths array";}
+    let ids=j_object();
+    while path {
+        let error=puppy_req_fields(path,"connectionPath");if error {return error;}
+        let id=j_string(path,"id");
+        if !m_len(id) || j_get(ids,id) {return "Each connection path needs a unique id";}
+        j_add(ids,id,j_number(1));
+        let instances=j_get(path,"instances");
+        if j_kind(instances)!=3 || !puppy_req_names(instances) || cg_j_count(instances)<2 {
+            return "A connection path needs at least two distinct instance names or IDs";
+        }
+        let kinds=j_get(path,"kinds");
+        if kinds {
+            if j_kind(kinds)!=3 || cg_j_count(kinds)!=cg_j_count(instances)-1 {
+                return "Expected one connection kind per consecutive pair";
+            }
+            let k=pc_first(kinds);
+            while k {
+                if j_kind(k)!=2 || !m_len(j_value(k)) || m_eq(j_value(k),"cable") {
+                    return "Expected a nonempty mechanical connection kind other than cable";
+                }
+                k=load64(k+24);
+            }
+        }
+        path=load64(path+24);
+    }
+    return 0;
+}
+
 fn puppy_req_validate_rule(rule) {
     let kind=j_string(rule,"type");
-    if !m_eq(kind,"present") && !m_eq(kind,"rotation") && !m_eq(kind,"mechanical") && !m_eq(kind,"bomUsage") {
-        return "Expected type present, rotation, mechanical or bomUsage";
+    if !m_eq(kind,"present") && !m_eq(kind,"rotation") && !m_eq(kind,"electricSlide")
+        && !m_eq(kind,"mechanical") && !m_eq(kind,"bomUsage") {
+        return "Expected type present, rotation, electricSlide, mechanical or bomUsage";
     }
     let error=puppy_req_fields(rule,kind);if error {return error;}
     if j_get(rule,"description") && j_kind(j_get(rule,"description"))!=2 {return "Expected a description string";}
@@ -83,7 +126,10 @@ fn puppy_req_validate_rule(rule) {
         if (n && (j_kind(n)!=1 || j_value(n)<0)) || (w && (j_kind(w)!=1 || j_value(w)<0)) {
             return "minConnections and maxWarnings must be non-negative integers";
         }
-        return 0;
+        if j_get(rule,"connectionPaths") {
+            let issue=puppy_req_validate_paths(j_get(rule,"connectionPaths"));if issue {return issue;}
+        }
+        return puppy_geo_validate_policy(rule);
     }
     if !m_len(j_string(rule,"target")) {return "Missing target instance";}
     if j_get(rule,"drive") && !m_len(j_string(rule,"drive")) {return "Expected a drive instance";}
@@ -99,6 +145,26 @@ fn puppy_req_validate_rule(rule) {
             return "Expected homePose with translationMm and rotationDeg triples";
         }
     }
+    let moving=j_get(rule,"movesWith");let fixed=j_get(rule,"stationary");
+    if (moving && !puppy_req_names(moving)) || (fixed && !puppy_req_names(fixed)) {
+        return "Expected distinct, nonempty instance names or IDs in movesWith and stationary";
+    }
+    if m_eq(kind,"electricSlide") {
+        if !m_len(j_string(rule,"motor")) || !m_len(j_string(rule,"motorPartNumber")) || !m_len(j_string(rule,"control")) {
+            return "Expected motor, motorPartNumber and control";
+        }
+        let path=j_get(rule,"powerPath");
+        if !puppy_req_names(path) || cg_j_count(path)<2 {return "Expected powerPath from harness to supply";}
+        let travel=j_get(rule,"rangeMm");
+        if !puppy_slide_range(travel,0) || cg_number(load64(pc_first(travel)+24))-cg_number(pc_first(travel))<100000 {
+            return "Expected rangeMm [min, max] spanning at least 0.1 mm and including zero";
+        }
+        let spacing=j_get(rule,"maxStepMm");
+        if spacing && (j_kind(spacing)!=1 || j_value(spacing)<1 || j_value(spacing)>100) {
+            return "maxStepMm must be an integer from 1 to 100";
+        }
+        return 0;
+    }
     let range=j_get(rule,"rangeDeg");
     if j_kind(range)!=3 || cg_j_count(range)!=2 {return "Expected rangeDeg [min, max]";}
     let lo=cg_number(pc_first(range));let hi=cg_number(load64(pc_first(range)+24));let home=puppy_req_home(rule);
@@ -110,10 +176,6 @@ fn puppy_req_validate_rule(rule) {
     let continuous=j_get(rule,"continuous");
     if continuous && j_kind(continuous)!=5 {return "continuous must be boolean";}
     if j_value(continuous) && hi-home<360000000 && home-lo<360000000 {return "Continuous rotation must test a full revolution from home";}
-    let moving=j_get(rule,"movesWith");let fixed=j_get(rule,"stationary");
-    if (moving && !puppy_req_names(moving)) || (fixed && !puppy_req_names(fixed)) {
-        return "Expected distinct, nonempty instance names or IDs in movesWith and stationary";
-    }
     return 0;
 }
 
@@ -163,72 +225,96 @@ fn puppy_req_assembly(project,wanted) {
     return match;
 }
 
-fn puppy_req_match(rows,name) {
-    let found=0;let row=pc_first(rows);
-    while row {
-        if m_eq(j_string(row,"id"),name) || m_eq(j_string(row,"name"),name) {
-            if found {return cg_fail(m_cat("Ambiguous instance ",name));}
-            found=row;
-        }
-        row=load64(row+24);
+// Match direct, checked mechanical edges in either orientation. A positional
+// mate, an electrical cable or an unrelated route through the frame cannot
+// stand in for a specified interface. Keep path evidence on a failed MRC too.
+fn puppy_req_connection(conns,a,b,kind) {
+    let c=pc_first(conns);
+    while c {
+        let x=j_string(c,"aId");let y=j_string(c,"bId");let k=j_string(c,"kind");
+        if ((m_eq(x,a) && m_eq(y,b)) || (m_eq(x,b) && m_eq(y,a)))
+            && m_eq(j_string(c,"status"),"passed") && m_len(k) && !m_eq(k,"cable")
+            && (!kind || m_eq(k,j_value(kind))) {return c;}
+        c=load64(c+24);
     }
-    if !found {return cg_fail(m_cat("Missing instance ",name));}
-    if j_value(j_get(found,"suppressed")) {return cg_fail(m_cat("Suppressed instance ",name));}
-    return found;
+    return 0;
 }
 
-// Resolve a role to exactly one physical body in the evaluated assembly.
-fn puppy_req_body(data,bodies,name) {
-    let inst=puppy_req_match(j_get(data,"instances"),name);
-    if !inst {return 0;}
-    if !puppy_mrc_find_body(bodies,j_string(inst,"id")) {return cg_fail(m_cat("Missing geometry for ",name));}
-    return inst;
-}
-
-fn puppy_req_members(data,bodies,names,group) {
-    let row=pc_first(names);
-    while row {
-        let inst=puppy_req_body(data,bodies,j_value(row));if !inst {return 0;}
-        // An ID and a display name can refer to the very same occurrence.
-        // A single installed item cannot satisfy two required members.
-        let k=0;
-        while k<cg_count(group) {
-            if cg_at(group,k)==inst {return cg_fail(m_cat("Repeated instance ",j_value(row)));}
-            k=k+1;
+fn puppy_req_connection_path(data,bodies,conns,path,out) {
+    let members=cg_array();
+    if !puppy_req_members(data,bodies,j_get(path,"instances"),members) {
+        let msg=cg_error;cg_error=0;
+        return puppy_req_fail(out,"missing_instance",msg);
+    }
+    let matched=j_array();j_add(out,"connections",matched);
+    let kind=pc_first(j_get(path,"kinds"));let i=1;
+    while i<cg_count(members) {
+        let a=j_string(cg_at(members,i-1),"id");let b=j_string(cg_at(members,i),"id");
+        let c=puppy_req_connection(conns,a,b,kind);
+        if !c {
+            cg_j_text(out,"aId",a);cg_j_text(out,"bId",b);
+            if kind {cg_j_text(out,"kind",j_value(kind));}
+            return puppy_req_fail(out,"missing_connection","No passing mechanical connection for this pair");
         }
-        cg_push(group,inst);row=load64(row+24);
+        j_add(matched,0,j_new(2,j_string(c,"id")));
+        if kind {kind=load64(kind+24);}
+        i=i+1;
     }
     return 1;
 }
 
-fn puppy_req_mechanical(project,asm_id,rule,result) {
+fn puppy_req_mechanical(project,asm,mesh,bodies,rule,result) {
+    let asm_id=j_string(asm,"id");let data=j_get(asm,"data");
     let settings=puppy_mrc_rules(project);
     if !puppy_mrc_rule_bool(settings,"checkSupport",1) || !puppy_mrc_rule_bool(settings,"checkPhysicalContact",1)
         || !puppy_mrc_rule_bool(settings,"checkBom",1) {
         return puppy_req_fail(result,"disabled_check","Enable support, physical contact and BOM checks");
     }
-    let mrc=puppy_mrc_check(project,asm_id,0,"",0);
+    // The selected assembly was already tessellated at home. MRC builds its
+    // own per-rule bodies and poses, but can read the same immutable mesh.
+    let mrc=puppy_mrc_run(project,asm_id,j_value(j_get(rule,"sweepJoints")),j_string(rule,"animation"),j_integer(rule,"samples"),rule,mesh);
+    let fields=pc_first(j_parse("[\"collisionCount\",\"clearanceCount\",\"sweepSamples\",\"sweepIntervals\",\"sweepProbes\",\"sweepComplete\",\"jointCoverage\",\"cableConnections\",\"checks\"]"));
+    while fields {
+        let key=j_value(fields);
+        if j_get(mrc,key) {j_add(result,key,j_parse(j_encode(j_get(mrc,key))));}
+        fields=load64(fields+24);
+    }
     let errs=j_integer(mrc,"errorCount");let warnings=j_integer(mrc,"warningCount");
     let checked=j_integer(mrc,"checkedConnections");let pairs=j_integer(mrc,"checkedPairs");
     cg_j_int(result,"checkedConnections",checked);cg_j_int(result,"checkedPairs",pairs);
     cg_j_int(result,"errorCount",errs);cg_j_int(result,"warningCount",warnings);
+    let path=pc_first(j_get(rule,"connectionPaths"));let paths_ok=1;
+    if path {
+        // Body indexing, collisions and sweeps have finished. Resolve the
+        // requested links under their own bounded, fresh work budget.
+        cg_begin();
+        let rows=j_array();j_add(result,"connectionPaths",rows);
+        while path {
+            let row=j_object();cg_j_text(row,"id",j_string(path,"id"));
+            let passed=puppy_req_connection_path(data,bodies,j_get(mrc,"connections"),path,row);
+            j_add(row,"passed",j_new(5,passed));j_add(rows,0,row);
+            if !passed {paths_ok=0;}
+            path=load64(path+24);
+        }
+    }
     if !m_eq(j_string(mrc,"status"),"passed") || errs || warnings>j_integer(rule,"maxWarnings") {
         j_add(result,"issues",j_parse(j_encode(j_get(mrc,"issues"))));
         return puppy_req_fail(result,"mechanical_issues","Resolve the reported mechanical issues");
     }
+    if !paths_ok {return puppy_req_fail(result,"connection_path","Resolve the reported missing mechanical links");}
     if checked<j_integer(rule,"minConnections") {
         return puppy_req_fail(result,"missing_connections","Too few checked mechanical connections");
     }
-    let data=j_get(cad_project_item(project),"data");let n=cg_j_count(j_get(data,"instances"));
+    let n=cg_j_count(j_get(data,"instances"));
     if !n || pairs!=n*(n-1)/2 {
         return puppy_req_fail(result,"incomplete_coverage","Mechanical checks must cover all instance pairs");
     }
     return 1;
 }
 
-// A driven occurrence must have a single usable incoming hinge. Never create
+// A driven occurrence must have a single usable incoming joint. Never create
 // a missing joint or widen an existing limit as part of a check.
-fn puppy_req_driver(data,inst) {
+fn puppy_req_driver(data,inst,kind) {
     let mate=pc_first(j_get(data,"mates"));let incoming=0;
     while mate {
         if m_eq(j_string(j_get(mate,"b"),"instanceId"),j_string(inst,"id")) {
@@ -238,8 +324,8 @@ fn puppy_req_driver(data,inst) {
         mate=load64(mate+24);
     }
     if !incoming {return cg_fail("The drive instance has no incoming mate");}
-    if !m_eq(j_string(incoming,"type"),"revolute") {
-        return cg_fail(m_cat("Expected a revolute mate, found ",j_string(incoming,"type")));
+    if !m_eq(j_string(incoming,"type"),kind) {
+        return cg_fail(m_cat("Expected ",m_cat(kind,m_cat(" mate, found ",j_string(incoming,"type")))));
     }
     if j_value(j_get(inst,"fixed")) || j_value(j_get(incoming,"locked")) || j_value(j_get(incoming,"suppressed")) {
         return cg_fail("The drive instance or its mate is fixed, locked or suppressed");
@@ -338,7 +424,7 @@ fn puppy_req_transforms(group,initial,poses,delta,result) {
         if delta {expected=ca_product(delta,expected);}
         if !puppy_req_pose_matches(inst,expected,actual,result) {
             if !delta {return puppy_req_fail(result,"unexpected_motion","This instance must stay stationary");}
-            return puppy_req_fail(result,"wrong_motion","The solved pose does not follow the requested axis, pivot and angle");
+            return puppy_req_fail(result,"wrong_motion","The solved pose does not follow the requested motion");
         }
         i=i+1;
     }
@@ -349,9 +435,7 @@ fn puppy_req_transforms(group,initial,poses,delta,result) {
 // body with the whole assembly, including its joint neighbours. These product
 // checks cannot be bypassed with a per-instance collision flag or an exemption.
 fn puppy_req_overlap(a,b) {
-    return puppy_col_mesh_pair_overlap(
-        load64(a+16),load64(a+32),load64(a+48),load64(a+64),load64(a+72),load64(a+80),load64(a+88),load64(a+96),load64(a+104),
-        load64(b+16),load64(b+32),load64(b+48),load64(b+64),load64(b+72),load64(b+80),load64(b+88),load64(b+96),load64(b+104),50000);
+    return puppy_geo_overlap(a,b,PATH_TOL);
 }
 
 // A pair held rigidly together needs one overlap test at home. All other
@@ -375,7 +459,10 @@ fn puppy_req_rigid_groups(data,mid,cache) {
         i=i+1;mate=load64(mate+24);
     }
     let groups=cg_array();i=0;
-    while i<cg_count(rows) {cg_push(groups,pf_root(cg_at(rows,i)));i=i+1;}
+    while i<cg_count(rows) {
+        if !cg_push(groups,pf_root(cg_at(rows,i))) {return 0;}
+        i=i+1;
+    }
     return groups;
 }
 
@@ -409,7 +496,7 @@ fn puppy_req_collision(bodies,initial,poses,result,groups,probed) {
     return ok;
 }
 
-// The connector lookup in pc_assembly_links is quadratic. Reuse its resolved
+// Avoid rebuilding the indexes and connector frames at every sample. Reuse
 // links when every body is grounded through fixed and servo mates. Free joints,
 // ungrounded groups and scaled instances still use the full assembly solver.
 // The cache stores topology and local frames, never an expected product pose.
@@ -419,7 +506,8 @@ fn puppy_req_link_cache(data,initial) {
     while i<cg_count(initial) {
         let row=pc_instance_row(load64(cg_at(initial,i)+8));
         if !pc_unscaled(row) {return 0;}
-        cg_push(rows,row);i=i+1;
+        if !cg_push(rows,row) {return 0;}
+        i=i+1;
     }
     let links=pc_assembly_links(data,rows,world);if cg_error {return 0;}
     let drives=cg_array();let mate=pc_first(j_get(data,"mates"));i=0;
@@ -428,7 +516,8 @@ fn puppy_req_link_cache(data,initial) {
         if mode==PC_SERVO {
             let fa=pc_pose_frame(load64(link+40),"position");
             let fb=pc_pose_frame(load64(link+48),"position");
-            cg_push(drives,cg_v(link,j_string(mate,"id"),cg_v(fa,ca_inverse(fb),0)));
+            let slider=m_eq(j_string(mate,"type"),"prismatic");
+            if !cg_push(drives,cg_v(link,j_string(mate,"id"),cg_v(fa,ca_inverse(fb),slider))) {return 0;}
         }else if mode!=PC_FASTEN {return 0;}
         mate=load64(mate+24);i=i+1;
     }
@@ -451,9 +540,17 @@ fn puppy_req_poses(data,cache) {
     i=0;
     while i<cg_count(drives) {
         let drive=cg_at(drives,i);let link=load64(drive);let frames=load64(drive+16);
-        let deg=puppy_couplings_get_deg_nm(data,load64(drive+8));
-        let rz=j_object();j_add(rz,"rotation",pc_pose_json(0,0,deg));
-        let fa=ca_product(load64(frames),pc_pose_frame(rz,"position"));
+        let move=0;
+        if load64(frames+16) {
+            let mate=pc_find(j_get(data,"mates"),load64(drive+8));
+            move=ca_identity();
+            store64(move+88,cg_number(j_get(j_get(mate,"electricDrive"),"positionMm")));
+        }else {
+            let deg=puppy_couplings_get_deg_nm(data,load64(drive+8));
+            let rz=j_object();j_add(rz,"rotation",pc_pose_json(0,0,deg));
+            move=pc_pose_frame(rz,"position");
+        }
+        let fa=ca_product(load64(frames),move);
         let delta=ca_product(fa,load64(frames+8));
         store64(link+16,delta);store64(link+24,ca_inverse(delta));
         i=i+1;
@@ -487,7 +584,51 @@ fn puppy_req_coupled_ranges(original,data,result) {
     return 1;
 }
 
-fn puppy_req_rotation(original,bodies,initial,cache,rule,result) {
+// Compare the saved drive with the independently named hardware. The motor,
+// switch and wiring must remain in place while the glass moves.
+fn puppy_req_slide(project,data,bodies,mate,rule,part,fixed,result,lo,hi) {
+    cg_j_text(result,"mateId",j_string(mate,"id"));
+    let drive=j_get(mate,"electricDrive");
+    if !drive {return puppy_req_fail(result,"missing_drive","A passive slider has no electric drive");}
+    let names=j_array();j_add(names,0,j_text(j_string(rule,"motor")));j_add(names,0,j_text(j_string(rule,"control")));
+    let p=pc_first(j_get(rule,"powerPath"));
+    while p {j_add(names,0,j_text(j_value(p)));p=load64(p+24);}
+    let hardware=cg_array();
+    if !puppy_req_members(data,bodies,names,hardware) {return puppy_req_fail(result,"hardware_missing",cg_error);}
+    let actual=pc_first(j_get(drive,"powerPath"));let i=0;
+    while i<cg_count(hardware) {
+        let inst=cg_at(hardware,i);let id=j_string(inst,"id");let bound="";
+        if i==0 {bound=j_string(drive,"motorId");}
+        else if i==1 {bound=j_string(drive,"controlId");}
+        else if actual && j_kind(actual)==2 {bound=j_value(actual);actual=load64(actual+24);}
+        if inst==part || !m_eq(id,bound) {
+            return puppy_req_fail(result,"wrong_drive",m_cat("Expected drive connection to ",j_string(inst,"name")));
+        }
+        if !cg_push(fixed,inst) {return puppy_req_fail(result,"hardware_missing",cg_error);}
+        i=i+1;
+    }
+    if actual {return puppy_req_fail(result,"wrong_drive","Unexpected extra power path connection");}
+    if !puppy_slide_hardware(project,data,mate,j_string(rule,"motorPartNumber")) {
+        return puppy_req_fail(result,"disconnected_drive",cg_error);
+    }
+    let pos=cg_number(j_get(drive,"positionMm"));
+    if cg_error || pos {return puppy_req_fail(result,"wrong_home","Set the electric slider to its zero position");}
+    let limits=j_get(mate,"limits");let commands=j_get(drive,"commandRangeMm");
+    if !puppy_slide_range(limits,lo) || !puppy_slide_range(limits,hi) {
+        return puppy_req_fail(result,"travel_limit","Slider stops must cover the required travel");
+    }
+    if !puppy_slide_range(commands,lo) || !puppy_slide_range(commands,hi) {
+        return puppy_req_fail(result,"command_limit","Motor command range does not cover the required travel");
+    }
+    cg_j_text(result,"motor",j_string(rule,"motor"));cg_j_text(result,"control",j_string(rule,"control"));
+    j_add(result,"powerPath",j_parse(j_encode(j_get(rule,"powerPath"))));
+    return 1;
+}
+
+fn puppy_req_motion(project,original,bodies,initial,cache,rule,result) {
+    let slide=m_eq(j_string(rule,"type"),"electricSlide");
+    let kind="revolute";let field="rangeDeg";let failure="failedAtDeg";
+    if slide {kind="prismatic";field="rangeMm";failure="failedAtMm";}
     let target=j_string(rule,"target");let drive=j_string(rule,"drive");
     if !m_len(drive) {drive=target;}
     cg_j_text(result,"drive",drive);cg_j_text(result,"axis",j_string(rule,"axis"));
@@ -496,20 +637,22 @@ fn puppy_req_rotation(original,bodies,initial,cache,rule,result) {
     if !part {return puppy_req_fail(result,"target_missing",cg_error);}
     let start=j_get(rule,"homePose");
     if start && !puppy_req_check_home(part,initial,start,result) {return 0;}
-    cg_push(moving,part);
-    if !puppy_req_members(original,bodies,j_get(rule,"movesWith"),moving)
+    if !cg_push(moving,part) || !puppy_req_members(original,bodies,j_get(rule,"movesWith"),moving)
         || !puppy_req_members(original,bodies,j_get(rule,"stationary"),fixed) {
         return puppy_req_fail(result,"member_missing",cg_error);
     }
     let driver=puppy_req_body(original,bodies,drive);
     if !driver {return puppy_req_fail(result,"drive_missing",cg_error);}
-    let mate=puppy_req_driver(original,driver);
+    let mate=puppy_req_driver(original,driver,kind);
     if !mate {return puppy_req_fail(result,"missing_motion",cg_error);}
-    let range=pc_first(j_get(rule,"rangeDeg"));let lo=cg_number(range);let hi=cg_number(load64(range+24));
+    let range=pc_first(j_get(rule,field));let lo=cg_number(range);let hi=cg_number(load64(range+24));
     let home=puppy_req_home(rule);
-    if !puppy_req_travel(original,mate,rule,result,lo,hi,home) {return 0;}
-    let pivot=m_take(24);
-    if j_get(rule,"pivotMm") {puppy_motion_read_vec3(j_get(rule,"pivotMm"),pivot);}
+    let pivot=m_take(24);let step=j_integer(rule,"maxStepDeg")*1000000;if !step {step=15000000;}
+    if slide {
+        step=j_integer(rule,"maxStepMm")*1000000;if !step {step=10000000;}
+        if !puppy_req_slide(project,original,bodies,mate,rule,part,fixed,result,lo,hi) {return 0;}
+    }else if !puppy_req_travel(original,mate,rule,result,lo,hi,home) {return 0;}
+    else if j_get(rule,"pivotMm") {puppy_motion_read_vec3(j_get(rule,"pivotMm"),pivot);}
     else {
         let a=j_get(mate,"a");let connector=pc_connector(original,a);
         let p=pc_pose_vector(j_get(connector,"position"),0);
@@ -521,11 +664,15 @@ fn puppy_req_rotation(original,bodies,initial,cache,rule,result) {
         if cg_error {return puppy_req_fail(result,"bad_pivot",cg_error);}
         m_copy(pivot,p,24);
     }
-    j_add(result,"pivotMm",puppy_live_mm_vec(load64(pivot),load64(pivot+8),load64(pivot+16)));
+    if !slide {j_add(result,"pivotMm",puppy_live_mm_vec(load64(pivot),load64(pivot+8),load64(pivot+16)));}
     let mid=j_string(mate,"id");let axis=j_string(rule,"axis");
-    let step=j_integer(rule,"maxStepDeg")*1000000;if !step {step=15000000;}
     let data=j_parse(j_encode(original));let side=0;let samples=0;
+    let joint=pc_find(j_get(data,"mates"),mid);
+    let control=j_string(j_get(mate,"electricDrive"),"controlId");
     let groups=puppy_req_rigid_groups(data,mid,cache);
+    // Acceptance motions include hidden and disabled solids and do not
+    // inherit overlap exemptions from the design being evaluated.
+    let plan=puppy_geo_plan(bodies,0,"",0,0);
     let probed=m_take(cg_count(bodies));gui__zero(probed,cg_count(bodies));
     // Keep actuator state through each out-and-back cycle. Only solver scratch
     // and the temporary BVHs are discarded between positions.
@@ -534,24 +681,27 @@ fn puppy_req_rotation(original,bodies,initial,cache,rule,result) {
         if end!=home {
             let span=cg_abs(end-home);let steps=(span+step-1)/step;if steps<2 {steps=2;}
             // Probe just inside both endpoints as well. A flush closure can
-            // foul the frame only during the first few degrees of travel.
+            // foul the frame only during the first degree or millimetre.
             let extra=0;if span/steps>1000000 {extra=1;}
             let count=steps+extra*2;let sign=1;if end<home {sign=-1;}
             let i=1;
             while i<=2*count {
                 let k=i;if k>count {k=2*count-i;}
-                let angle=home;
-                if k==count {angle=end;}
-                else if extra && k==1 {angle=home+sign*1000000;}
-                else if extra && k==count-1 {angle=end-sign*1000000;}
-                else if k {angle=home+(end-home)*(k-extra)/steps;}
+                let value=home;
+                if k==count {value=end;}
+                else if extra && k==1 {value=home+sign*1000000;}
+                else if extra && k==count-1 {value=end-sign*1000000;}
+                else if k {value=home+(end-home)*(k-extra)/steps;}
                 cg_begin();
-                puppy_couplings_set_deg_nm(data,mid,angle);
-                let solved=puppy_couplings_solve_data(data,mid);
+                let ok=0;
+                if slide {ok=puppy_slide_command(joint,control,value);}
+                else {
+                    puppy_couplings_set_deg_nm(data,mid,value);
+                    ok=puppy_couplings_solve_data(data,mid) && !cg_error && puppy_couplings_get_deg_nm(data,mid)==value;
+                }
                 let mark=m_mark();
-                let ok=solved && !cg_error && puppy_couplings_get_deg_nm(data,mid)==angle;
-                if !ok {puppy_req_fail(result,"drive_failed","Coupled drive cannot reach this angle");}
-                if ok {ok=puppy_req_coupled_ranges(original,data,result);}
+                if !ok {puppy_req_fail(result,"drive_failed","Drive cannot reach the requested position");}
+                if ok && !slide {ok=puppy_req_coupled_ranges(original,data,result);}
                 if ok {
                     let poses=puppy_req_poses(data,cache);
                     if !poses || cg_error {
@@ -559,15 +709,33 @@ fn puppy_req_rotation(original,bodies,initial,cache,rule,result) {
                         ok=puppy_req_fail(result,"solve_failed",message);
                     }
                     else {
-                        let delta=puppy_req_delta(axis,pivot,angle-home);
+                        let delta=0;
+                        if slide {
+                            delta=ca_identity();let offset=72;
+                            if m_eq(axis,"Y") {offset=80;}else if m_eq(axis,"Z") {offset=88;}
+                            store64(delta+offset,value);
+                        }else {delta=puppy_req_delta(axis,pivot,value-home);}
                         ok=puppy_req_transforms(moving,initial,poses,delta,result)
                             && puppy_req_transforms(fixed,initial,poses,0,result)
                             && puppy_req_collision(bodies,initial,poses,result,groups,probed);
+                        if ok && k==count {
+                            let name=j_string(mate,"name");if !m_len(name) {name=mid;}
+                            let unit="angleDeg";if slide {unit="distanceMm";}
+                            let hit=puppy_path_check(plan,bodies,original,data,initial,poses,cg_v(name,unit,0),home,end,j_array(),j_array(),1);
+                            if hit {
+                                cg_j_text(result,"instanceA",j_string(hit,"instanceA"));cg_j_text(result,"instanceB",j_string(hit,"instanceB"));
+                                if j_get(hit,unit) {value=cg_number(j_get(hit,unit));}
+                                let code="collision";
+                                if m_eq(j_string(hit,"code"),"sweep_unverified") {code="sweep_unverified";}
+                                ok=puppy_req_fail(result,code,j_string(hit,"message"));
+                                j_add(result,"evidence",hit);
+                            }
+                        }
                     }
                 }
                 if !ok {
-                    if m_eq(j_string(result,"code"),"home_collision") {angle=home;}
-                    j_add(result,"failedAtDeg",cg_json_number(angle));cg_j_int(result,"samplesPassed",samples);
+                    if m_eq(j_string(result,"code"),"home_collision") {value=home;}
+                    j_add(result,failure,cg_json_number(value));cg_j_int(result,"samplesPassed",samples);
                     return 0;
                 }
                 m_reset(mark);samples=samples+1;i=i+1;
@@ -575,25 +743,29 @@ fn puppy_req_rotation(original,bodies,initial,cache,rule,result) {
         }
         side=side+1;
     }
-    cg_j_int(result,"samplesPassed",samples);
+    cg_j_int(result,"samplesPassed",samples);cg_j_int(result,"sweepProbes",load64(plan+40));
     j_add(result,"returnedHome",j_new(5,1));
     return 1;
 }
 
-fn puppy_req_one(project,asm,bodies,poses,cache,problem,rule) {
+fn puppy_req_one(project,asm,mesh,bodies,poses,cache,problem,rule) {
     let result=j_object();let kind=j_string(rule,"type");
     cg_j_text(result,"id",j_string(rule,"id"));cg_j_text(result,"type",kind);
     if j_get(rule,"description") {cg_j_text(result,"description",j_string(rule,"description"));}
     let ok=0;
-    if m_eq(kind,"rotation") {
+    if m_eq(kind,"rotation") || m_eq(kind,"electricSlide") {
         cg_j_text(result,"target",j_string(rule,"target"));
-        j_add(result,"rangeDeg",j_parse(j_encode(j_get(rule,"rangeDeg"))));
+        let field="rangeDeg";if m_eq(kind,"electricSlide") {field="rangeMm";}
+        j_add(result,field,j_parse(j_encode(j_get(rule,field))));
     }
     if problem {puppy_req_fail(result,"unavailable",problem);}
-    else if m_eq(kind,"mechanical") {ok=puppy_req_mechanical(project,j_string(asm,"id"),rule,result);}
+    else if m_eq(kind,"mechanical") {ok=puppy_req_mechanical(project,asm,mesh,bodies,rule,result);}
     else if m_eq(kind,"bomUsage") {
-        let usage=puppy_bom_usage(project,asm);j_add(result,"usage",usage);
-        if !j_integer(usage,"lines") || j_integer(usage,"lines")<j_integer(rule,"minLines")
+        puppy_assembly_report_begin(asm);
+        let usage=puppy_bom_usage(project,asm);
+        if !cg_error {j_add(result,"usage",usage);}
+        if cg_error {puppy_req_fail(result,"unavailable",cg_error);}
+        else if !j_integer(usage,"lines") || j_integer(usage,"lines")<j_integer(rule,"minLines")
             || j_integer(usage,"quantity")<j_integer(rule,"minQuantity") {
             puppy_req_fail(result,"incomplete_bom","The bill of materials is missing required lines or units");
         }else if pc_first(j_get(usage,"unused")) || pc_first(j_get(usage,"mismatches")) || pc_first(j_get(usage,"issues")) {
@@ -605,7 +777,7 @@ fn puppy_req_one(project,asm,bodies,poses,cache,problem,rule) {
         ok=puppy_req_members(j_get(asm,"data"),bodies,j_get(rule,"instances"),group);
         if !ok {puppy_req_fail(result,"missing_instance",cg_error);}
         cg_j_int(result,"found",cg_count(group));
-    }else {ok=puppy_req_rotation(j_get(asm,"data"),bodies,poses,cache,rule,result);}
+    }else {ok=puppy_req_motion(project,j_get(asm,"data"),bodies,poses,cache,rule,result);}
     j_add(result,"passed",j_new(5,ok));
     return result;
 }
@@ -617,7 +789,7 @@ fn puppy_check_requirements(doc,spec) {
     cg_j_text(out,"assembly",wanted);
     if !doc {return puppy_req_error("No project to check");}
     let project=j_parse(j_encode(doc));let asm=puppy_req_assembly(project,wanted);
-    let problem=0;let bodies=0;let poses=0;
+    let problem=0;let mesh=0;let bodies=0;let poses=0;
     if !asm {problem=cg_error;}
     else {
         let id=j_string(asm,"id");cg_j_text(out,"assemblyId",id);
@@ -625,7 +797,7 @@ fn puppy_check_requirements(doc,spec) {
         poses=pc_assembly_poses(j_get(asm,"data"));
         if !poses || cg_error {problem=cg_error;if !problem {problem="Cannot solve the initial assembly";}}
         else {
-            let mesh=cad_project_mesh(project);
+            mesh=cad_project_mesh(project);
             bodies=puppy_mrc_build_bodies(project,mesh);
             if !bodies || cg_error || cg_count(bodies)!=cg_count(poses) {
                 problem="Could not evaluate a solid mesh for every assembly instance";
@@ -636,11 +808,12 @@ fn puppy_check_requirements(doc,spec) {
     let cache=0;
     if !problem {
         // Match body and pose order once, before sampling.
+        cg_begin();
         let ordered=cg_array();let i=0;
         while i<cg_count(poses) && !problem {
             let body=puppy_mrc_find_body(bodies,load64(cg_at(poses,i)));
             if !body {problem="Missing geometry for assembly instance";}
-            else {cg_push(ordered,body);}
+            else if !cg_push(ordered,body) {problem=cg_error;}
             i=i+1;
         }
         if !problem {
@@ -651,7 +824,7 @@ fn puppy_check_requirements(doc,spec) {
     let rule=pc_first(j_get(spec,"rules"));let results=j_array();let failed=0;let passed=0;
     while rule {
         let mark=m_mark();cg_begin();
-        let row=puppy_req_one(project,asm,bodies,poses,cache,problem,rule);
+        let row=puppy_req_one(project,asm,mesh,bodies,poses,cache,problem,rule);
         // Keep only the compact evidence, never the temporary project or meshes.
         let saved=puppy_snapshot(j_encode(row));m_reset(mark);cg_begin();
         let result=j_parse(saved+24);puppy_drop(saved);

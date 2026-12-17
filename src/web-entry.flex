@@ -3,16 +3,11 @@
 fn puppy_web_open(path) {
     puppy_web_mode=1;
     cg_begin();
-    let source=puppy_load_pcad_source(path);
+    let source=puppy_load_pcad_source(path,1);
     if !source {
         if cg_error {puppy_error(cg_error);return 0;}
-        let start=0;let end=m_len(path);let i=0;
-        while i<end {if load8(path+i)==47 {start=i+1;}i=i+1;}
-        if end-start>=10 && m_eq(path+end-10,".pcad.json") {end=end-10;}
-        else if end-start>=5 && (m_eq(path+end-5,".pcad") || m_eq(path+end-5,".json")) {end=end-5;}
-        let name="Untitled";if end>start {name=m_slice(path+start,end-start);}
-        puppy_file_binary=!puppy_path_is_json(path);
-        if !puppy_editor_init(path,0,cad_project_new(name),0) {return 0;}
+        puppy_file_format=puppy_path_format(path);
+        if !puppy_editor_init(path,0,cad_project_new(puppy_new_name(path)),0) {return 0;}
         puppy_editor_step();
         return 1;
     }
@@ -41,7 +36,8 @@ fn puppy_web_save() {
 
 fn puppy_web_export(out_path) {
     if !puppy_history || !out_path {return 0;}
-    if puppy_ehist_checkpoint_count()==0 {
+    let text_ir=puppy_file_format==PUPPY_FILE_IR || puppy_path_is_ir(out_path);
+    if !text_ir && puppy_ehist_checkpoint_count()==0 {
         let txt=puppy_history+24;
         return puppy_write(out_path,txt,m_len(txt));
     }
@@ -50,7 +46,8 @@ fn puppy_web_export(out_path) {
     let project=cad_project_open(puppy_history+24);
     if !project {m_reset(mark);return 0;}
     puppy_ehist_inject_into_doc(project);
-    let payload=puppy_bin_pack(project,0);
+    let format=PUPPY_FILE_BINARY;if text_ir {format=PUPPY_FILE_IR;}
+    let payload=puppy_serialize_document(project,format,0);
     if !payload {m_reset(mark);return 0;}
     let ok=puppy_write(out_path,load64(payload),load64(payload+8));
     m_reset(mark);
@@ -92,10 +89,11 @@ fn puppy_web_sync_doc(path,author_is_agent,label_ptr) {
     cg_begin();
     let raw=puppy_read_bytes(path);
     if !raw {m_reset(mark);return 0;}
-    let ptr=load64(raw);let len=load64(raw+8);
+    let ptr=load64(raw);
     let new_doc=0;
-    if puppy_is_binary_pcad(ptr,len) {
-        new_doc=puppy_bin_unpack_doc(ptr,len);
+    let format=puppy_input_format(raw,path);
+    if format!=PUPPY_FILE_JSON {
+        new_doc=puppy_raw_document(raw,format);
     }else {
         let rep=cad_project_inspect_source(ptr);
         if rep {new_doc=j_get(rep,"document");}
@@ -106,6 +104,8 @@ fn puppy_web_sync_doc(path,author_is_agent,label_ptr) {
     m_reset(mark);
     if !clean_snap {return 0;}
 
+    // The preview retains bindings into the old read-only document.
+    if puppy_product_view {puppy_product_leave();}
     // Free cached read-only document state before rebuilding geometry in WASM memory
     if puppy_ro_state {
         m_free_state(puppy_ro_state);
@@ -135,6 +135,7 @@ fn puppy_web_sync_doc(path,author_is_agent,label_ptr) {
 }
 
 fn puppy_web_doc_gen() {return puppy_doc_gen;}
+fn puppy_web_project_path() {return puppy_path;}
 
 fn puppy_web_last_edit_label() {
     let nd=puppy_ehist_find_node(puppy_ehist_active_id);

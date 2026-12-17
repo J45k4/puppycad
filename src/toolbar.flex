@@ -1401,6 +1401,7 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
         if x>=194 && x<228 {return cg_v(42,211,"Fastened mate — lock two parts rigidly together");}
         if x>=234 && x<268 {return cg_v(43,251,"Revolute mate — rotate around one shared axis");}
         if x>=274 && x<308 {return cg_v(44,291,"Slider mate — slide along one axis");}
+        if x>=puppy_product_entry_x(w) && x<w-368 {return cg_v(115,(puppy_product_entry_x(w)+w-368)/2,"View mode (F5) — try the assembled product");}
         if x>=w-362 && x<w-308 {return cg_v(50,w-335,"Mechanical Rules Check — mount holes, clearances & BVH collisions");}
         if x>=w-302 && x<w-248 {return cg_v(49,w-275,"Bill of Materials — parts, servos, PCBs & hardware");}
         if x>=w-242 && x<w-170 {return cg_v(48,w-206,"Circuit — schematic, netlist, components, and ERC");}
@@ -1708,6 +1709,7 @@ fn puppy_toolbar_build(w) {
     let part=cad_project_item(project);let feature=puppy_feature(project);
     let rgb=m_take(w*76*4);puppy_bar_rect(rgb,w,0,0,w,76,30,43,47);
     puppy_bar_rect(rgb,w,0,75,w,1,73,96,95);
+    if puppy_product_view {puppy_product_bar(rgb,w,0,0);return puppy_toolbar_finish(rgb,w);}
     if puppy_extrusion_open || puppy_revolve_open || puppy_shell_open {
         if puppy_number_text {puppy_number_bar(rgb,w,project,1);}
         else {
@@ -1937,8 +1939,12 @@ fn puppy_toolbar_build(w) {
             puppy_bar_rect(rgb,w,316,45,1,20,68,92,96);
             puppy_bar_icon_only(rgb,w,324,30,45,puppy_icon_minus(),0);
             puppy_bar_icon_only(rgb,w,360,30,46,puppy_icon_plus(),0);
-            puppy_bar_text(rgb,w,398,60,puppy_servo_label(data,servo),w-370);
+            let edge=puppy_product_entry_x(w)-6;
+            puppy_bar_text(rgb,w,398,60,puppy_servo_label(data,servo),edge);
         }
+        let view_x=puppy_product_entry_x(w);
+        if w>=856 {puppy_bar_pill(rgb,w,view_x,90,0,115,"View mode",8);}
+        else {puppy_bar_pill(rgb,w,view_x,42,0,115,"View",4);}
         puppy_bar_pill(rgb,w,w-362,54,puppy_mrc_open,50,"MRC",11);
         puppy_bar_pill(rgb,w,w-302,54,puppy_bom_open,49,"BOM",10);
         puppy_bar_pill(rgb,w,w-242,72,puppy_sch_open,48,"Circuit",16);
@@ -2182,7 +2188,7 @@ fn puppy_compact_actions(project) {
             }
             if puppy_pending_face_index(project)>=0 {puppy_compact_button(rows,"Solid",25,0);}
         }else if assembly {
-            if !puppy_empty {puppy_compact_button(rows,"Solve",25,0);puppy_compact_button(rows,"Mate",13,0);}
+            if !puppy_empty {puppy_compact_button(rows,"View mode",62,0);puppy_compact_button(rows,"Solve",25,0);puppy_compact_button(rows,"Mate",13,0);}
             puppy_compact_button(rows,"Choose part",19,0);puppy_compact_button(rows,"Insert",12,0);
         }else if pc_nodes(cad_project_part(project)) || legacy {
             if puppy_draft_sketch(project) {

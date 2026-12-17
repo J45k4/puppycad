@@ -103,7 +103,7 @@ fn puppy_cdrag_begin(project,data,parts,mate_id) {
     let pcount=cg_j_count(parts);
     if pcount<=0 {return 0;}
 
-    // Validate all instances are unscaled and all mates are fasten or revolute
+    // Validate unscaled instances before building the preview tree.
     let inst=pc_first(j_get(data,"instances"));
     while inst {
         let tr=j_get(inst,"transform");
@@ -130,6 +130,10 @@ fn puppy_cdrag_begin(project,data,parts,mate_id) {
             j_add(mini_mates,0,rm);
             j_add(rev_ids_arr,0,j_new(2,mid));
             cg_push(rev_id_list,mid);
+        }else if m_eq(mtype,"prismatic") && j_get(mrow,"electricDrive") {
+            // A commanded slide keeps its solved parent-relative transform
+            // while a coupled hinge moves. Leave free slides to the solver.
+            if !puppy_couplings_mate_is_coupled(data,mate_id) {return 0;}
         }else if !m_eq(mtype,"fasten") {
             return 0;
         }
@@ -149,7 +153,7 @@ fn puppy_cdrag_begin(project,data,parts,mate_id) {
     if coups {j_add(mini,"couplings",j_parse(j_encode(coups)));}
     else {j_add(mini,"couplings",j_array());}
 
-    let base_rows=pc_assembly_poses(data);
+    let base_rows=puppy_asm_poses_ro(project);
     if cg_error || !base_rows {cg_error=0;puppy_cdrag_clear();return 0;}
 
     let nodes=alloc(pcount*424);

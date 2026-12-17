@@ -121,6 +121,28 @@ fn puppy_fit() {
     gui__zero(puppy_pan,24);puppy_zoom=280;puppy_hover_clear();
     return puppy_title(project,"View fitted");
 }
+// The cable solver uses one flag per occurrence. Coalesce only at draw time
+// so the preview submits a single draw for each contiguous rigid range.
+fn puppy_draw_drag_ranges(ranges,bytes,mode) {
+    let first=0;let k=0;
+    let vis_end=puppy_visible_first+puppy_visible_count;
+    while k<bytes && first<vis_end {
+        let moving=load64(ranges+k+8);
+        let end=first;
+        while k<bytes && load64(ranges+k+8)==moving {
+            end=end+load64(ranges+k);k=k+16;
+        }
+        let lo=puppy_limit(first,puppy_visible_first,vis_end);
+        let hi=puppy_limit(end,puppy_visible_first,vis_end);
+        if hi>lo {
+            render_studio_set_motion(puppy_material,moving*mode,0,0,0);
+            if !render_studio_draw(puppy_device,puppy_material,puppy_surface,4,lo,hi-lo) {return 0;}
+        }
+        first=end;
+    }
+    render_studio_set_motion(puppy_material,0,0,0,0);
+    return 1;
+}
 fn puppy_draw_occurrences() {
     render_studio_set_motion(puppy_material,0,0,0,0);
     if puppy_definition {
@@ -143,17 +165,7 @@ fn puppy_draw_occurrences() {
         render_float(shift+8,puppy_asm_drag_dz,1000000000);
         render_studio_set_motion(puppy_material,0,0,shift,0);
         if puppy_asm_drag_ranges && puppy_asm_drag_range_bytes {
-            let at=0;let k=0;
-            while k<puppy_asm_drag_range_bytes {
-                let count=load64(puppy_asm_drag_ranges+k);
-                let mode=0;if load64(puppy_asm_drag_ranges+k+8) {mode=2;}
-                render_studio_set_motion(puppy_material,mode,0,0,0);
-                if (!puppy_isolated || at==puppy_visible_first) && !render_studio_draw(puppy_device,puppy_material,puppy_surface,4,at,count) {return 0;}
-                at=at+count;k=k+16;
-            }
-            render_studio_set_motion(puppy_material,0,0,0,0);
-            render_studio_flush(puppy_material);
-            return 1;
+            return puppy_draw_drag_ranges(puppy_asm_drag_ranges,puppy_asm_drag_range_bytes,2);
         }
         let vis_start=puppy_visible_first;let vis_end=vis_start+puppy_visible_count;
         let d0=puppy_limit(puppy_asm_drag_first,vis_start,vis_end);
@@ -188,13 +200,7 @@ fn puppy_draw_occurrences() {
     let angle=(puppy_angle-puppy_home)/1000;
     render_float(cs,cg_cos(angle),1000000);render_float(cs+4,cg_sin(angle),1000000);
     render_studio_set_motion(puppy_material,0,axis,pivot,cs);
-    let at=0;k=0;while k<puppy_range_bytes {
-        let count=load64(puppy_draw_ranges+k);
-        render_studio_set_motion(puppy_material,load64(puppy_draw_ranges+k+8),0,0,0);
-        if (!puppy_isolated || at==puppy_visible_first) && !render_studio_draw(puppy_device,puppy_material,puppy_surface,4,at,count) {return 0;}
-        at=at+count;k=k+16;
-    }
-    return 1;
+    return puppy_draw_drag_ranges(puppy_draw_ranges,puppy_range_bytes,1);
 }
 fn puppy_project_revolute_frame(project,id) {
     cg_begin();let item=cad_project_item(project);if !item || !m_eq(j_string(item,"type"),"assembly") {return 0;}
@@ -374,21 +380,6 @@ fn puppy_asm_mate_side_owner(data,side) {
     }
     return "";
 }
-fn puppy_asm_instance_locked(project,id) {
-    let data=j_get(cad_project_item(project),"data");
-    let inst=pc_find(j_get(data,"instances"),id);
-    if inst && j_value(j_get(inst,"fixed")) {return 1;}
-    let mate=pc_first(j_get(data,"mates"));
-    while mate {
-        if m_eq(j_string(mate,"type"),"fasten") {
-            let a=puppy_asm_mate_side_owner(data,j_get(mate,"a"));
-            let b=puppy_asm_mate_side_owner(data,j_get(mate,"b"));
-            if (!m_len(a) && m_eq(b,id)) || (!m_len(b) && m_eq(a,id)) {return 1;}
-        }
-        mate=load64(mate+24);
-    }
-    return 0;
-}
 fn puppy_asm_group_has(group,id) {
     let i=0;while i<cg_count(group) {
         if m_eq(cg_at(group,i),id) {return 1;}
@@ -396,33 +387,31 @@ fn puppy_asm_group_has(group,id) {
     }
     return 0;
 }
-fn puppy_asm_collect_group(data,start_id,fasten_only) {
-    let group=cg_array();cg_push(group,start_id);
+// A translation carries the entire connected component. Stop at the first
+// anchor instead of walking the rest of a grounded assembly on every pick.
+fn puppy_asm_free_group(data,start_id) {
+    let group=cg_array();if !cg_push(group,start_id) {return 0;}
     let q=0;
     while q<cg_count(group) {
         let cur=cg_at(group,q);
+        let inst=pc_find(j_get(data,"instances"),cur);
+        if inst && j_value(j_get(inst,"fixed")) {return 0;}
         let mate=pc_first(j_get(data,"mates"));
         while mate {
-            if !fasten_only || m_eq(j_string(mate,"type"),"fasten") {
-                let a=puppy_asm_mate_side_owner(data,j_get(mate,"a"));
-                let b=puppy_asm_mate_side_owner(data,j_get(mate,"b"));
-                if m_len(a) && m_len(b) {
-                    if m_eq(a,cur) && !puppy_asm_group_has(group,b) {cg_push(group,b);}
-                    else if m_eq(b,cur) && !puppy_asm_group_has(group,a) {cg_push(group,a);}
-                }
+            let a=puppy_asm_mate_side_owner(data,j_get(mate,"a"));
+            let b=puppy_asm_mate_side_owner(data,j_get(mate,"b"));
+            let other=0;
+            if m_eq(a,cur) {other=b;}else if m_eq(b,cur) {other=a;}
+            if other {
+                if !m_len(other) {
+                    if m_eq(j_string(mate,"type"),"fasten") {return 0;}
+                }else if !puppy_asm_group_has(group,other) && !cg_push(group,other) {return 0;}
             }
             mate=load64(mate+24);
         }
         q=q+1;
     }
     return group;
-}
-fn puppy_asm_group_grounded(project,group) {
-    let i=0;while i<cg_count(group) {
-        if puppy_asm_instance_locked(project,cg_at(group,i)) {return 1;}
-        i=i+1;
-    }
-    return 0;
 }
 fn puppy_asm_drag_arm(project,ray,hit,entry,toggle) {
     puppy_asm_drag_clear();
@@ -432,10 +421,8 @@ fn puppy_asm_drag_arm(project,ray,hit,entry,toggle) {
     let id=j_string(entry,"id");
     if !m_len(id) {return 0;}
     let data=j_get(item,"data");
-    let rigid=puppy_asm_collect_group(data,id,1);
-    if puppy_asm_group_grounded(project,rigid) {return 0;}
-    let moving_group=puppy_asm_collect_group(data,id,0);
-    if puppy_asm_group_grounded(project,moving_group) {return 0;}
+    let moving_group=puppy_asm_free_group(data,id);
+    if !moving_group {return 0;}
     let rows=puppy_asm_poses_ro(project);
     let row=0;if rows {row=ca_find(rows,id);}
     if !row {cg_error=0;return 0;}
@@ -537,7 +524,7 @@ fn puppy_design_sync_3d_pick(project,ray,entry) {
 }
 fn puppy_surface_pick_hit(project,ray,parts) {
     if !ray || puppy_empty {return 0;}
-    if !puppy_step_preview && puppy_hover_tri_count>0 && puppy_hover_raw_tri_count<131072 && parts {
+    if !puppy_step_preview && puppy_hover_tri_count>0 && puppy_hover_complete && parts {
         return puppy_fast_surface_hit(ray,parts);
     }
     return cad_project_surface_hit_in(project,load64(ray),load64(ray+8),puppy_visible_id());
@@ -566,7 +553,7 @@ fn puppy_view_down(button,x,y) {
     if button!=1 {
         let hit=0;
         if ray && !puppy_empty {
-            if !puppy_step_preview && puppy_hover_tri_count>0 && puppy_hover_raw_tri_count<131072 {
+            if !puppy_step_preview && puppy_hover_tri_count>0 && puppy_hover_complete {
                 let dir=cg_normal(load64(ray+8));
                 if dir {
                     let thit=puppy_hover_tri_hit(load64(ray),dir);
@@ -585,7 +572,7 @@ fn puppy_view_down(button,x,y) {
     let hit=0;let element=0;
     let is_v4_asm=!cad_project_is_studio(project) && m_eq(j_string(cad_project_item(project),"type"),"assembly");
     if ray && !puppy_empty {
-        if !puppy_step_preview && puppy_hover_tri_count>0 && puppy_hover_raw_tri_count<131072 && puppy_catalog {
+        if !puppy_step_preview && puppy_hover_tri_count>0 && puppy_hover_complete && puppy_catalog {
             let fast_parts=j_parse(puppy_catalog+24);
             if m_eq(j_string(cad_project_item(project),"type"),"assembly") {
                 element=puppy_fast_mate_hit(ray,fast_parts);
@@ -909,8 +896,8 @@ fn puppy_view_move(x,y) {
         let ray=puppy_ray(x,y);if !ray {return 1;}
         let point=puppy_ray_at(ray,puppy_orbit_depth);let k=0;
         while k<24 {
-            let shift=load64(puppy_orbit_point+k)-load64(point+k);
-            store64(puppy_pan+k,puppy_limit(load64(puppy_pan+k)+shift,-1000000000,1000000000));k=k+8;
+            puppy_shift_pan(k,load64(puppy_orbit_point+k)-load64(point+k));
+            k=k+8;
         }
     }
     return 1;
@@ -1058,7 +1045,7 @@ fn puppy_view_end(commit) {
         let toggle=puppy_asm_drag_toggle;let first=puppy_asm_drag_first;let count=puppy_asm_drag_count;
         if commit && was_moved && (dx || dy || dz) {
             let fast_asm_done=0;
-            if !cad_project_is_studio(project) && project==puppy_ro_doc {
+            if !cad_project_is_studio(project) && puppy_can_commit_assembly(project) {
                 let orig_item=cad_project_item(project);
                 if orig_item && m_eq(j_string(orig_item,"type"),"assembly") {
                     let new_data=j_parse(j_encode(j_get(orig_item,"data")));
@@ -1159,7 +1146,7 @@ fn puppy_view_end(commit) {
     if puppy_angle!=puppy_home {
         let project=puppy_project_ro();
         let fast_done=0;
-        if commit && (puppy_draw_ranges || used_cdrag) && !cad_project_is_studio(project) && project==puppy_ro_doc {
+        if commit && (puppy_draw_ranges || used_cdrag) && !cad_project_is_studio(project) && puppy_can_commit_assembly(project) {
             let orig_item=cad_project_item(project);
             if orig_item && m_eq(j_string(orig_item,"type"),"assembly") {
                 let new_data=puppy_couplings_eval_data_clone(j_get(orig_item,"data"),puppy_hinge+24,puppy_angle);

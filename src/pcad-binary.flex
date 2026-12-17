@@ -1,7 +1,6 @@
 // Chunked binary PCAD container v1 ("PCAD" magic + META / IR01 / MESH chunks + TOC + CRC32).
 // Lossless 1:1 binary IR for both PuppyCAD v4 and Biscuit schema-v1 documents.
 
-global puppy_file_binary=0;
 global puppy_last_gpu_buf=0;
 global puppy_last_gpu_verts=0;
 global puppy_last_gpu_bytes=0;
@@ -532,14 +531,6 @@ fn puppy_bin_inspect_text(data,len) {
         i=i+1;
     }
     return m_data(out);
-}
-
-// Helper: build binary or JSON disk payload according to `as_binary` flag.
-fn puppy_serialize_document(project,as_binary) {
-    if as_binary {return puppy_bin_pack(project,1);}
-    let text=j_encode(project);
-    let out=m_take(16);store64(out,text);store64(out+8,m_len(text));
-    return out;
 }
 
 // Snapshot raw bytes (binary-safe, preserves embedded NUL bytes).
