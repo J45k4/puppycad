@@ -149,7 +149,7 @@ fn puppy_planes_pick_handle(project,x,y) {
     let win_h=gui_height(load64(puppy_device));if win_h<1 {return -1;}
     let ray=puppy_ray(x,y);if !ray {cg_error=0;return -1;}
     let origin=load64(ray);let dir=cg_normal(load64(ray+8));if !dir {cg_error=0;return -1;}
-    let distance=puppy_radius*puppy_zoom/100+2;
+    let distance=puppy_distance();
     let best=-1;let best_along=0x7fffffffffffffff;let best_d2=0x7fffffffffffffff;
     let i=0;
     while i<4 {
@@ -184,7 +184,7 @@ fn puppy_planes_hover_handle_update(x,y) {
                     if puppy_planes_drag_active && cnum==puppy_planes_drag_code {
                         u0=puppy_planes_drag_u0;u1=puppy_planes_drag_u1;v0=puppy_planes_drag_v0;v1=puppy_planes_drag_v1;
                     }
-                    let distance=puppy_radius*puppy_zoom/100+2;
+                    let distance=puppy_distance();
                     let best=-1;let best_along=0x7fffffffffffffff;let best_d2=0x7fffffffffffffff;
                     let i=0;
                     while i<4 {

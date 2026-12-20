@@ -688,6 +688,13 @@ fn puppy_mrc_remove_connection(doc,op) {
 }
 
 // --- BVH Body Builder for Exact Mesh Interference & Point-in-Solid Probing ---
+fn puppy_mrc_uf_find(par,x) {
+    let r=x;
+    while load64(par+r*8)!=r {r=load64(par+r*8);}
+    while load64(par+x*8)!=r {let nxt=load64(par+x*8);store64(par+x*8,r);x=nxt;}
+    return r;
+}
+
 fn puppy_mrc_build_bodies(doc,mesh) {
     if !mesh || j_get(mesh,"error") {return 0;}
     let item=cad_project_item(doc);
@@ -697,6 +704,17 @@ fn puppy_mrc_build_bodies(doc,mesh) {
     if vcount<=0 {return 0;}
     let vbuf=alloc(vcount*24);
     if vbuf<=0 {return 0;}
+    let uf_par=alloc(vcount*8);
+    let uf_stamp=alloc(vcount*8);
+    let comp_rep=alloc(vcount*8);
+    if uf_par<=0 || uf_stamp<=0 || comp_rep<=0 {
+        if uf_par>0 {syscall(11,uf_par,vcount*8,0,0,0,0);}
+        if uf_stamp>0 {syscall(11,uf_stamp,vcount*8,0,0,0,0);}
+        if comp_rep>0 {syscall(11,comp_rep,vcount*8,0,0,0,0);}
+        uf_par=0;uf_stamp=0;comp_rep=0;
+    }else {gui__zero(uf_stamp,vcount*8);}
+    let cur_stamp=0;
+    let roots=m_take(65*8);
     let vi=0;let vp=pc_first(jverts);
     while vp && vi<vcount {
         let c0=pc_first(vp);let c1=load64(c0+24);let c2=load64(c1+24);
@@ -725,6 +743,9 @@ fn puppy_mrc_build_bodies(doc,mesh) {
             let tbytes=tcount*144;let tbuf=alloc(tbytes);
             let bbytes=tcount*2*64;let bbuf=alloc(bbytes);
             if tbuf>0 && bbuf>0 {
+                cur_stamp=cur_stamp+1;
+                let tri_v0=0;
+                if uf_par>0 {tri_v0=alloc(tcount*8);}
                 let ti=0;let tp=pc_first(jtris);
                 let minx=0;let miny=0;let minz=0;let maxx=0;let maxy=0;let maxz=0;let any=0;
                 while ti<tcount && tp {
@@ -736,6 +757,19 @@ fn puppy_mrc_build_bodies(doc,mesh) {
                     puppy_col_store_tri(dst,load64(p0),load64(p0+8),load64(p0+16),
                         load64(p1),load64(p1+8),load64(p1+16),
                         load64(p2),load64(p2+8),load64(p2+16));
+                    if tri_v0>0 {
+                        store64(tri_v0+ti*8,i0);
+                        if i0>=0 && i0<vcount && i1>=0 && i1<vcount && i2>=0 && i2<vcount {
+                            if load64(uf_stamp+i0*8)!=cur_stamp {store64(uf_stamp+i0*8,cur_stamp);store64(uf_par+i0*8,i0);store64(comp_rep+i0*8,-1);}
+                            if load64(uf_stamp+i1*8)!=cur_stamp {store64(uf_stamp+i1*8,cur_stamp);store64(uf_par+i1*8,i1);store64(comp_rep+i1*8,-1);}
+                            if load64(uf_stamp+i2*8)!=cur_stamp {store64(uf_stamp+i2*8,cur_stamp);store64(uf_par+i2*8,i2);store64(comp_rep+i2*8,-1);}
+                            let r0=puppy_mrc_uf_find(uf_par,i0);
+                            let r1=puppy_mrc_uf_find(uf_par,i1);
+                            if r0!=r1 {store64(uf_par+r1*8,r0);}
+                            let r2=puppy_mrc_uf_find(uf_par,i2);
+                            if r0!=r2 {store64(uf_par+r2*8,r0);}
+                        }
+                    }
                     if !any {
                         minx=load64(dst+72);miny=load64(dst+80);minz=load64(dst+88);
                         maxx=load64(dst+96);maxy=load64(dst+104);maxz=load64(dst+112);any=1;
@@ -749,15 +783,56 @@ fn puppy_mrc_build_bodies(doc,mesh) {
                     }
                     ti=ti+1;
                 }
+                let comp_count=0;let comp_pts=0;
+                if tri_v0>0 && uf_par>0 {
+                    let tj=0;let valid_comp=1;
+                    while tj<ti {
+                        let rv=load64(tri_v0+tj*8);
+                        if rv>=0 && rv<vcount {
+                            let r=puppy_mrc_uf_find(uf_par,rv);
+                            let prev=load64(comp_rep+r*8);
+                            if prev<0 {
+                                if comp_count<64 {store64(roots+comp_count*8,r);}
+                                comp_count=comp_count+1;
+                                store64(comp_rep+r*8,tj);
+                            }else {
+                                let pt=tbuf+prev*144;
+                                if !load64(pt+120) && !load64(pt+128) && !load64(pt+136) {
+                                    let ct=tbuf+tj*144;
+                                    if load64(ct+120) || load64(ct+128) || load64(ct+136) {
+                                        store64(comp_rep+r*8,tj);
+                                    }
+                                }
+                            }
+                        }else {valid_comp=0;}
+                        tj=tj+1;
+                    }
+                    if valid_comp && comp_count>=1 && comp_count<=64 {
+                        comp_pts=m_take(comp_count*24);
+                        let c=0;let nudge=2000;
+                        while c<comp_count {
+                            let tr=tbuf+load64(comp_rep+load64(roots+c*8)*8)*144;
+                            let px=(load64(tr)+load64(tr+24)+load64(tr+48))/3-load64(tr+120)*nudge/1000000000;
+                            let py=(load64(tr+8)+load64(tr+32)+load64(tr+56))/3-load64(tr+128)*nudge/1000000000;
+                            let pz=(load64(tr+16)+load64(tr+40)+load64(tr+64))/3-load64(tr+136)*nudge/1000000000;
+                            store64(comp_pts+c*24,px);
+                            store64(comp_pts+c*24+8,py);
+                            store64(comp_pts+c*24+16,pz);
+                            c=c+1;
+                        }
+                    }else {comp_count=0;comp_pts=0;}
+                }
+                if tri_v0>0 {syscall(11,tri_v0,tcount*8,0,0,0,0);}
                 let next_node=m_take(8);store64(next_node,0);
                 let root=puppy_col_bvh_build(tbuf,0,ti,bbuf,next_node,0);
-                let rec=m_take(112);
+                let rec=m_take(128);
                 store64(rec,id);store64(rec+8,nm);
                 store64(rec+16,tbuf);store64(rec+24,tbytes);
                 store64(rec+32,bbuf);store64(rec+40,bbytes);
                 store64(rec+48,root);store64(rec+56,col_on);
                 store64(rec+64,minx);store64(rec+72,miny);store64(rec+80,minz);
                 store64(rec+88,maxx);store64(rec+96,maxy);store64(rec+104,maxz);
+                store64(rec+112,comp_count);store64(rec+120,comp_pts);
                 if !cg_push(bodies,rec) {
                     // This record never became owned by the body list.
                     syscall(11,tbuf,tbytes,0,0,0,0);
@@ -771,6 +846,9 @@ fn puppy_mrc_build_bodies(doc,mesh) {
         }
         part=load64(part+24);
     }
+    if uf_par>0 {syscall(11,uf_par,vcount*8,0,0,0,0);}
+    if uf_stamp>0 {syscall(11,uf_stamp,vcount*8,0,0,0,0);}
+    if comp_rep>0 {syscall(11,comp_rep,vcount*8,0,0,0,0);}
     syscall(11,vbuf,vcount*24,0,0,0,0);
     if cg_error {puppy_mrc_free_bodies(bodies);return 0;}
     return bodies;
@@ -1573,77 +1651,110 @@ fn puppy_mrc_check_physical_contact(data,bodies,max_gap_nm,issues,floating_rows)
     return floating_cnt;
 }
 
+fn puppy_mrc_str_hash(s) {
+    let n=m_len(s);let h=5381;let i=0;
+    while i<n {h=((h<<5)+h+load8(s+i))&0x7fffffff;i=i+1;}
+    return h&255;
+}
+
+fn puppy_mrc_id_lookup(buckets,id) {
+    let e=load64(buckets+puppy_mrc_str_hash(id)*8);
+    while e {
+        if m_eq(load64(e),id) {return load64(e+8);}
+        e=load64(e+16);
+    }
+    return -1;
+}
+
 fn puppy_mrc_check_support(data,mech,asm_id,require_phys,issues) {
     let instances=j_get(data,"instances");
-    let grounded=cg_array();
     let all_ids=cg_array();
     let inst=pc_first(instances);
     while inst {
-        let id=j_string(inst,"id");
         cg_push(all_ids,inst);
-        if j_value(j_get(inst,"grounded")) {cg_push(grounded,id);}
         inst=load64(inst+24);
+    }
+    let n=cg_count(all_ids);
+    if !n {return 0;}
+    let buckets=m_take(256*8);gui__zero(buckets,256*8);
+    let seen=m_take(n);gui__zero(seen,n);
+    let queue=m_take(n*8);let qhead=0;let qtail=0;
+    let i=0;
+    while i<n {
+        let row=cg_at(all_ids,i);let id=j_string(row,"id");
+        let h=puppy_mrc_str_hash(id);
+        let e=m_take(24);
+        store64(e,id);store64(e+8,i);store64(e+16,load64(buckets+h*8));
+        store64(buckets+h*8,e);
+        if j_value(j_get(row,"grounded")) {
+            store8(seen+i,1);store64(queue+qtail*8,i);qtail=qtail+1;
+        }
+        i=i+1;
     }
     let wm=pc_first(j_get(data,"mates"));
     while wm {
         let ia=j_string(j_get(wm,"a"),"instanceId");
         let ib=j_string(j_get(wm,"b"),"instanceId");
-        if !m_len(ia) && m_len(ib) {cg_push(grounded,ib);}
-        else if !m_len(ib) && m_len(ia) {cg_push(grounded,ia);}
+        let gid="";
+        if !m_len(ia) && m_len(ib) {gid=ib;}
+        else if !m_len(ib) && m_len(ia) {gid=ia;}
+        if m_len(gid) {
+            let idx=puppy_mrc_id_lookup(buckets,gid);
+            if idx>=0 && !load8(seen+idx) {
+                store8(seen+idx,1);store64(queue+qtail*8,idx);qtail=qtail+1;
+            }
+        }
         wm=load64(wm+24);
     }
-    if cg_count(grounded)==0 {return 0;}
-    // BFS over assembly mates (unless requirePhysicalConnections is enabled) and declared connections
-    let changed=1;
-    while changed {
-        changed=0;
-        if !require_phys {
-            let m=pc_first(j_get(data,"mates"));
-            while m {
-                let ia=j_string(j_get(m,"a"),"instanceId");
-                let ib=j_string(j_get(m,"b"),"instanceId");
-                if m_len(ia) && m_len(ib) {
-                    let ha=0;let hb=0;let k=0;
-                    while k<cg_count(grounded) {
-                        if m_eq(cg_at(grounded,k),ia) {ha=1;}
-                        if m_eq(cg_at(grounded,k),ib) {hb=1;}
-                        k=k+1;
-                    }
-                    if ha && !hb {cg_push(grounded,ib);changed=1;}
-                    else if hb && !ha {cg_push(grounded,ia);changed=1;}
+    if !qtail {return 0;}
+    // Build adjacency lists once for O(V+E) BFS.
+    let adj=m_take(n*8);gui__zero(adj,n*8);
+    if !require_phys {
+        let m=pc_first(j_get(data,"mates"));
+        while m {
+            let ia=j_string(j_get(m,"a"),"instanceId");
+            let ib=j_string(j_get(m,"b"),"instanceId");
+            if m_len(ia) && m_len(ib) {
+                let a=puppy_mrc_id_lookup(buckets,ia);let b=puppy_mrc_id_lookup(buckets,ib);
+                if a>=0 && b>=0 && a!=b {
+                    let ea=m_take(16);store64(ea,b);store64(ea+8,load64(adj+a*8));store64(adj+a*8,ea);
+                    let eb=m_take(16);store64(eb,a);store64(eb+8,load64(adj+b*8));store64(adj+b*8,eb);
                 }
-                m=load64(m+24);
             }
-        }
-        if mech {
-            let c=pc_first(j_get(mech,"connections"));
-            while c {
-                if (!m_len(asm_id) || m_eq(j_string(c,"assemblyId"),asm_id)) && !m_eq(j_string(c,"kind"),"cable") {
-                    let ia=j_string(j_get(c,"a"),"instanceId");
-                    let ib=j_string(j_get(c,"b"),"instanceId");
-                    let ha=0;let hb=0;let k=0;
-                    while k<cg_count(grounded) {
-                        if m_eq(cg_at(grounded,k),ia) {ha=1;}
-                        if m_eq(cg_at(grounded,k),ib) {hb=1;}
-                        k=k+1;
-                    }
-                    if ha && !hb {cg_push(grounded,ib);changed=1;}
-                    else if hb && !ha {cg_push(grounded,ia);changed=1;}
-                }
-                c=load64(c+24);
-            }
+            m=load64(m+24);
         }
     }
-    let errs=0;let i=0;
-    while i<cg_count(all_ids) {
-        let row=cg_at(all_ids,i);
-        let id=j_string(row,"id");
-        let col_on=puppy_instance_collision_enabled(row);
-        if col_on {
-            let found=0;let k=0;
-            while k<cg_count(grounded) {if m_eq(cg_at(grounded,k),id) {found=1;}k=k+1;}
-            if !found {
-                let nm=j_string(row,"name");if !m_len(nm) {nm=id;}
+    if mech {
+        let c=pc_first(j_get(mech,"connections"));
+        while c {
+            if (!m_len(asm_id) || m_eq(j_string(c,"assemblyId"),asm_id)) && !m_eq(j_string(c,"kind"),"cable") {
+                let a=puppy_mrc_id_lookup(buckets,j_string(j_get(c,"a"),"instanceId"));
+                let b=puppy_mrc_id_lookup(buckets,j_string(j_get(c,"b"),"instanceId"));
+                if a>=0 && b>=0 && a!=b {
+                    let ea=m_take(16);store64(ea,b);store64(ea+8,load64(adj+a*8));store64(adj+a*8,ea);
+                    let eb=m_take(16);store64(eb,a);store64(eb+8,load64(adj+b*8));store64(adj+b*8,eb);
+                }
+            }
+            c=load64(c+24);
+        }
+    }
+    while qhead<qtail {
+        let u=load64(queue+qhead*8);qhead=qhead+1;
+        let edge=load64(adj+u*8);
+        while edge {
+            let v=load64(edge);
+            if !load8(seen+v) {
+                store8(seen+v,1);store64(queue+qtail*8,v);qtail=qtail+1;
+            }
+            edge=load64(edge+8);
+        }
+    }
+    let errs=0;i=0;
+    while i<n {
+        if !load8(seen+i) {
+            let row=cg_at(all_ids,i);
+            if puppy_instance_collision_enabled(row) {
+                let nm=j_string(row,"name");if !m_len(nm) {nm=j_string(row,"id");}
                 puppy_mrc_add_issue(issues,"error","unsupported_part",
                     m_cat(nm," has no grounded mechanical connection or mate path"),"",nm,"");
                 errs=errs+1;
@@ -2458,11 +2569,36 @@ fn puppy_mrc_build_graph(data,mech,asm_id,conn_rows,issues,rules,req_phys) {
     return g;
 }
 
+fn puppy_mrc_req_cache_clear(req_cache) {
+    if !req_cache {return 0;}
+    let off=8;
+    while off<=48 {
+        let snap=load64(req_cache+off);
+        if snap {puppy_drop(snap);}
+        off=off+8;
+    }
+    let fbuf=load64(req_cache+96);let flen=load64(req_cache+104);
+    if fbuf>0 && flen>0 {syscall(11,fbuf,flen,0,0,0,0);}
+    gui__zero(req_cache,128);
+    return 0;
+}
+
+fn puppy_mrc_req_cache_free(req_cache) {
+    if !req_cache {return 0;}
+    puppy_mrc_req_cache_clear(req_cache);
+    syscall(11,req_cache,128,0,0,0,0);
+    return 0;
+}
+
 fn puppy_mrc_check(project,asm_wanted,sweep_joints,anim_name,samples) {
-    return puppy_mrc_run(project,asm_wanted,sweep_joints,anim_name,samples,0,0);
+    return puppy_mrc_run_cached(project,asm_wanted,sweep_joints,anim_name,samples,0,0,0,0,0);
 }
 
 fn puppy_mrc_run(project,asm_wanted,sweep_joints,anim_name,samples,policy,mesh) {
+    return puppy_mrc_run_cached(project,asm_wanted,sweep_joints,anim_name,samples,policy,mesh,0,0,0);
+}
+
+fn puppy_mrc_run_cached(project,asm_wanted,sweep_joints,anim_name,samples,policy,mesh,pre_bodies,pre_poses,req_cache) {
     let asm=puppy_mrc_find_asm(project,asm_wanted);
     let res=j_object();
     if !asm {
@@ -2497,22 +2633,26 @@ fn puppy_mrc_run(project,asm_wanted,sweep_joints,anim_name,samples,policy,mesh) 
     let conn_rows=j_array();
     let col_rows=j_array();
     let floating_rows=j_array();
-    let checked_conns=0;let passed_conns=0;let floating_cnt=0;
+    let checked_conns=0;let passed_conns=0;let floating_cnt=0;let checked_pairs=0;
     let warn_ptr=m_take(8);store64(warn_ptr,0);
     let col_hits_ptr=m_take(8);store64(col_hits_ptr,0);
 
-    let posed_doc=project;
-    if !mesh || cad_project_item(project)!=asm {
-        posed_doc=j_parse(j_encode(project));
-        cg_j_set(posed_doc,"selectedPath",pc_item_path_json(j_get(posed_doc,"items"),asm_id));
-        mesh=cad_project_mesh(posed_doc);
-    }
-    let bodies=puppy_mrc_build_bodies(posed_doc,mesh);
+    let owns_bodies=!(pre_bodies && pre_poses);
+    let bodies=pre_bodies;
+    let poses=pre_poses;
     let instances=j_get(data,"instances");
-    let poses=0;
-    if bodies && !cg_error {
-        puppy_cables_ensure_obstacles(project);
-        poses=pc_assembly_poses(data);
+    if owns_bodies {
+        let posed_doc=project;
+        if !mesh || cad_project_item(project)!=asm {
+            posed_doc=j_parse(j_encode(project));
+            cg_j_set(posed_doc,"selectedPath",pc_item_path_json(j_get(posed_doc,"items"),asm_id));
+            mesh=cad_project_mesh(posed_doc);
+        }
+        bodies=puppy_mrc_build_bodies(posed_doc,mesh);
+        if bodies && !cg_error {
+            puppy_cables_ensure_obstacles(project);
+            poses=pc_assembly_poses(data);
+        }
     }
     // Never use an absent transform as the world origin, or report a
     // successful pair scan after only a prefix of the bodies was indexed.
@@ -2522,7 +2662,7 @@ fn puppy_mrc_run(project,asm_wanted,sweep_joints,anim_name,samples,policy,mesh) 
         let detail="MRC needs one evaluated solid and pose per assembly occurrence";
         if cg_error {detail=cg_error;}
         else if mesh && m_len(j_string(mesh,"error")) {detail=j_string(mesh,"error");}
-        puppy_mrc_free_bodies(bodies);
+        if owns_bodies {puppy_mrc_free_bodies(bodies);}
         cg_begin();
         puppy_mrc_add_issue(issues,"error","missing_geometry",detail,"","","");
         cg_j_text(res,"status","failed");
@@ -2536,6 +2676,42 @@ fn puppy_mrc_run(project,asm_wanted,sweep_joints,anim_name,samples,policy,mesh) 
         return res;
     }
 
+    let cache_ok=req_cache && !pc_first(j_get(rules,"checks"));
+    let rules_key=0;let cache_hit=0;
+    if cache_ok {
+        rules_key=j_encode(rules);
+        if load64(req_cache) && load64(req_cache+8) && m_eq(load64(req_cache+8)+24,rules_key) {
+            cache_hit=1;
+        }
+    }
+    let plan=0;
+    if cache_hit {
+        issues=j_parse(load64(req_cache+16)+24);
+        conn_rows=j_parse(load64(req_cache+24)+24);
+        col_rows=j_parse(load64(req_cache+32)+24);
+        floating_rows=j_parse(load64(req_cache+40)+24);
+        j_add(res,"jointCoverage",j_parse(load64(req_cache+48)+24));
+        j_add(res,"checks",j_array());
+        checked_conns=load64(req_cache+56);
+        passed_conns=load64(req_cache+64);
+        checked_pairs=load64(req_cache+72);
+        floating_cnt=load64(req_cache+80);
+        cg_j_int(res,"cableConnections",load64(req_cache+88));
+        cg_begin();
+        plan=m_take(72);gui__zero(plan,72);
+        let n=load64(req_cache+112);
+        let rows=m_take(n*8);
+        let fbuf=load64(req_cache+96);let off=0;let fi=0;
+        while fi<n {
+            let row=m_take(n-fi);m_copy(row,fbuf+off,n-fi);
+            store64(rows+fi*8,row);off=off+n-fi;fi=fi+1;
+        }
+        store64(plan,bodies);store64(plan+8,rows);store64(plan+32,cg_array());
+        if j_get(rules,"minClearanceMm") {store64(plan+16,cg_number(j_get(rules,"minClearanceMm")));}
+        if j_get(rules,"toleranceMm") {store64(plan+24,cg_number(j_get(rules,"toleranceMm")));}
+        store64(plan+64,puppy_geo_fixed_groups(plan,data,0));
+    }else {
+    if !owns_bodies {puppy_cables_ensure_obstacles(project);}
     // 1. Check all declared mechanical connections (MRC-L + MRC-P probes)
     if mech {
         let c=pc_first(j_get(mech,"connections"));
@@ -2813,8 +2989,7 @@ fn puppy_mrc_run(project,asm_wanted,sweep_joints,anim_name,samples,policy,mesh) 
 
     // 3. Pair policy, exact static mesh intersections and tolerance stack.
     cg_begin();
-    let plan=puppy_geo_plan(bodies,mech,asm_id,rules,data);
-    let checked_pairs=0;
+    plan=puppy_geo_plan(bodies,mech,asm_id,rules,data);
     if cg_error || load64(plan+16)<0 || load64(plan+24)<0 {
         puppy_mrc_add_issue(issues,"error","invalid_geometry_rule","Invalid minimum clearance or tolerance","","","");
         cg_begin();store64(plan+16,0);store64(plan+24,0);
@@ -2823,6 +2998,35 @@ fn puppy_mrc_run(project,asm_wanted,sweep_joints,anim_name,samples,policy,mesh) 
     checked_pairs=puppy_geo_frame(plan,bodies,"static",issues,col_rows,1,0);
     if chk_sup && chk_phys_contact {
         floating_cnt=puppy_mrc_check_physical_contact(data,bodies,max_contact_gap_nm,issues,floating_rows);
+    }
+    if cache_ok && !cg_error {
+        puppy_mrc_req_cache_clear(req_cache);
+        let n=cg_count(bodies);
+        let flen=n*(n+1)/2;
+        let fbuf=alloc(flen);
+        if fbuf>0 {
+            let rows=load64(plan+8);let off=0;let fi=0;
+            while fi<n {
+                m_copy(fbuf+off,load64(rows+fi*8),n-fi);
+                off=off+n-fi;fi=fi+1;
+            }
+            store64(req_cache+8,puppy_snapshot(rules_key));
+            store64(req_cache+16,puppy_snapshot(j_encode(issues)));
+            store64(req_cache+24,puppy_snapshot(j_encode(conn_rows)));
+            store64(req_cache+32,puppy_snapshot(j_encode(col_rows)));
+            store64(req_cache+40,puppy_snapshot(j_encode(floating_rows)));
+            store64(req_cache+48,puppy_snapshot(j_encode(j_get(res,"jointCoverage"))));
+            store64(req_cache+56,checked_conns);
+            store64(req_cache+64,passed_conns);
+            store64(req_cache+72,checked_pairs);
+            store64(req_cache+80,floating_cnt);
+            store64(req_cache+88,j_integer(res,"cableConnections"));
+            store64(req_cache+96,fbuf);
+            store64(req_cache+104,flen);
+            store64(req_cache+112,n);
+            store64(req_cache,1);
+        }
+    }
     }
 
     // 4. Solve nominal poses and check the intervals between anchors.
@@ -2840,7 +3044,7 @@ fn puppy_mrc_run(project,asm_wanted,sweep_joints,anim_name,samples,policy,mesh) 
         }
     }
     puppy_extra_finish(plan,issues);
-    puppy_mrc_free_bodies(bodies);
+    if owns_bodies {puppy_mrc_free_bodies(bodies);}
     // Count emitted diagnostics once. Cable reach and bend failures are
     // mechanical errors but are not mesh collisions.
     let col_hits=cg_j_count(col_rows);let gaps=0;
@@ -2871,8 +3075,10 @@ fn puppy_mrc_run(project,asm_wanted,sweep_joints,anim_name,samples,policy,mesh) 
     j_add(res,"collisions",col_rows);
     j_add(res,"floating",floating_rows);
     j_add(res,"rules",j_parse(j_encode(rules)));
-    j_add(res,"jointTypes",puppy_mrc_collect_joint_types(mech));
-    j_add(res,"graph",puppy_mrc_build_graph(data,mech,asm_id,conn_rows,issues,rules,req_phys));
+    if !req_cache {
+        j_add(res,"jointTypes",puppy_mrc_collect_joint_types(mech));
+        j_add(res,"graph",puppy_mrc_build_graph(data,mech,asm_id,conn_rows,issues,rules,req_phys));
+    }
     return res;
 }
 

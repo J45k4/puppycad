@@ -266,7 +266,12 @@ fn puppy_lib_exec_pipe_sweep(doc,op,flags_out) {
     let jpts=j_get(op,"points");
     if !jpts || j_kind(jpts)!=3 || cg_j_count(jpts)<2 {cg_fail("add_pipe_sweep needs 'points' array with >= 2 waypoints");return 0;}
     let dia=puppy_lib_num_opt(op,"diameterMm",0);
+    if dia<=0 {dia=puppy_lib_num_opt(op,"outerDiameterMm",0);}
     if dia<=0 {cg_fail("add_pipe_sweep needs positive 'diameterMm'");return 0;}
+    let in_dia=puppy_lib_num_opt(op,"innerDiameterMm",0);
+    let wall=puppy_lib_num_opt(op,"wallMm",0);
+    if in_dia>0 && in_dia>=dia {cg_fail("add_pipe_sweep innerDiameterMm must be smaller than diameterMm");return 0;}
+    if wall>0 && wall*2>=dia {cg_fail("add_pipe_sweep wallMm must be smaller than radius");return 0;}
     let segs=j_integer(op,"segments");if segs<=0 {segs=32;}
     let bend_r=puppy_lib_num_opt(op,"bendRadiusMm",0);
     let op_str=j_string(op,"operation");if !m_len(op_str) {op_str="newBody";}
@@ -284,6 +289,8 @@ fn puppy_lib_exec_pipe_sweep(doc,op,flags_out) {
     cg_j_text(node,"name",nm);
     cg_j_text(node,"operation",op_str);
     j_add(node,"diameterMm",cg_json_number(dia));
+    if in_dia>0 {j_add(node,"innerDiameterMm",cg_json_number(in_dia));}
+    else if wall>0 {j_add(node,"wallMm",cg_json_number(wall));}
     cg_j_int(node,"segments",segs);
     if bend_r>0 {j_add(node,"bendRadiusMm",cg_json_number(bend_r));}
     let pts_out=j_array();

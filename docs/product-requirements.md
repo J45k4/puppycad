@@ -94,6 +94,9 @@ option. The live RPC command is `check_requirements` with a `requirements` objec
 | `electricSlide` | `target`, `axis`, `rangeMm`, `motor`, `motorPartNumber`, `control`, `powerPath` | The specified switch and motor have an installed power path. The commanded stroke and return must work, including a check for interference between poses. |
 | `mechanical` | None | MRC and any requested sweeps or named checks have zero errors, at most `maxWarnings` warnings (default 0), at least `minConnections` checked connections (default 0), and full coverage of instance pairs. Support, physical contact and BOM checks must be enabled. |
 | `bomUsage` | None | The BOM is nonempty, every quantity is allocated and the links resolve. Optional positive integer `minLines` and `minQuantity` protect against a shrinking bill. |
+| `mass` | None | Every BOM unit has a known mass with zero quantity mismatches (`massComplete: true`). Optional `maxMassKg`, `minMassKg`, `centerOfMassBoundsMm` (`minMm`, `maxMm`), and `requireLocated` enforce weight and center-of-gravity budgets. |
+| `structural` | None | Spaceframe beam FEA converges (`beam_fea`). Optional `minTorsionalStiffnessNmPerDeg`, `minSafetyFactor`, `minBucklingFactor`, `maxDisplacementMm`, `snapMm`, and explicit `model` enforce chassis stiffness and strength targets. |
+| `aero` | None | Aerodynamic analysis succeeds (`aero`). Optional `maxFrontalAreaM2`, `maxCdA`, `maxWhPerKm`, `speedKmh`, `cd`, `massKg`, `batteryKwh`, `crr`, and `runCfd` (`nx`, `ny`, `nz`, `steps`) enforce drag and EV efficiency targets. |
 
 The checker rejects empty rule lists, duplicate IDs, unknown rule types and
 misspelled fields. A missing or ambiguous assembly fails the check. Version 1
@@ -340,6 +343,44 @@ instances. Routes need destinations. Connections and inserts also need
 A connection's fastener must match the BOM part number. A `part` allocation
 must match the occurrence's part and have quantity one. Free-text notes alone
 cannot count as allocations.
+
+## Mass
+
+A `mass` rule checks the assembly's estimated and overridden mass properties
+without allowing partial totals to pass a weight target.
+
+```json
+{
+  "version": 1,
+  "assembly": "Vehicle",
+  "rules": [
+    {
+      "id": "curb.weight",
+      "type": "mass",
+      "maxMassKg": 600,
+      "requireLocated": true,
+      "centerOfMassBoundsMm": {
+        "minMm": [-500, -500, 100],
+        "maxMm": [500, 500, 900]
+      }
+    }
+  ]
+}
+```
+
+Optional fields beyond `id`, `type`, and `description`:
+
+- `maxMassKg` / `minMassKg`: positive numbers up to `1000000000` with at most six decimal places (`minMassKg <= maxMassKg`).
+- `requireLocated`: boolean requiring every mass-bearing unit to have placed closed solid geometry so `centerOfMassMm` is complete.
+- `centerOfMassBoundsMm`: `{ "minMm": [x, y, z], "maxMm": [x, y, z] }` world-coordinate bounds (in mm) for the assembly center of mass. Setting `centerOfMassBoundsMm` also requires all mass-bearing items to be located.
+
+Checks run in order:
+
+1. `bom_mass_mismatch`: BOM quantities disagree with installed occurrences.
+2. `unknown_mass`: one or more BOM units lack a valid mass override, explicit density, or known bulk material density on a manufactured closed solid (`massComplete: false`, `totalMassKg: null`). Purchased items require an explicit `massKg` or `densityKgM3` rather than inferring mass from display material.
+3. `mass_exceeded` / `mass_below_minimum`: `totalMassKg` violates `maxMassKg` or `minMassKg`.
+4. `unlocated_mass`: `requireLocated` or `centerOfMassBoundsMm` was requested, but one or more mass-bearing items lack a closed placed solid (`unlocatedMassQuantity > 0`).
+5. `center_of_mass_out_of_bounds`: `centerOfMassMm` falls outside `centerOfMassBoundsMm`.
 
 ## Regression checks
 

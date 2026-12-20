@@ -11,9 +11,6 @@ global puppy_prev_x=0;
 global puppy_prev_y=0;
 global puppy_moved=0;
 global puppy_hinge=0;
-global puppy_rim=0;
-global puppy_orbit_point=0;
-global puppy_orbit_depth=0;
 global puppy_arc=0;
 global puppy_draw_ranges=0;
 global puppy_range_bytes=0;
@@ -77,7 +74,7 @@ fn puppy_isolate(project,id) {
         message=m_cat("Isolated ",j_string(part,"name"));
     }
     if !puppy_upload(project,mesh) {return puppy_title(project,cg_error);}
-    gui__zero(puppy_pan,24);puppy_zoom=280;
+    render_orbit_fit(puppy_orbit);
     return puppy_title(project,message);
 }
 fn puppy_occurrence_click() {
@@ -90,9 +87,6 @@ fn puppy_occurrence_click() {
     puppy_click_x=puppy_start_x;puppy_click_y=puppy_start_y;return 0;
 }
 
-fn puppy_view_up(forward) {
-    return cg_v(load64(puppy_cam_basis+24),load64(puppy_cam_basis+32),load64(puppy_cam_basis+40));
-}
 fn puppy_ray_at(ray,depth) {
     let p=m_take(24);
     render_ray_point(p,load64(ray),load64(ray+8),depth);
@@ -118,7 +112,7 @@ fn puppy_fit() {
         return puppy_title(project,"PCB view fitted");
     }
     if cad_project_part(project) {puppy_part_sketch_fit();}
-    gui__zero(puppy_pan,24);puppy_zoom=280;puppy_hover_clear();
+    render_orbit_fit(puppy_orbit);puppy_hover_clear();
     return puppy_title(project,"View fitted");
 }
 // The cable solver uses one flag per occurrence. Coalesce only at draw time
@@ -326,17 +320,11 @@ fn puppy_view_press(button,x,y) {
     return 1;
 }
 fn puppy_view_anchor_camera(button,ray,hit) {
-    puppy_rim=-1;m_copy(puppy_start_basis,puppy_cam_basis,72);puppy_orbit_depth=0;
-    if !ray {return 1;}
-    if hit {
-        m_copy(puppy_orbit_point,load64(hit),24);
-        let dir=load64(ray+8);let axis=0;let k=8;
-        while k<24 {if cg_abs(load64(dir+k))>cg_abs(load64(dir+axis)) {axis=k;}k=k+8;}
-        puppy_orbit_depth=(load64(puppy_orbit_point+axis)-load64(load64(ray)+axis))*1000/load64(dir+axis);
-    }else if button==2 {
-        puppy_orbit_depth=(puppy_radius*puppy_zoom/100+2)*1000;
-        m_copy(puppy_orbit_point,puppy_ray_at(ray,puppy_orbit_depth),24);
-    }
+    let window=load64(puppy_device);
+    let w=gui_width(window);let h=gui_height(window);
+    let mode=RENDER_DRAG_ORBIT;if button==2 {mode=RENDER_DRAG_PAN;}
+    let hit_pt=0;if hit {hit_pt=load64(hit);}
+    render_orbit_begin(puppy_orbit,puppy_view,mode,puppy_start_x,puppy_start_y,hit_pt,w,h);
     return 1;
 }
 fn puppy_catalog_entry_at(parts,index) {
@@ -867,39 +855,17 @@ fn puppy_drag_hinge(x,y) {
     return puppy_title_status(puppy_cables_append_status(m_cat("Dragging hinge  ",m_cat(puppy_display_number(chosen)," deg"))));
 }
 fn puppy_view_move(x,y) {
-    if !puppy_moved && cg_abs(x-puppy_start_x)+cg_abs(y-puppy_start_y)<4 {return 1;}
-    puppy_moved=1;let dx=x-puppy_prev_x;let dy=y-puppy_prev_y;puppy_prev_x=x;puppy_prev_y=y;
     if puppy_button==1 && !puppy_pcb3d_active() {
+        if !puppy_moved && cg_abs(x-puppy_start_x)+cg_abs(y-puppy_start_y)<4 {return 1;}
+        puppy_moved=1;puppy_prev_x=x;puppy_prev_y=y;
         if puppy_planes_drag_active {return puppy_planes_drag_move(x,y);}
         if puppy_hinge {return puppy_drag_hinge(x,y);}
         if puppy_asm_drag_id {return puppy_drag_assembly(x,y);}
         return 1;
     }
     let window=load64(puppy_device);let h=gui_height(window);let w=gui_width(window);if !h || !w {return 1;}
-    if puppy_button==3 || (puppy_button==1 && puppy_pcb3d_active()) {
-        let rx=puppy_start_x-w/2;let ry=puppy_start_y-h/2;
-        if puppy_rim<0 {
-            let tangential=cg_abs(rx*dy-ry*dx);let radial=cg_abs(rx*dx+ry*dy);
-            puppy_rim=(cg_abs(rx)*100>=44*w || cg_abs(ry)*100>=44*h) && 3*tangential>4*radial;
-        }
-        if puppy_rim {
-            let end_x=x-w/2;let end_y=y-h/2;
-            let delta=pc_angle_degrees(rx*end_y-ry*end_x,rx*end_x+ry*end_y)/1000;
-            puppy_camera_roll_basis(puppy_cam_basis,puppy_start_basis,delta);
-        }else {
-            let span=h;if w<span {span=w;}
-            puppy_camera_rotate(dx*300000/span,dy*240000/span);
-        }
-        x=puppy_start_x;y=puppy_start_y;
-    }
-    if puppy_orbit_depth {
-        let ray=puppy_ray(x,y);if !ray {return 1;}
-        let point=puppy_ray_at(ray,puppy_orbit_depth);let k=0;
-        while k<24 {
-            puppy_shift_pan(k,load64(puppy_orbit_point+k)-load64(point+k));
-            k=k+8;
-        }
-    }
+    render_orbit_move(puppy_orbit,puppy_view,x,y,w,h);
+    if render_orbit_moved(puppy_orbit) {puppy_moved=1;puppy_prev_x=x;puppy_prev_y=y;}
     return 1;
 }
 fn puppy_open_context_menu(x,y,pick) {
@@ -1027,6 +993,7 @@ fn puppy_open_context_menu(x,y,pick) {
     return puppy_title(project,label);
 }
 fn puppy_view_end(commit) {
+    render_orbit_end(puppy_orbit);
     if puppy_pcb3d_active() {puppy_button=0;puppy_forget_click();return 1;}
     let menu=commit && puppy_button==3 && !puppy_moved;
     let click=commit && puppy_button==1 && !puppy_moved && puppy_pick_id && puppy_body_count>1 && !puppy_isolated;

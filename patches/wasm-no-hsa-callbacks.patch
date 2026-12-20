@@ -1,0 +1,13 @@
+--- a/hsa.flex
++++ b/hsa.flex
+@@ -208,8 +208,8 @@
+     if !hsa_ffi_ctx { hsa_status = -10003; hsa_error_text = "ffi_words_context failed"; return 0; }
+ 
+     if hsa_call("hsa_init", 0, 0, 0, 0, 0, 0) { return 0; }
+-    hsa_cb_agent = native_callback(hsa_agent_cb);
+-    hsa_cb_pool = native_callback(hsa_pool_cb);
++    hsa_cb_agent = 0;
++    hsa_cb_pool = 0;
+     if !hsa_cb_agent || !hsa_cb_pool {
+         hsa_status = -10003;
+         hsa_error_text = "HSA callbacks unavailable on this target";

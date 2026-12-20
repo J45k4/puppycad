@@ -1,0 +1,461 @@
+{
+  "schema": "puppycad/v4",
+  "version": 4,
+  "name": "Four-post test",
+  "selectedPath": [
+    2
+  ],
+  "items": [
+    {
+      "id": "part-chassis",
+      "type": "part",
+      "name": "Chassis",
+      "data": {
+        "features": [],
+        "cad": {
+          "rootNodeIds": [
+            "plane-top",
+            "sk-1",
+            "ext-1"
+          ],
+          "nodes": [
+            {
+              "id": "plane-top",
+              "type": "referencePlane",
+              "name": "Top",
+              "plane": "XY"
+            },
+            {
+              "id": "sk-1",
+              "type": "sketch",
+              "name": "Sketch 1",
+              "targetId": "plane-top",
+              "relations": [],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "rect-1",
+              "type": "sketchCornerRectangle",
+              "sketchId": "sk-1",
+              "p0": {
+                "x": -1600,
+                "y": -540
+              },
+              "p1": {
+                "x": 1600,
+                "y": 540
+              }
+            },
+            {
+              "id": "ext-1",
+              "type": "extrude",
+              "name": "Extrude 1",
+              "sketchId": "sk-1",
+              "profileId": "sk-1-profile-1",
+              "operation": "newBody",
+              "depth": 220,
+              "symmetric": true,
+              "color": "#3b82f6"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "part-wheel",
+      "type": "part",
+      "name": "Wheel",
+      "data": {
+        "features": [],
+        "cad": {
+          "rootNodeIds": [
+            "plane-top",
+            "sk-1",
+            "ext-1"
+          ],
+          "nodes": [
+            {
+              "id": "plane-top",
+              "type": "referencePlane",
+              "name": "Top",
+              "plane": "XY"
+            },
+            {
+              "id": "sk-1",
+              "type": "sketch",
+              "name": "Sketch 1",
+              "targetId": "plane-top",
+              "relations": [],
+              "variables": [],
+              "dimensions": []
+            },
+            {
+              "id": "circ-1",
+              "type": "sketchPrimitive",
+              "sketchId": "sk-1",
+              "primitive": {
+                "type": "circle",
+                "id": "circ-1",
+                "segments": 40,
+                "center": {
+                  "x": 0,
+                  "y": 0
+                },
+                "radius": 300
+              }
+            },
+            {
+              "id": "ext-1",
+              "type": "extrude",
+              "name": "Extrude 1",
+              "sketchId": "sk-1",
+              "profileId": "sk-1-profile-1",
+              "operation": "newBody",
+              "depth": 180,
+              "symmetric": true,
+              "color": "#1e2228"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "asm-1",
+      "type": "assembly",
+      "name": "Symmetric suspension bench",
+      "data": {
+        "instances": [
+          {
+            "id": "inst-chassis",
+            "name": "Body",
+            "partId": "part-chassis",
+            "transform": {
+              "translation": {
+                "x": 0,
+                "y": 0,
+                "z": 500
+              },
+              "rotation": {
+                "x": 0,
+                "y": 0,
+                "z": 0
+              }
+            }
+          },
+          {
+            "id": "wheel-FL",
+            "name": "FL",
+            "partId": "part-wheel",
+            "transform": {
+              "translation": {
+                "x": 1200,
+                "y": 750,
+                "z": 300
+              },
+              "rotation": {
+                "x": -90,
+                "y": 0,
+                "z": 0
+              }
+            }
+          },
+          {
+            "id": "wheel-FR",
+            "name": "FR",
+            "partId": "part-wheel",
+            "transform": {
+              "translation": {
+                "x": 1200,
+                "y": -750,
+                "z": 300
+              },
+              "rotation": {
+                "x": -90,
+                "y": 0,
+                "z": 0
+              }
+            }
+          },
+          {
+            "id": "wheel-RL",
+            "name": "RL",
+            "partId": "part-wheel",
+            "transform": {
+              "translation": {
+                "x": -1200,
+                "y": 750,
+                "z": 300
+              },
+              "rotation": {
+                "x": -90,
+                "y": 0,
+                "z": 0
+              }
+            }
+          },
+          {
+            "id": "wheel-RR",
+            "name": "RR",
+            "partId": "part-wheel",
+            "transform": {
+              "translation": {
+                "x": -1200,
+                "y": -750,
+                "z": 300
+              },
+              "rotation": {
+                "x": -90,
+                "y": 0,
+                "z": 0
+              }
+            }
+          }
+        ],
+        "mates": [],
+        "connectors": [],
+        "actuators": [],
+        "couplings": [],
+        "animations": [
+          {
+            "id": "test-bench",
+            "name": "Bench",
+            "mode": "physics",
+            "durationMs": 1200,
+            "fps": 30,
+            "loop": false,
+            "tracks": [],
+            "vehicle": {
+              "inputs": [
+                {
+                  "timeMs": 100
+                },
+                {
+                  "timeMs": 340,
+                  "postsMm": [
+                    45,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "timeMs": 560,
+                  "postsMm": [
+                    45,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "timeMs": 800,
+                  "postsMm": [
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "test-bump",
+            "name": "Bump",
+            "mode": "physics",
+            "durationMs": 1400,
+            "fps": 30,
+            "loop": false,
+            "tracks": [],
+            "vehicle": {
+              "speedKmh": 36,
+              "road": [
+                {
+                  "startM": 2,
+                  "lengthM": 2,
+                  "heightMm": 42
+                }
+              ]
+            }
+          },
+          {
+            "id": "test-manual",
+            "name": "Manual rig",
+            "mode": "physics",
+            "durationMs": 16000,
+            "fps": 30,
+            "loop": false,
+            "tracks": [],
+            "vehicle": {
+              "manualRig": true
+            }
+          }
+        ],
+        "vehicleDynamics": {
+          "schema": "puppycad-vehicle-1",
+          "contactModel": "envelope",
+          "defaultStudy": "Bench",
+          "parameterSource": "Synthetic symmetric reference fixture",
+          "sprungMassKg": 1200,
+          "sprungCgMm": [
+            0,
+            0,
+            500
+          ],
+          "inertiaKgM2": [
+            460,
+            1800,
+            1900
+          ],
+          "friction": 0.85,
+          "brakeFrontFraction": 0.62,
+          "dragAreaM2": 0,
+          "rollingResistance": 0,
+          "steerLimitDeg": 32,
+          "front": {
+            "wheelMm": [
+              1200,
+              750,
+              300
+            ],
+            "pivotMm": [
+              1200,
+              450,
+              300
+            ],
+            "lowerMm": [
+              1200,
+              750,
+              300
+            ],
+            "topMm": [
+              1200,
+              750,
+              850
+            ],
+            "crankMm": [
+              1200,
+              400,
+              300
+            ],
+            "steeringArmMm": [
+              -75,
+              -65,
+              0
+            ],
+            "unsprungKg": 50,
+            "wheelInertiaKgM2": 1.5,
+            "springNPerMm": 32,
+            "compressionNsPerM": 2100,
+            "reboundNsPerM": 2100,
+            "antiRollNPerMm": 12,
+            "tireNPerMm": 210,
+            "tireNsPerM": 100,
+            "slipStiffnessN": 80000,
+            "corneringNPerRad": 70000,
+            "camberNPerRad": 3000,
+            "relaxationMm": [
+              240,
+              300
+            ],
+            "treadDampingNsPerM": 2400,
+            "bumpGapMm": 70,
+            "compressionLimitMm": 105,
+            "extensionLimitMm": 75,
+            "bumpLengthMm": 50,
+            "bumpNPerMm2": 7,
+            "springEndsMm": [
+              390,
+              720
+            ],
+            "bootEndsMm": [
+              500,
+              720
+            ]
+          },
+          "rear": {
+            "wheelMm": [
+              -1200,
+              750,
+              300
+            ],
+            "pivotMm": [
+              -900,
+              600,
+              300
+            ],
+            "lowerMm": [
+              -1200,
+              600,
+              300
+            ],
+            "topMm": [
+              -1200,
+              600,
+              850
+            ],
+            "cvInnerMm": 250,
+            "cvOuterMm": 630,
+            "unsprungKg": 50,
+            "wheelInertiaKgM2": 1.5,
+            "springNPerMm": 32,
+            "compressionNsPerM": 2100,
+            "reboundNsPerM": 2100,
+            "antiRollNPerMm": 12,
+            "tireNPerMm": 210,
+            "tireNsPerM": 100,
+            "slipStiffnessN": 80000,
+            "corneringNPerRad": 70000,
+            "camberNPerRad": 3000,
+            "relaxationMm": [
+              240,
+              300
+            ],
+            "treadDampingNsPerM": 2400,
+            "bumpGapMm": 70,
+            "compressionLimitMm": 105,
+            "extensionLimitMm": 75,
+            "bumpLengthMm": 50,
+            "bumpNPerMm2": 7,
+            "springEndsMm": [
+              390,
+              720
+            ],
+            "bootEndsMm": [
+              500,
+              720
+            ]
+          },
+          "tireCenterLocalMm": [
+            0,
+            0,
+            0
+          ],
+          "bindings": {
+            "FL": {
+              "tire": [
+                "wheel-FL"
+              ]
+            },
+            "FR": {
+              "tire": [
+                "wheel-FR"
+              ]
+            },
+            "RL": {
+              "tire": [
+                "wheel-RL"
+              ]
+            },
+            "RR": {
+              "tire": [
+                "wheel-RR"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

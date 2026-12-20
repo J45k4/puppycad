@@ -67,15 +67,15 @@ fn puppy_step_show(project) {
     return puppy_title(project,m_cat(action,m_cat("   ",label)));
 }
 fn puppy_step_begin(project) {
-    let view=puppy_step_view;
-    m_copy(view,puppy_cam_basis,72);
-    store64(view+72,puppy_zoom);m_copy(view+80,puppy_pan,24);
-    store64(view+104,puppy_isolated);store64(view+112,puppy_isolated_owner);
+    let view=puppy_step_view;let off=render_orbit_state_bytes();
+    render_orbit_save(puppy_orbit,view);
+    store64(view+off,puppy_isolated);store64(view+off+8,puppy_isolated_owner);
     puppy_isolated=0;puppy_isolated_owner=0;return puppy_step_show(project);
 }
 fn puppy_step_finish(project,apply) {
     if puppy_button {puppy_view_end(0);}
-    let view=puppy_step_view;let old=load64(view+104);let owner=load64(view+112);
+    let view=puppy_step_view;let off=render_orbit_state_bytes();
+    let old=load64(view+off);let owner=load64(view+off+8);
     puppy_views_open=0;
     if apply {
         if old {puppy_drop(old);puppy_drop(owner);}
@@ -83,8 +83,7 @@ fn puppy_step_finish(project,apply) {
         puppy_push(candidate);puppy_step_clear();return puppy_title(candidate,status);
     }
     puppy_step_clear();puppy_isolated=old;puppy_isolated_owner=owner;puppy_refresh(project);
-    m_copy(puppy_cam_basis,view,72);
-    puppy_zoom=load64(view+72);m_copy(puppy_pan,view+80,24);return puppy_title(project,"STEP import cancelled");
+    render_orbit_load(puppy_orbit,view);return puppy_title(project,"STEP import cancelled");
 }
 fn puppy_step_prepare(path) {
     cg_begin();let source=puppy_read_limit(path,67108864);if !source {return cg_fail("Choose a readable STEP file up to 64 MiB");}

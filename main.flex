@@ -66,7 +66,12 @@ fn puppy_parse_capture_flags(argc,argv,start,req) {
         else if m_eq(a,"--zoom") && i+1<argc {i=i+1;cg_j_int(req,"zoom",m_number(load64(argv+i*8)));}
         else if m_eq(a,"--width") && i+1<argc {i=i+1;}
         else if m_eq(a,"--height") && i+1<argc {i=i+1;}
+        else if m_eq(a,"--hud") && i+1<argc {i=i+1;cg_j_text(req,"hud",load64(argv+i*8));}
+        else if m_eq(a,"--at") && i+1<argc {i=i+1;cg_j_int(req,"at_ms",m_number(load64(argv+i*8)));}
         else if m_eq(a,"--mrc-overlay") {j_add(req,"mrc_overlay",j_new(5,1));}
+        else if m_eq(a,"--cg-overlay") {j_add(req,"cg_overlay",j_new(5,1));}
+        else if m_eq(a,"--audit-overlay") {j_add(req,"audit_overlay",j_new(5,1));}
+        else if m_eq(a,"--stress-overlay") {j_add(req,"stress_overlay",j_new(5,1));}
         i=i+1;
     }
     return 1;
@@ -81,6 +86,10 @@ fn puppy_query_flags(args,argc,argv,start) {
         else if m_eq(arg,"--pcb") {j_add(args,"include_pcb",j_new(5,1));}
         else if m_eq(arg,"--bom") {j_add(args,"include_bom",j_new(5,1));}
         else if m_eq(arg,"--bom-usage") {j_add(args,"include_bom_usage",j_new(5,1));}
+        else if m_eq(arg,"--mass") {j_add(args,"include_mass",j_new(5,1));}
+        else if m_eq(arg,"--audit") {j_add(args,"include_audit",j_new(5,1));}
+        else if m_eq(arg,"--aero") {j_add(args,"include_aero",j_new(5,1));}
+        else if m_eq(arg,"--fea") {j_add(args,"include_fea",j_new(5,1));}
         else if m_eq(arg,"--mrc") {j_add(args,"include_mrc",j_new(5,1));}
         else if m_eq(arg,"--require-joint-specs") {j_add(args,"require_joint_specs",j_new(5,1));}
         else if m_eq(arg,"--sweep") {j_add(args,"sweep_joints",j_new(5,1));}
@@ -235,15 +244,22 @@ fn puppy_render_file(in_path,out_path,argc,argv,flag_start) {
     if !source {if cg_error {return puppy_error(cg_error);}return puppy_error("Cannot open input file");}
     let report=cad_project_inspect_source(source);
     if !report {return puppy_error(cg_error);}
-    let use_window=0;let rw=1280;let rh=800;let fi=flag_start;
+    let use_window=0;let rw=1280;let rh=800;let saw_w=0;let saw_h=0;let hud_arg="";let fi=flag_start;
     if fi<argc && load8(load64(argv+fi*8))!=45 {fi=fi+1;}
     while fi<argc {
         let fa=load64(argv+fi*8);
         if m_eq(fa,"--window") {use_window=1;}
         else if m_eq(fa,"--headless") {use_window=0;}
-        else if m_eq(fa,"--width") && fi+1<argc {fi=fi+1;rw=puppy_limit(m_number(load64(argv+fi*8)),64,4096);}
-        else if m_eq(fa,"--height") && fi+1<argc {fi=fi+1;rh=puppy_limit(m_number(load64(argv+fi*8)),64,4096);}
+        else if m_eq(fa,"--width") && fi+1<argc {fi=fi+1;rw=puppy_limit(m_number(load64(argv+fi*8)),64,4096);saw_w=1;}
+        else if m_eq(fa,"--height") && fi+1<argc {fi=fi+1;rh=puppy_limit(m_number(load64(argv+fi*8)),64,4096);saw_h=1;}
+        else if m_eq(fa,"--hud") && fi+1<argc {fi=fi+1;hud_arg=load64(argv+fi*8);}
         fi=fi+1;
+    }
+    if m_len(hud_arg) && (!saw_w || !saw_h) {
+        let hw_p=m_take(8);let hh_p=m_take(8);
+        puppy_hud_peek_dims(hud_arg,hw_p,hh_p);
+        if !saw_w {rw=load64(hw_p);}
+        if !saw_h {rh=load64(hh_p);}
     }
     puppy_setenv("PUPPYCAD_LIVE_DISABLE","1");
     puppy_headless_render=!use_window;
@@ -272,6 +288,14 @@ fn puppy_render_file(in_path,out_path,argc,argv,flag_start) {
         return 0;
     }
     let proj=puppy_project_ro();
+    if j_get(req,"hud") && m_len(j_string(req,"hud")) {
+        let resp=puppy_hud_render_still(proj,req,out_path);
+        puppy_editor_cleanup();
+        puppy_headless_render=0;
+        m_print(1,j_encode(resp));m_print(1,"\n");
+        if !j_value(j_get(resp,"ok")) {return 1;}
+        return 0;
+    }
     puppy_pcb3d_cam_sync(proj);
     if !puppy_live_apply_camera(req) {
         puppy_editor_cleanup();
@@ -279,15 +303,62 @@ fn puppy_render_file(in_path,out_path,argc,argv,flag_start) {
         return puppy_error(cg_error);
     }
     puppy_capture_apply_json(req);
+    let anim_still=j_string(req,"animation");
+    let posed_still=0;
+    if m_len(anim_still) && j_get(req,"at_ms") && proj && !cad_project_is_studio(proj) {
+        let item=cad_project_item(proj);
+        if item && m_eq(j_string(item,"type"),"assembly") {
+            let clip=puppy_motion_find_clip(j_get(item,"data"),anim_still);
+            if !clip {
+                puppy_editor_cleanup();puppy_headless_render=0;
+                return puppy_error("Animation clip not found");
+            }
+            if clip {
+                let t_ms=j_integer(req,"at_ms");
+                let posed=0;
+                if veh_is_clip(clip) {
+                    if !veh_preview(proj,clip,t_ms) {
+                        let msg="Failed to simulate the requested frame";
+                        if veh_preview_error {msg=m_slice(veh_preview_error+24,m_len(veh_preview_error+24));}
+                        puppy_editor_cleanup();puppy_headless_render=0;return puppy_error(msg);
+                    }
+                    posed_still=1;
+                }else {posed=puppy_motion_eval_project(proj,clip,t_ms,1);}
+                if posed {
+                    let pmesh=cad_project_mesh(posed);
+                    if pmesh && !j_get(pmesh,"error") {
+                        puppy_keep_camera=1;
+                        puppy_upload(posed,pmesh);
+                        puppy_keep_camera=0;
+                        posed_still=1;
+                    }
+                }
+            }
+        }
+    }
     if j_value(j_get(req,"mrc_overlay")) {
         puppy_mrc_overlay_apply(proj);
         puppy_refresh(proj);
+    }
+    if j_value(j_get(req,"audit_overlay")) {
+        puppy_sov_apply_audit(proj);
+        puppy_refresh(proj);
+    }else if j_value(j_get(req,"stress_overlay")) {
+        puppy_sov_apply_stress(proj);
+        puppy_refresh(proj);
+    }
+    if j_value(j_get(req,"cg_overlay")) {
+        puppy_sov_apply_cg(proj);
     }
     puppy_draw_frame(0);
     let shot_ok=puppy_live_capture_png(out_path);
     puppy_capture_reset_opts();
     let w=puppy_last_shot_w;let h=puppy_last_shot_h;
+    if posed_still {puppy_motion_restore_preview(proj);}
     if j_value(j_get(req,"mrc_overlay")) {puppy_mrc_overlay_clear();}
+    if j_value(j_get(req,"cg_overlay")) || j_value(j_get(req,"audit_overlay")) || j_value(j_get(req,"stress_overlay")) {
+        puppy_sov_clear();
+    }
     puppy_editor_cleanup();
     puppy_headless_render=0;
     if !shot_ok {return puppy_error("Failed to capture PNG");}
@@ -313,6 +384,7 @@ fn puppy_simulate_file(in_path,argc,argv,flag_start) {
     let item=cad_project_item(project);
     if !item || !m_eq(j_string(item,"type"),"assembly") {return puppy_error("Expected an assembly project");}
     let clip=0;
+    if !m_len(anim_name) {anim_name=j_string(j_get(j_get(item,"data"),"vehicleDynamics"),"defaultStudy");}
     if m_len(anim_name) {
         clip=puppy_motion_find_clip(j_get(item,"data"),anim_name);
         if !clip {return puppy_error(m_cat("Animation clip not found: ",anim_name));}
@@ -320,6 +392,12 @@ fn puppy_simulate_file(in_path,argc,argv,flag_start) {
     if dur_ms<0 {
         if clip {dur_ms=puppy_motion_num_ms(clip,"durationMs");}
         if dur_ms<=0 {dur_ms=1000;}
+    }
+    if veh_is_clip(clip) {
+        let req=j_object();j_add(req,"includePoses",j_new(5,1));
+        let result=veh_run(project,req,clip,dur_ms);let json=j_encode(result);
+        if !puppy_write_all(1,json,m_len(json)) {return 1;}
+        m_print(1,"\n");return !j_value(j_get(result,"ok"));
     }
     let sim=puppy_phys_create(project,clip);
     if !sim {return puppy_error("Failed to create physics simulation");}
@@ -411,6 +489,25 @@ fn puppy_project_cli(argc,argv) {
         if !puppy_query_flags(args,argc,argv,4) {return puppy_error(cg_error);}
         let response=puppy_live_cmd_query(doc,args);
         m_print(1,j_encode(response));m_print(1,"\n");
+        if !j_value(j_get(response,"ok")) {return 1;}
+        return 0;
+    }
+    if m_eq(sub,"analyze") {
+        if argc<5 {return puppy_error("Expected kind: puppycad --project FILE analyze shell_audit|section_props|beam_fea|size_opt|solid_fea|topo_opt|aero|crash|vehicle [SPEC_JSON_OR_FILE]");}
+        let kind=load64(argv+32);
+        let req=j_object();
+        if argc>=6 {
+            let spec_arg=load64(argv+40);
+            let raw_spec=spec_arg;
+            if load8(spec_arg)!=123 {raw_spec=puppy_read(spec_arg);}
+            if !raw_spec {return puppy_error(cg_error);}
+            let parsed=j_parse(raw_spec);
+            if !parsed || j_kind(parsed)!=4 {return puppy_error("Expected JSON object spec for analyze");}
+            req=parsed;
+        }
+        cg_j_set(req,"kind",j_new(2,kind));
+        let response=puppy_sim_run(doc,req);
+        let output=j_encode(response);if !puppy_write_all(1,output,m_len(output)) {return 1;}m_print(1,"\n");
         if !j_value(j_get(response,"ok")) {return 1;}
         return 0;
     }
@@ -515,7 +612,7 @@ fn puppy_project_cli(argc,argv) {
 }
 
 fn puppy_cli_usage() {
-    return "Usage: puppycad FILE.pcad | FILE.pcad.ir | FILE.json | FILE.step\n       puppycad --view-mode FILE.pcad\n       puppycad --project FILE status|inspect|query|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --validate-requirements RULES.json\n       puppycad --live [--socket PATH] status|inspect|query|check-requirements RULES.json|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--requirements RULES.json] [--socket PATH | --server URL --project SLUG]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --ir INPUT [OUTPUT.pcad.ir]\n       puppycad --pack INPUT.json|INPUT.pcad.ir OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json|OUTPUT.pcad.ir\n       puppycad --inspect FILE | --dump FILE\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]";
+    return "Usage: puppycad FILE.pcad | FILE.pcad.ir | FILE.json | FILE.step\n       puppycad --view-mode FILE.pcad\n       puppycad --project FILE status|inspect|query|analyze KIND [SPEC]|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS] [--cg-overlay|--audit-overlay|--stress-overlay]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --validate-requirements RULES.json\n       puppycad --live [--socket PATH] status|inspect|query|check-requirements RULES.json|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--requirements RULES.json] [--socket PATH | --server URL --project SLUG]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --ir INPUT [OUTPUT.pcad.ir]\n       puppycad --pack INPUT.json|INPUT.pcad.ir OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json|OUTPUT.pcad.ir\n       puppycad --inspect FILE | --dump FILE\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]";
 }
 
 fn main(argc,argv) {

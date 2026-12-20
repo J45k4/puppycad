@@ -33,10 +33,14 @@ import "pcb-placer.flex";
 import "pcb-autorouter.flex";
 import "pcb-3d.flex";
 import "bom.flex";
+import "mass-properties.flex";
 import "pcb-fab.flex";
 import "mrc.flex";
 import "mrc-viz.flex";
 import "capture-overlays.flex";
+import "capture-hud.flex";
+import "simulation.flex";
+import "sim-overlay.flex";
 
 global puppy_headless_render=0;
 global puppy_render_w=1280;
@@ -48,12 +52,10 @@ global puppy_device=0;
 global puppy_empty=0;
 global puppy_surface=0;
 global puppy_material=0;
+global puppy_orbit=0;
+global puppy_view=0;
 global puppy_center=0;
-global puppy_radius=1;
 global puppy_cam_basis=0;
-global puppy_start_basis=0;
-global puppy_zoom=280;
-global puppy_orthographic=0;
 global puppy_solved_assembly=0;
 global puppy_mesh_bounds=0;
 global puppy_active_is_part=0;
@@ -88,25 +90,25 @@ fn puppy_view_open() {
     puppy_material=render_studio_material(puppy_device);
     if !puppy_material {return 0;}
     puppy_surface=puppy_shaded_mesh();
-    puppy_center=cg_v(0,0,0);puppy_pan=cg_v(0,0,0);puppy_arc=m_take(96);puppy_orbit_point=m_take(24);puppy_asm_drag_start_pt=m_take(24);
-    puppy_cam_basis=m_take(72);puppy_start_basis=m_take(72);puppy_camera_set_angles(42000,26000,0);
+    puppy_orbit=render_orbit_init(m_take(render_orbit_bytes()),RENDER_UP_Z);
+    puppy_view=render_view_init(m_take(render_view_bytes()));
+    puppy_cam_basis=render_orbit_basis(puppy_orbit);
+    puppy_center=render_orbit_center(puppy_orbit);
+    puppy_pan=render_orbit_pan(puppy_orbit);
+    puppy_arc=m_take(96);puppy_asm_drag_start_pt=m_take(24);
     puppy_sel_face_normal=m_take(24);puppy_sel_face_point=m_take(24);
     puppy_mesh_bounds=m_take(48);puppy_part_sketch_bounds=m_take(48);
     puppy_extrusion_view_init();
     return puppy_surface && puppy_toolbar_open() && puppy_sketch_open();
 }
+fn puppy_distance() {if !puppy_orbit {return 142;}return render_orbit_distance(puppy_orbit);}
+fn puppy_radius_mm() {if !puppy_orbit {return 50;}return render_orbit_radius(puppy_orbit);}
+fn puppy_zoom_val() {if !puppy_orbit {return 280;}return render_orbit_zoom(puppy_orbit);}
+fn puppy_is_ortho() {if !puppy_orbit {return 0;}return render_orbit_ortho(puppy_orbit);}
+fn puppy_sync_view(w,h) {if !puppy_orbit || !puppy_view {return 0;}return render_orbit_sync_view(puppy_orbit,puppy_view,w,h);}
 fn puppy_frame_bounds(low,high) {
     if puppy_hinge || puppy_asm_drag_id || puppy_keep_camera {return 1;}
-    let size=0;let k=0;
-    while k<24 {
-        let a=load64(low+k);let b=load64(high+k);
-        store64(puppy_center+k,(a+b)/2000000);
-        if b-a>size {size=b-a;}
-        k=k+8;
-    }
-    puppy_radius=(size+999999)/1000000;
-    if !puppy_radius {puppy_radius=50;}
-    return 1;
+    return render_orbit_frame_bounds(puppy_orbit,low,high);
 }
 fn puppy_mesh_vertices(mesh,low,high) {
     let points=pc_first(j_get(mesh,"vertices"));
@@ -162,6 +164,8 @@ fn puppy_upload(project,mesh) {
             else if ost==1 {rgb=0xe63946;}
             else if ost==2 {rgb=0xffd11a;}
             else {rgb=0x52606d;}
+        }else if puppy_sov_color_on {
+            rgb=puppy_sov_lookup_rgb(j_string(part,"id"),j_string(part,"name"),0x52606d);
         }
         let start=corner;let id=pc_first(j_get(part,"triangles"));
         while id {
@@ -419,19 +423,19 @@ fn puppy_upload_rigid_commit(old_project,new_project) {
 fn puppy_camera_orthonormalize(basis) {return render_basis_orthonormalize(basis);}
 fn puppy_camera_roll_basis(dst,src,angle) {return render_basis_roll(dst,src,angle);}
 fn puppy_camera_set_angles(yaw,pitch,roll) {
-    render_basis_angles(puppy_cam_basis,yaw,pitch,roll);
+    render_orbit_set_angles(puppy_orbit,yaw,pitch,roll);
     puppy_hover_clear();
     return 1;
 }
 fn puppy_camera_align_normal(normal) {
-    render_basis_align_normal(puppy_cam_basis,normal);
+    render_orbit_align_normal(puppy_orbit,normal);
     puppy_hover_clear();
     return 1;
 }
 fn puppy_camera_rotate(yaw_delta,pitch_delta) {
     if !yaw_delta && !pitch_delta {return 1;}
     puppy_hover_clear();
-    return render_basis_rotate(puppy_cam_basis,yaw_delta,pitch_delta);
+    return render_orbit_rotate(puppy_orbit,yaw_delta,pitch_delta);
 }
 fn puppy_eye(distance) {
     let p=m_take(24);
@@ -441,51 +445,27 @@ fn puppy_eye(distance) {
 // Orbit, pan and cursor zoom all translate the same camera target. A tighter
 // limit in one gesture lets the picked point slip on large assemblies.
 fn puppy_shift_pan(axis,shift) {
-    let p=puppy_pan+axis;
-    store64(p,puppy_limit(load64(p)+shift,-5000000000,5000000000));
-    return 1;
+    return render_orbit_shift_pan(puppy_orbit,axis,shift);
 }
 fn puppy_zoom_wheel(dy) {
-    if !dy {return 1;}
-    let old_zoom=puppy_zoom;
-    let step=puppy_limit(puppy_zoom/8,2,1500);
-    let new_zoom=puppy_limit(puppy_zoom-dy*step,12,20000);
-    if new_zoom==old_zoom {return 1;}
-    if puppy_pointer_y>=76 && !puppy_draft && !puppy_extrusion_view_active && !puppy_sheet_scene && puppy_pan {
-        let ray=puppy_ray(puppy_pointer_x,puppy_pointer_y);
-        if ray {
-            let d0=puppy_radius*old_zoom/100+2;
-            let d1=puppy_radius*new_zoom/100+2;
-            if d0>0 && d1!=d0 {
-                let pt=puppy_ray_at(ray,d0*1000);
-                let k=0;
-                while k<24 {
-                    let focal=load64(puppy_center+k)*1000000+load64(puppy_pan+k);
-                    let off=load64(pt+k)-focal;
-                    puppy_shift_pan(k,off*(d0-d1)/d0);
-                    k=k+8;
-                }
-            }
-        }
-    }
-    puppy_zoom=new_zoom;
+    let window=load64(puppy_device);
+    let anchor=puppy_pointer_y>=76 && !puppy_draft && !puppy_extrusion_view_active && !puppy_sheet_scene;
+    render_orbit_zoom_wheel(puppy_orbit,puppy_view,dy,puppy_pointer_x,puppy_pointer_y,gui_width(window),gui_height(window),anchor);
     return 1;
 }
 fn puppy_ray(x,y) {
-    let window=load64(puppy_device);let w=gui_width(window);let h=gui_height(window);
-    let distance=puppy_radius*puppy_zoom/100+2;let eye=puppy_eye(distance);
+    let window=load64(puppy_device);
+    if !puppy_sync_view(gui_width(window),gui_height(window)) {return cg_fail(gui_error);}
     let origin=m_take(24);let direction=m_take(24);
-    if !render_unproject_ray(origin,direction,eye,puppy_center,puppy_view_up(0),puppy_pan,w,h,1900000,distance,puppy_orthographic,x,y) {
-        return cg_fail(gui_error);
-    }
+    if !render_view_unproject_ray(puppy_view,x,y,origin,direction) {return cg_fail(gui_error);}
     return cg_v(origin,direction,0);
 }
 fn puppy_face_ray(project,x,y) {
     let ray=puppy_ray(x,y);if !ray {return 0;}
     return cad_project_pick_face_in(project,load64(ray),load64(ray+8),puppy_visible_id());
 }
-fn puppy_bind_camera(camera,distance,first,last) {
-    return render_studio_bind_camera(puppy_material,camera,puppy_eye(distance),puppy_cam_basis,puppy_pan,distance,puppy_radius,puppy_orthographic,first,last);
+fn puppy_bind_camera(first,last) {
+    return render_studio_bind_view(puppy_material,puppy_view,puppy_radius_mm(),first,last);
 }
 fn puppy_finish_frame(window,do_swap) {
     return render_finish(puppy_device,do_swap);
@@ -513,10 +493,7 @@ fn puppy_draw_frame(do_swap) {
     if !puppy_sheet_scene && !puppy_reader_report && !puppy_history_rows {
         if puppy_sch_open {
             puppy_pcb3d_cam_leave();
-            let distance=puppy_radius*puppy_zoom/100+2;
-            let eye=puppy_eye(distance);
-            let camera=m_take(64);
-            if !render_camera(camera,eye,puppy_center,puppy_view_up(cg_sub(puppy_center,eye)),w,h,1900000,1,distance+puppy_radius*3+10) {return 0;}
+            if !puppy_sync_view(w,h) {return 0;}
             if !render_begin(puppy_device,0,w,h) {return 0;}
             if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
     else {render_clear_color(puppy_device,20,29,33,255);}
@@ -524,10 +501,7 @@ fn puppy_draw_frame(do_swap) {
         }
         if puppy_bom_open {
             puppy_pcb3d_cam_leave();
-            let distance=puppy_radius*puppy_zoom/100+2;
-            let eye=puppy_eye(distance);
-            let camera=m_take(64);
-            if !render_camera(camera,eye,puppy_center,puppy_view_up(cg_sub(puppy_center,eye)),w,h,1900000,1,distance+puppy_radius*3+10) {return 0;}
+            if !puppy_sync_view(w,h) {return 0;}
             if !render_begin(puppy_device,0,w,h) {return 0;}
             if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
     else {render_clear_color(puppy_device,20,29,33,255);}
@@ -535,10 +509,7 @@ fn puppy_draw_frame(do_swap) {
         }
         if puppy_mrc_open {
             puppy_pcb3d_cam_leave();
-            let distance=puppy_radius*puppy_zoom/100+2;
-            let eye=puppy_eye(distance);
-            let camera=m_take(64);
-            if !render_camera(camera,eye,puppy_center,puppy_view_up(cg_sub(puppy_center,eye)),w,h,1900000,1,distance+puppy_radius*3+10) {return 0;}
+            if !puppy_sync_view(w,h) {return 0;}
             if !render_begin(puppy_device,0,w,h) {return 0;}
             if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
     else {render_clear_color(puppy_device,20,29,33,255);}
@@ -546,10 +517,7 @@ fn puppy_draw_frame(do_swap) {
         }
         if puppy_pcb_open && !puppy_pcb_view_3d {
             puppy_pcb3d_cam_leave();
-            let distance=puppy_radius*puppy_zoom/100+2;
-            let eye=puppy_eye(distance);
-            let camera=m_take(64);
-            if !render_camera(camera,eye,puppy_center,puppy_view_up(cg_sub(puppy_center,eye)),w,h,1900000,1,distance+puppy_radius*3+10) {return 0;}
+            if !puppy_sync_view(w,h) {return 0;}
             if !render_begin(puppy_device,0,w,h) {return 0;}
             if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
     else {render_clear_color(puppy_device,20,29,33,255);}
@@ -558,14 +526,11 @@ fn puppy_draw_frame(do_swap) {
         if puppy_pcb3d_active() {
             puppy_pcb3d_cam_sync(0);
             if !puppy_pcb3d_ensure_mesh(0,0) {return 0;}
-            let distance=puppy_radius*puppy_zoom/100+2;
-            let eye=puppy_eye(distance);
-            let camera=m_take(64);
-            if !render_camera(camera,eye,puppy_center,puppy_view_up(cg_sub(puppy_center,eye)),w,h,1900000,1,distance+puppy_radius*3+10) {return 0;}
+            if !puppy_sync_view(w,h) {return 0;}
             if !render_begin(puppy_device,0,w,h) {return 0;}
             if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
     else {render_clear_color(puppy_device,20,29,33,255);}
-            if !puppy_bind_camera(camera,distance,0,0) {return 0;}
+            if !puppy_bind_camera(0,0) {return 0;}
             if puppy_capture_clean {
                 return puppy_pcb3d_draw_mesh() && puppy_finish_frame(window,do_swap);
             }
@@ -575,22 +540,22 @@ fn puppy_draw_frame(do_swap) {
         }
     }
     puppy_pcb3d_cam_leave();
-    let distance=puppy_radius*puppy_zoom/100+2;
-    let eye=puppy_eye(distance);
-    let camera=m_take(64);
-    if !render_camera(camera,eye,puppy_center,puppy_view_up(cg_sub(puppy_center,eye)),w,h,1900000,1,distance+puppy_radius*3+10) {return 0;}
+    if !puppy_sync_view(w,h) {return 0;}
+    let camera=render_view_matrix(puppy_view);
+    let eye=render_view_eye(puppy_view);
+    let distance=puppy_distance();
     if !render_begin(puppy_device,0,w,h) {return 0;}
     if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
     else {render_clear_color(puppy_device,20,29,33,255);}
     if puppy_extrusion_view_active {
-        return puppy_bind_camera(camera,distance,0,0) && puppy_extrusion_view_draw()
+        return puppy_bind_camera(0,0) && puppy_extrusion_view_draw()
             && puppy_toolbar_draw(w,h) && puppy_finish_frame(window,do_swap);
     }
     let drawn=0;
     if puppy_empty && !puppy_part_sketch_available() && !puppy_planes_available() && !puppy_drag_preview_active {drawn=1;}
     else if puppy_draft && puppy_draft_3d {
         puppy_draft_cam_ptr=camera;puppy_draft_cam_dist=distance;
-        drawn=puppy_bind_camera(camera,distance,0,0);
+        drawn=puppy_bind_camera(0,0);
         if drawn {drawn=puppy_sketch_ctx_draw_solids(0);}
         if drawn {drawn=puppy_planes_draw();}
         if drawn {drawn=puppy_sketch_ctx_draw_sketches();}
@@ -613,9 +578,10 @@ fn puppy_draw_frame(do_swap) {
                 sel_a=j_integer(control,"first");sel_b=sel_a+j_integer(control,"count");
             }
         }
-        if !puppy_bind_camera(camera,distance,sel_a,sel_b) {return 0;}
+        if !puppy_bind_camera(sel_a,sel_b) {return 0;}
         if !puppy_sec3d_apply_clip(1) {return 0;}
-        if puppy_product_view {
+        if veh_focus && veh_can_focus() {drawn=veh_draw_links();}
+        else if puppy_product_view {
             drawn=puppy_draw_occurrences() && puppy_pcb3d_draw_scene() && puppy_cables_draw() && puppy_draw_harness();
         }else if puppy_empty {drawn=puppy_draw_face_selection();}
         else if puppy_edge_kind && puppy_edge_preview_count {drawn=puppy_edge_draw_preview() && puppy_draw_face_selection();}
@@ -623,15 +589,18 @@ fn puppy_draw_frame(do_swap) {
         if !puppy_sec3d_apply_clip(0) {return 0;}
         if drawn {drawn=puppy_sec3d_draw_3d();}
         if drawn && puppy_capture_grid {drawn=puppy_capture_draw_grid();}
+        if drawn && veh_preview_scene && !veh_focus {drawn=veh_draw_pads();}
         if drawn {drawn=puppy_draw_drag_preview();}
         if drawn && puppy_capture_sketches!=0 {drawn=puppy_part_sketch_draw();}
         if drawn && puppy_capture_planes!=0 {drawn=puppy_planes_draw();}
         if drawn && puppy_mating {drawn=puppy_mate_draw_3d();}
         if drawn && puppy_edge_kind {drawn=puppy_draw_lines(puppy_edge_mesh,2);}
         if drawn && puppy_capture_dims {drawn=puppy_capture_draw_dims_3d() && puppy_capture_draw_dims_badges(w,h,eye,distance);}
+        if drawn && puppy_sov_cg_on {drawn=puppy_sov_draw_cg();}
     }
     if puppy_capture_clean {return drawn && puppy_finish_frame(window,do_swap);}
     if puppy_reader_report {return drawn && puppy_toolbar_draw(w,h) && puppy_finish_frame(window,do_swap);}
+    if veh_view {return drawn && puppy_toolbar_draw(w,h) && puppy_cube_draw() && puppy_motion_panel_draw(w,h) && puppy_finish_frame(window,do_swap);}
     if puppy_product_view || puppy_step_input {return drawn && puppy_toolbar_draw(w,h) && puppy_cube_draw() && puppy_finish_frame(window,do_swap);}
     if drawn && puppy_draft && puppy_tool==-11 && !puppy_reader_report && !puppy_line_report && !puppy_patterns && !puppy_loft_open {
         drawn=puppy_dim_overlay_draw(w,h);
@@ -659,6 +628,7 @@ fn puppy_view_close() {
     if puppy_toolbar_quad {render_material_close(puppy_toolbar_quad);puppy_toolbar_quad=0;}
     if puppy_cube_quad {render_material_close(puppy_cube_quad);puppy_cube_quad=0;}
     puppy_capture_close();
+    puppy_sov_close();
     puppy_sec3d_close();
     puppy_cables_close();
     render_mesh_close(puppy_harness_mesh);render_mesh_close(puppy_sketch_mesh);render_mesh_close(puppy_surface);render_material_close(puppy_material);

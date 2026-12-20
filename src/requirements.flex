@@ -38,6 +38,8 @@ fn puppy_req_fields(obj,kind) {
             allowed=m_eq(k,"version") || m_eq(k,"assembly") || m_eq(k,"rules");
         }else if m_eq(kind,"homePose") {
             allowed=m_eq(k,"translationMm") || m_eq(k,"rotationDeg");
+        }else if m_eq(kind,"centerOfMassBoundsMm") {
+            allowed=m_eq(k,"minMm") || m_eq(k,"maxMm");
         }else if m_eq(kind,"connectionPath") {
             allowed=m_eq(k,"id") || m_eq(k,"instances") || m_eq(k,"kinds");
         }else {
@@ -58,6 +60,18 @@ fn puppy_req_fields(obj,kind) {
                     || m_eq(k,"minCableConnections") || m_eq(k,"sweepJoints") || m_eq(k,"animation") || m_eq(k,"samples");
             }else if m_eq(kind,"bomUsage") {
                 allowed=allowed || m_eq(k,"minLines") || m_eq(k,"minQuantity");
+            }else if m_eq(kind,"mass") {
+                allowed=allowed || m_eq(k,"maxMassKg") || m_eq(k,"minMassKg")
+                    || m_eq(k,"centerOfMassBoundsMm") || m_eq(k,"requireLocated");
+            }else if m_eq(kind,"structural") {
+                allowed=allowed || m_eq(k,"minTorsionalStiffnessNmPerDeg") || m_eq(k,"minSafetyFactor")
+                    || m_eq(k,"minBucklingFactor") || m_eq(k,"maxDisplacementMm")
+                    || m_eq(k,"snapMm") || m_eq(k,"model");
+            }else if m_eq(kind,"aero") {
+                allowed=allowed || m_eq(k,"maxFrontalAreaM2") || m_eq(k,"maxCdA")
+                    || m_eq(k,"maxWhPerKm") || m_eq(k,"speedKmh") || m_eq(k,"cd")
+                    || m_eq(k,"massKg") || m_eq(k,"batteryKwh") || m_eq(k,"crr")
+                    || m_eq(k,"runCfd") || m_eq(k,"nx") || m_eq(k,"ny") || m_eq(k,"nz") || m_eq(k,"steps");
             }else if m_eq(kind,"present") {allowed=allowed || m_eq(k,"instances");}
         }
         if !allowed {return m_cat("Unknown field ",k);}
@@ -105,8 +119,9 @@ fn puppy_req_validate_paths(paths) {
 fn puppy_req_validate_rule(rule) {
     let kind=j_string(rule,"type");
     if !m_eq(kind,"present") && !m_eq(kind,"rotation") && !m_eq(kind,"electricSlide")
-        && !m_eq(kind,"mechanical") && !m_eq(kind,"bomUsage") {
-        return "Expected type present, rotation, electricSlide, mechanical or bomUsage";
+        && !m_eq(kind,"mechanical") && !m_eq(kind,"bomUsage") && !m_eq(kind,"mass")
+        && !m_eq(kind,"structural") && !m_eq(kind,"aero") {
+        return "Expected type present, rotation, electricSlide, mechanical, bomUsage, mass, structural or aero";
     }
     let error=puppy_req_fields(rule,kind);if error {return error;}
     if j_get(rule,"description") && j_kind(j_get(rule,"description"))!=2 {return "Expected a description string";}
@@ -118,6 +133,39 @@ fn puppy_req_validate_rule(rule) {
         let n=j_get(rule,"minLines");let q=j_get(rule,"minQuantity");
         if (n && (j_kind(n)!=1 || j_value(n)<1)) || (q && (j_kind(q)!=1 || j_value(q)<1)) {
             return "minLines and minQuantity must be positive integers";
+        }
+        return 0;
+    }
+    if m_eq(kind,"structural") || m_eq(kind,"aero") {
+        return 0;
+    }
+    if m_eq(kind,"mass") {
+        let max_v=j_get(rule,"maxMassKg");let min_v=j_get(rule,"minMassKg");
+        let max_s=0;let min_s=0;
+        if max_v {
+            max_s=puppy_mass_positive(max_v);
+            if !max_s {return "maxMassKg must be a positive number up to 1000000000 with at most six decimals";}
+        }
+        if min_v {
+            min_s=puppy_mass_positive(min_v);
+            if !min_s {return "minMassKg must be a positive number up to 1000000000 with at most six decimals";}
+        }
+        if max_v && min_v && min_s>max_s {return "minMassKg must not exceed maxMassKg";}
+        let req_loc=j_get(rule,"requireLocated");
+        if req_loc && j_kind(req_loc)!=5 {return "requireLocated must be boolean";}
+        let bounds=j_get(rule,"centerOfMassBoundsMm");
+        if bounds {
+            let problem=puppy_req_fields(bounds,"centerOfMassBoundsMm");if problem {return problem;}
+            let lo=m_take(24);let hi=m_take(24);
+            if !puppy_motion_read_vec3(j_get(bounds,"minMm"),lo)
+                || !puppy_motion_read_vec3(j_get(bounds,"maxMm"),hi) {
+                return "Expected centerOfMassBoundsMm with minMm and maxMm triples";
+            }
+            let k=0;
+            while k<24 {
+                if load64(lo+k)>load64(hi+k) {return "centerOfMassBoundsMm minMm must not exceed maxMm";}
+                k=k+8;
+            }
         }
         return 0;
     }
@@ -263,16 +311,15 @@ fn puppy_req_connection_path(data,bodies,conns,path,out) {
     return 1;
 }
 
-fn puppy_req_mechanical(project,asm,mesh,bodies,rule,result) {
+fn puppy_req_mechanical(project,asm,mesh,bodies,poses,req_cache,rule,result) {
     let asm_id=j_string(asm,"id");let data=j_get(asm,"data");
     let settings=puppy_mrc_rules(project);
     if !puppy_mrc_rule_bool(settings,"checkSupport",1) || !puppy_mrc_rule_bool(settings,"checkPhysicalContact",1)
         || !puppy_mrc_rule_bool(settings,"checkBom",1) {
         return puppy_req_fail(result,"disabled_check","Enable support, physical contact and BOM checks");
     }
-    // The selected assembly was already tessellated at home. MRC builds its
-    // own per-rule bodies and poses, but can read the same immutable mesh.
-    let mrc=puppy_mrc_run(project,asm_id,j_value(j_get(rule,"sweepJoints")),j_string(rule,"animation"),j_integer(rule,"samples"),rule,mesh);
+    // Reuse evaluated bodies, poses and the static MRC snapshot across rules.
+    let mrc=puppy_mrc_run_cached(project,asm_id,j_value(j_get(rule,"sweepJoints")),j_string(rule,"animation"),j_integer(rule,"samples"),rule,mesh,bodies,poses,req_cache);
     let fields=pc_first(j_parse("[\"collisionCount\",\"clearanceCount\",\"sweepSamples\",\"sweepIntervals\",\"sweepProbes\",\"sweepComplete\",\"jointCoverage\",\"cableConnections\",\"checks\"]"));
     while fields {
         let key=j_value(fields);
@@ -748,7 +795,119 @@ fn puppy_req_motion(project,original,bodies,initial,cache,rule,result) {
     return 1;
 }
 
-fn puppy_req_one(project,asm,mesh,bodies,poses,cache,problem,rule) {
+fn puppy_req_mass(project,asm,mesh,rule,result) {
+    puppy_assembly_report_begin(asm);
+    let report=puppy_mass_report(project,j_string(asm,"id"),mesh,0);
+    if cg_error || !report {
+        let msg=cg_error;if !msg {msg="Cannot evaluate mass properties";}
+        return puppy_req_fail(result,"unavailable",msg);
+    }
+    let fields=pc_first(j_parse("[\"massComplete\",\"knownMassKg\",\"totalMassKg\",\"locatedMassKg\",\"centerOfMassMm\",\"locatedCenterOfMassMm\",\"totalVolumeMm3\",\"unknownMassQuantity\",\"unlocatedMassQuantity\",\"computedMassQuantity\",\"overrideMassQuantity\",\"quantityMismatchCount\",\"excludedOccurrences\",\"suppressedOccurrences\",\"warningCount\",\"warnings\",\"byKind\",\"balance\"]"));
+    while fields {
+        let key=j_value(fields);
+        let val=j_get(report,key);
+        if val {j_add(result,key,j_parse(j_encode(val)));}
+        fields=load64(fields+24);
+    }
+    if j_get(rule,"maxMassKg") {j_add(result,"maxMassKg",j_parse(j_encode(j_get(rule,"maxMassKg"))));}
+    if j_get(rule,"minMassKg") {j_add(result,"minMassKg",j_parse(j_encode(j_get(rule,"minMassKg"))));}
+    if j_get(rule,"centerOfMassBoundsMm") {j_add(result,"centerOfMassBoundsMm",j_parse(j_encode(j_get(rule,"centerOfMassBoundsMm"))));}
+    if j_integer(report,"quantityMismatchCount")>0 {
+        return puppy_req_fail(result,"bom_mass_mismatch","Resolve BOM and occurrence quantity mismatches before checking mass");
+    }
+    if !j_value(j_get(report,"massComplete")) {
+        return puppy_req_fail(result,"unknown_mass","Resolve all unknown-mass items before checking mass limits");
+    }
+    let total_scaled=puppy_mass_positive(j_get(report,"totalMassKg"));
+    if j_get(rule,"maxMassKg") && (!total_scaled || total_scaled>puppy_mass_positive(j_get(rule,"maxMassKg"))) {
+        return puppy_req_fail(result,"mass_exceeded","Total mass exceeds maxMassKg");
+    }
+    if j_get(rule,"minMassKg") && total_scaled<puppy_mass_positive(j_get(rule,"minMassKg")) {
+        return puppy_req_fail(result,"mass_below_minimum","Total mass is below minMassKg");
+    }
+    let bounds=j_get(rule,"centerOfMassBoundsMm");
+    if bounds || j_value(j_get(rule,"requireLocated")) {
+        let cg=j_get(report,"centerOfMassMm");
+        let pt=m_take(24);
+        if !cg || j_kind(cg)!=3 || !puppy_motion_read_vec3(cg,pt) {
+            return puppy_req_fail(result,"unlocated_mass","Assign placed geometry to all mass-bearing items to compute center of mass");
+        }
+        if bounds {
+            let lo=m_take(24);let hi=m_take(24);
+            puppy_motion_read_vec3(j_get(bounds,"minMm"),lo);
+            puppy_motion_read_vec3(j_get(bounds,"maxMm"),hi);
+            let k=0;
+            while k<24 {
+                if load64(pt+k)<load64(lo+k) || load64(pt+k)>load64(hi+k) {
+                    return puppy_req_fail(result,"center_of_mass_out_of_bounds","Center of mass is outside centerOfMassBoundsMm");
+                }
+                k=k+8;
+            }
+        }
+    }
+    return 1;
+}
+
+fn puppy_req_structural(project,asm,rule,result) {
+    let req=j_parse(j_encode(rule));
+    cg_j_set(req,"kind",j_new(2,"beam_fea"));
+    if asm {cg_j_text(req,"assembly",j_string(asm,"id"));}
+    let rep=puppy_sim_run(project,req);
+    j_add(result,"analysis",rep);
+    if !j_value(j_get(rep,"ok")) || !j_value(j_get(rep,"converged")) {
+        return puppy_req_fail(result,"fea_failed","Spaceframe FEA did not converge");
+    }
+    if j_get(rule,"minTorsionalStiffnessNmPerDeg") {
+        let need=puppy_sim_num(rule,"minTorsionalStiffnessNmPerDeg",0);
+        let got=puppy_sim_num(rep,"torsionalStiffnessNmPerDeg",0);
+        if f64_lt(got,need) {return puppy_req_fail(result,"torsional_stiffness_too_low","Torsional stiffness is below minTorsionalStiffnessNmPerDeg");}
+    }
+    if j_get(rule,"minSafetyFactor") {
+        let need=puppy_sim_num(rule,"minSafetyFactor",0);
+        let got=puppy_sim_num(rep,"minSafetyFactor",0);
+        if f64_lt(got,need) {return puppy_req_fail(result,"safety_factor_too_low","Minimum safety factor is below minSafetyFactor");}
+    }
+    if j_get(rule,"minBucklingFactor") {
+        let need=puppy_sim_num(rule,"minBucklingFactor",0);
+        let got=puppy_sim_num(rep,"minBucklingFactor",0);
+        if f64_lt(got,need) {return puppy_req_fail(result,"buckling_factor_too_low","Minimum Euler buckling factor is below minBucklingFactor");}
+    }
+    if j_get(rule,"maxDisplacementMm") {
+        let lim=puppy_sim_num(rule,"maxDisplacementMm",0);
+        let got=puppy_sim_num(rep,"maxDisplacementMm",0);
+        if f64_gt(got,lim) {return puppy_req_fail(result,"displacement_too_high","Maximum displacement exceeds maxDisplacementMm");}
+    }
+    return 1;
+}
+
+fn puppy_req_aero(project,asm,rule,result) {
+    let req=j_parse(j_encode(rule));
+    cg_j_set(req,"kind",j_new(2,"aero"));
+    if asm {cg_j_text(req,"assembly",j_string(asm,"id"));}
+    let rep=puppy_sim_run(project,req);
+    j_add(result,"analysis",rep);
+    if !j_value(j_get(rep,"ok")) {
+        return puppy_req_fail(result,"aero_failed","Aerodynamic analysis failed");
+    }
+    if j_get(rule,"maxFrontalAreaM2") {
+        let lim=puppy_sim_num(rule,"maxFrontalAreaM2",0);
+        let got=puppy_sim_num(rep,"frontalAreaM2",0);
+        if f64_gt(got,lim) {return puppy_req_fail(result,"frontal_area_too_high","Frontal area exceeds maxFrontalAreaM2");}
+    }
+    if j_get(rule,"maxCdA") {
+        let lim=puppy_sim_num(rule,"maxCdA",0);
+        let got=puppy_sim_num(rep,"cdaM2",0);
+        if f64_gt(got,lim) {return puppy_req_fail(result,"cda_too_high","CdA exceeds maxCdA");}
+    }
+    if j_get(rule,"maxWhPerKm") {
+        let lim=puppy_sim_num(rule,"maxWhPerKm",0);
+        let got=puppy_sim_num(rep,"whPerKm",0);
+        if f64_gt(got,lim) {return puppy_req_fail(result,"wh_per_km_too_high","EV consumption exceeds maxWhPerKm");}
+    }
+    return 1;
+}
+
+fn puppy_req_one(project,asm,mesh,bodies,poses,cache,req_cache,problem,rule) {
     let result=j_object();let kind=j_string(rule,"type");
     cg_j_text(result,"id",j_string(rule,"id"));cg_j_text(result,"type",kind);
     if j_get(rule,"description") {cg_j_text(result,"description",j_string(rule,"description"));}
@@ -759,7 +918,10 @@ fn puppy_req_one(project,asm,mesh,bodies,poses,cache,problem,rule) {
         j_add(result,field,j_parse(j_encode(j_get(rule,field))));
     }
     if problem {puppy_req_fail(result,"unavailable",problem);}
-    else if m_eq(kind,"mechanical") {ok=puppy_req_mechanical(project,asm,mesh,bodies,rule,result);}
+    else if m_eq(kind,"mechanical") {ok=puppy_req_mechanical(project,asm,mesh,bodies,poses,req_cache,rule,result);}
+    else if m_eq(kind,"mass") {ok=puppy_req_mass(project,asm,mesh,rule,result);}
+    else if m_eq(kind,"structural") {ok=puppy_req_structural(project,asm,rule,result);}
+    else if m_eq(kind,"aero") {ok=puppy_req_aero(project,asm,rule,result);}
     else if m_eq(kind,"bomUsage") {
         puppy_assembly_report_begin(asm);
         let usage=puppy_bom_usage(project,asm);
@@ -821,16 +983,19 @@ fn puppy_check_requirements(doc,spec) {
             cache=puppy_req_link_cache(j_get(asm,"data"),poses);
         }
     }
+    let req_cache=alloc(128);
+    if req_cache>0 {gui__zero(req_cache,128);}else {req_cache=0;}
     let rule=pc_first(j_get(spec,"rules"));let results=j_array();let failed=0;let passed=0;
     while rule {
         let mark=m_mark();cg_begin();
-        let row=puppy_req_one(project,asm,mesh,bodies,poses,cache,problem,rule);
+        let row=puppy_req_one(project,asm,mesh,bodies,poses,cache,req_cache,problem,rule);
         // Keep only the compact evidence, never the temporary project or meshes.
         let saved=puppy_snapshot(j_encode(row));m_reset(mark);cg_begin();
         let result=j_parse(saved+24);puppy_drop(saved);
         if j_value(j_get(result,"passed")) {passed=passed+1;}else {failed=failed+1;}
         j_add(results,0,result);rule=load64(rule+24);
     }
+    if req_cache {puppy_mrc_req_cache_free(req_cache);}
     puppy_mrc_free_bodies(bodies);
     let status="passed";if failed {status="failed";}
     cg_j_text(out,"status",status);j_add(out,"passed",j_new(5,!failed));

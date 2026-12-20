@@ -52,3 +52,36 @@ fn test_standard_hardware_showcase_and_bom() {
     live_capture(live_output("cad-lib-showcase.png"),"{\"yaw\":35,\"pitch\":25,\"fit\":true}");
     return 0;
 }
+
+fn test_hollow_pipe_sweep_volume_and_errors() {
+    live_open(tc_path("hollow_pipe.pcad"));
+    let starter_id=j_string(tc_row(live_doc(),"items",0),"id");
+    let del_op=tc_json("{\"op\":\"delete_item\"}");
+    cg_j_text(del_op,"target",starter_id);
+    let setup=tc_json("{\"ops\":[{\"op\":\"create_part\",\"name\":\"StraightTube\",\"material\":\"aluminum\"}],\"save\":true}");
+    j_add(j_get(setup,"ops"),0,del_op);
+    j_add(j_get(setup,"ops"),0,tc_json("{\"op\":\"open_item\",\"target\":\"StraightTube\"}"));
+    j_add(j_get(setup,"ops"),0,tc_json("{\"op\":\"add_pipe_sweep\",\"part\":\"StraightTube\",\"name\":\"Tube50\",\"diameterMm\":50,\"wallMm\":2.5,\"segments\":24,\"points\":[[0,0,0],[100,0,0]]}"));
+    live_ok(live_call("cad_apply",setup));
+    let mp=j_get(live_query("{\"include_mass\":true}"),"massProperties");
+    ft_eq(j_integer(mp,"warningCount"),0,"straight hollow tube warnings");
+    let vol=tc_num(j_get(mp,"totalVolumeMm3"));
+    // 24-gon annular area * 100 mm: 0.5*24*sin(pi/12)*(25^2 - 22.5^2)*100 ~= 36,881.75 mm3
+    ft_gt(vol,36500000000,"straight hollow tube volume lower");
+    ft_lt(vol,37400000000,"straight hollow tube volume upper");
+
+    live_apply("{\"ops\":[{\"op\":\"create_part\",\"name\":\"BentTube\",\"material\":\"aluminum\"},{\"op\":\"open_item\",\"target\":\"BentTube\"},{\"op\":\"add_pipe_sweep\",\"part\":\"BentTube\",\"name\":\"Bend40\",\"diameterMm\":40,\"innerDiameterMm\":34,\"bendRadiusMm\":25,\"segments\":20,\"points\":[[0,0,0],[80,0,0],[80,80,0]]}],\"save\":true}");
+    let bq=live_query("{\"include_mass\":true}");
+    let bmp=j_get(bq,"massProperties");
+    ft_eq(j_integer(bmp,"warningCount"),0,"bent hollow tube warnings");
+    let bvol=tc_num(j_get(tc_one(j_get(bmp,"lines"),"name","BentTube"),"volumeMm3"));
+    // Solid cylinder of dia 40 and length ~160 mm is ~201,000 mm3; hollow ID 34 is ~28% of solid (~51,274 mm3).
+    ft_gt(bvol,40000000000,"bent hollow tube volume lower");
+    ft_lt(bvol,60000000000,"bent hollow tube volume upper");
+
+    let e1=rpc_tool(live_client,"cad_apply",tc_json("{\"ops\":[{\"op\":\"add_pipe_sweep\",\"part\":\"StraightTube\",\"diameterMm\":40,\"wallMm\":20,\"points\":[[0,0,0],[50,0,0]]}]}"));
+    ft_ok(j_value(j_get(e1,"isError")),"wallMm >= radius fails");
+    let e2=rpc_tool(live_client,"cad_apply",tc_json("{\"ops\":[{\"op\":\"add_pipe_sweep\",\"part\":\"StraightTube\",\"diameterMm\":40,\"innerDiameterMm\":40,\"points\":[[0,0,0],[50,0,0]]}]}"));
+    ft_ok(j_value(j_get(e2,"isError")),"innerDiameterMm >= diameterMm fails");
+    return 0;
+}

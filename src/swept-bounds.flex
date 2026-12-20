@@ -10,6 +10,61 @@ import "swept-orbits.flex";
 // other triangles it occurs at a vertex or inside a projected edge. Retain
 // nm precision on small running fits. Beyond 1 m use micrometres to keep
 // the squared lengths of edges (up to 2 m per component) in signed i64.
+global puppy_path_rc_on=0;
+global puppy_path_rc_buckets=0;
+global puppy_path_rc_bytes=0;
+
+fn puppy_path_rc_begin() {
+    puppy_path_rc_on=1;
+    puppy_path_rc_buckets=0;
+    puppy_path_rc_bytes=0;
+    return 0;
+}
+
+fn puppy_path_rc_end() {
+    puppy_path_rc_on=0;
+    puppy_path_rc_buckets=0;
+    puppy_path_rc_bytes=0;
+    return 0;
+}
+
+fn puppy_path_rc_hash(body,origin,axis_key) {
+    let h=(body>>4)^(origin>>3)^(axis_key>>3);
+    h=h^(h>>8);
+    return h&255;
+}
+
+fn puppy_path_rc_lookup(body,origin,axis_key) {
+    if !puppy_path_rc_on || !puppy_path_rc_buckets {return 0;}
+    let entry=load64(puppy_path_rc_buckets+puppy_path_rc_hash(body,origin,axis_key)*8);
+    while entry {
+        if load64(entry)==body && load64(entry+8)==origin && load64(entry+16)==axis_key {
+            return load64(entry+24);
+        }
+        entry=load64(entry+32);
+    }
+    return 0;
+}
+
+fn puppy_path_rc_bytes_for(body) {
+    return load64(body+40)/2+load64(body+24)/9*2;
+}
+
+fn puppy_path_rc_insert(body,origin,axis_key,buf,bytes) {
+    if !puppy_path_rc_on || !buf {return 0;}
+    if !puppy_path_rc_buckets {
+        puppy_path_rc_buckets=m_take(256*8);
+        gui__zero(puppy_path_rc_buckets,256*8);
+    }
+    let idx=puppy_path_rc_hash(body,origin,axis_key);
+    let entry=m_take(40);
+    store64(entry,body);store64(entry+8,origin);store64(entry+16,axis_key);
+    store64(entry+24,buf);store64(entry+32,load64(puppy_path_rc_buckets+idx*8));
+    store64(puppy_path_rc_buckets+idx*8,entry);
+    puppy_path_rc_bytes=puppy_path_rc_bytes+bytes;
+    return buf;
+}
+
 fn puppy_path_radial_triangle(tri,origin,k,out) {
     let a=(k+8)%24;let b=(k+16)%24;
     let scale=1;let i=0;
@@ -30,13 +85,69 @@ fn puppy_path_radial_triangle(tri,origin,k,out) {
         let dot=-(x*dx+y*dy);let cross=x*dy-y*dx;
         if cross>0 {pos=1;}else if cross<0 {neg=1;}
         if dot>0 && dot<len2 {
-            let d=f64_to_i64_round(f64_div(f64_from_i64(cg_abs(cross)),f64_sqrt(f64_from_i64(len2))));
+            let sr=puppy_path_isqrt(len2);
+            let d=0;
+            if sr>=1000 {
+                if sr*sr<len2 {sr=sr+1;}
+                d=cg_abs(cross)/sr;
+            }else if len2>0 {
+                let sr10=puppy_path_isqrt(len2*1048576)+1;
+                d=cg_abs(cross)*1024/sr10;
+            }
             if d<low {low=d;}
         }
         x=u;y=v;i=i+24;
     }
     if pos!=neg {low=0;}
     store64(out,(low-3)*scale);store64(out+8,(high+3)*scale);
+    return 0;
+}
+
+fn puppy_path_aabb_cyl_separated(cb,origin,k,frame,r_lo,r_hi,z_lo,z_hi,pad) {
+    if !frame {
+        if load64(cb+64+k)>z_hi+pad || load64(cb+88+k)<z_lo-pad {return 1;}
+        let a=(k+8)%24;let b=(k+16)%24;
+        let x0=load64(cb+64+a)-load64(origin+a);let x1=load64(cb+88+a)-load64(origin+a);
+        let y0=load64(cb+64+b)-load64(origin+b);let y1=load64(cb+88+b)-load64(origin+b);
+        let dx0=0;if x0>0 {dx0=x0;}else if x1<0 {dx0=-x1;}
+        let dy0=0;if y0>0 {dy0=y0;}else if y1<0 {dy0=-y1;}
+        let dx1=cg_abs(x0);if cg_abs(x1)>dx1 {dx1=cg_abs(x1);}
+        let dy1=cg_abs(y0);if cg_abs(y1)>dy1 {dy1=cg_abs(y1);}
+        if dx1<=1000000000 && dy1<=1000000000 {
+            if puppy_path_radius(dx0,dy0)-1>r_hi+pad || puppy_path_radius(dx1,dy1)+1+pad<r_lo {return 1;}
+        }
+        return 0;
+    }
+    let rx0=load64(cb+64)-load64(origin);let rx1=load64(cb+88)-load64(origin);
+    let ry0=load64(cb+72)-load64(origin+8);let ry1=load64(cb+96)-load64(origin+8);
+    let rz0=load64(cb+80)-load64(origin+16);let rz1=load64(cb+104)-load64(origin+16);
+    if cg_abs(rx0)>5000000000 || cg_abs(rx1)>5000000000
+        || cg_abs(ry0)>5000000000 || cg_abs(ry1)>5000000000
+        || cg_abs(rz0)>5000000000 || cg_abs(rz1)>5000000000 {return 0;}
+    let lo=0;let hi=0;let c0=0;let c1=0;let a_=0;let b_=0;
+    // Z axis (row 2 of frame)
+    c0=load64(frame+48);a_=rx0*c0;b_=rx1*c0;if a_<b_ {lo=a_;hi=b_;}else {lo=b_;hi=a_;}
+    c0=load64(frame+56);a_=ry0*c0;b_=ry1*c0;if a_<b_ {lo=lo+a_;hi=hi+b_;}else {lo=lo+b_;hi=hi+a_;}
+    c0=load64(frame+64);a_=rz0*c0;b_=rz1*c0;if a_<b_ {lo=lo+a_;hi=hi+b_;}else {lo=lo+b_;hi=hi+a_;}
+    let z0=lo/100000000-2;let z1=hi/100000000+2;
+    if z0>z_hi+pad || z1<z_lo-pad {return 1;}
+    // X axis (row 0)
+    c0=load64(frame);a_=rx0*c0;b_=rx1*c0;if a_<b_ {lo=a_;hi=b_;}else {lo=b_;hi=a_;}
+    c0=load64(frame+8);a_=ry0*c0;b_=ry1*c0;if a_<b_ {lo=lo+a_;hi=hi+b_;}else {lo=lo+b_;hi=hi+a_;}
+    c0=load64(frame+16);a_=rz0*c0;b_=rz1*c0;if a_<b_ {lo=lo+a_;hi=hi+b_;}else {lo=lo+b_;hi=hi+a_;}
+    let x0=lo/100000000-2;let x1=hi/100000000+2;
+    // Y axis (row 1)
+    c0=load64(frame+24);a_=rx0*c0;b_=rx1*c0;if a_<b_ {lo=a_;hi=b_;}else {lo=b_;hi=a_;}
+    c0=load64(frame+32);a_=ry0*c0;b_=ry1*c0;if a_<b_ {lo=lo+a_;hi=hi+b_;}else {lo=lo+b_;hi=hi+a_;}
+    c0=load64(frame+40);a_=rz0*c0;b_=rz1*c0;if a_<b_ {lo=lo+a_;hi=hi+b_;}else {lo=lo+b_;hi=hi+a_;}
+    let y0=lo/100000000-2;let y1=hi/100000000+2;
+    let dx0=0;if x0>0 {dx0=x0;}else if x1<0 {dx0=-x1;}
+    let dy0=0;if y0>0 {dy0=y0;}else if y1<0 {dy0=-y1;}
+    let dx1=cg_abs(x0);if cg_abs(x1)>dx1 {dx1=cg_abs(x1);}
+    let dy1=cg_abs(y0);if cg_abs(y1)>dy1 {dy1=cg_abs(y1);}
+    if dx1<=1000000000 && dy1<=1000000000 {
+        if puppy_path_radius(dx0,dy0)-2>r_hi+pad || puppy_path_radius(dx1,dy1)+2+pad<r_lo {return 1;}
+    }
     return 0;
 }
 
@@ -170,6 +281,7 @@ fn puppy_path_radial_bvh(a,b,ia,ib,ra,rb,pad,axis) {
 fn puppy_path_nested_span(a,b,radius,pad,lo,hi,depth) {
     let op=load64(a+8);let parent=load64(op);let pivot=load64(parent+8);
     let ca=load64(a);let cb=load64(b);
+    let ra=load64(a+48);let span=ra+load64(ca+48)*32;
     let mid=lo+(hi-lo)/2;
     let travel=1+f64_to_i64_round(f64_mul(f64_from_i64(radius),pc_radians(hi-mid)));
     let mark=m_mark();
@@ -177,11 +289,18 @@ fn puppy_path_nested_span(a,b,radius,pad,lo,hi,depth) {
     let center=ca_point(t,load64(op+8));let axis=load64(op+16);
     let frame=puppy_path_axis_frame(puppy_mrc_world_dir(t,load64(axis),load64(axis+8),load64(axis+16)));
     if !frame {m_reset(mark);return 1;}
+    if puppy_path_aabb_cyl_separated(cb,center,16,frame,load64(span),load64(span+8),load64(span+16),load64(span+24),pad+travel) {
+        m_reset(mark);return 0;
+    }
     let rb=puppy_path_radial_buffer(cb,center,16,frame);
     if !rb {m_reset(mark);return 1;}
-    let candidate=puppy_path_radial_bvh(ca,cb,load64(ca+48),load64(cb+48),load64(a+48),rb,pad+travel,0);
+    let candidate=puppy_path_radial_bvh(ca,cb,load64(ca+48),load64(cb+48),ra,rb,pad+travel,0);
+    if !candidate {m_reset(mark);return 0;}
+    if depth && hi-lo>=2 && puppy_path_radial_bvh(ca,cb,load64(ca+48),load64(cb+48),ra,rb,pad,0) {
+        m_reset(mark);return 1;
+    }
     m_reset(mark);
-    if !candidate || !depth || hi-lo<2 {return candidate;}
+    if !depth || hi-lo<2 {return 1;}
     return puppy_path_nested_span(a,b,radius,pad,lo,mid,depth-1)
         || puppy_path_nested_span(a,b,radius,pad,mid,hi,depth-1);
 }
@@ -192,9 +311,18 @@ fn puppy_path_nested_candidate(a,b,limit,op,parent) {
     let outer=puppy_path_axis_frame(load64(parent+16));
     if !frame || !outer {return 1;}
     let body=load64(a);let center=load64(op+8);let pivot=load64(parent+8);
-    let ra=load64(a+48);
-    if !ra {ra=puppy_path_radial_buffer(body,center,16,frame);store64(a+48,ra);}
-    if !ra {return 1;}
+    let ra=load64(a+48);let ra_mark=0;let ra_temp=0;
+    if !ra {ra=puppy_path_rc_lookup(body,center,load64(op+16));}
+    if !ra {
+        ra_mark=m_mark();
+        ra=puppy_path_radial_buffer(body,center,16,frame);
+        let rbytes=puppy_path_rc_bytes_for(body);
+        if ra && puppy_path_rc_on && puppy_path_rc_bytes+rbytes<67108864 {
+            puppy_path_rc_insert(body,center,load64(op+16),ra,rbytes);
+        }else {ra_temp=1;}
+    }
+    if !ra {if ra_temp {m_reset(ra_mark);}return 1;}
+    store64(a+48,ra);
     let span=ra+load64(body+48)*32;
     let h=cg_abs(load64(span+16));if cg_abs(load64(span+24))>h {h=cg_abs(load64(span+24));}
     let size=puppy_path_length(load64(span+8),h,0);
@@ -202,14 +330,19 @@ fn puppy_path_nested_candidate(a,b,limit,op,parent) {
     // Outward allowance for two rounded transforms, reprojecting the axis
     // and translation at model scale. It only broadens the candidate set.
     let pad=limit+100000+(radius+limit)*(25000+12*(load64(frame+72)+load64(outer+72)))/1000000000;
-    let other=load64(b);let k=0;
+    let other=load64(b);let k=0;let miss=0;
     while k<24 {
-        if load64(other+64+k)>load64(pivot+k)+radius+pad || load64(other+88+k)<load64(pivot+k)-radius-pad {return 0;}
+        if load64(other+64+k)>load64(pivot+k)+radius+pad || load64(other+88+k)<load64(pivot+k)-radius-pad {miss=1;}
         k=k+8;
     }
-    let angle=load64(parent+24);
-    if angle>0 {return puppy_path_nested_span(a,b,radius,pad,0,angle,6);}
-    return puppy_path_nested_span(a,b,radius,pad,angle,0,6);
+    let ok=0;
+    if !miss {
+        let angle=load64(parent+24);
+        if angle>0 {ok=puppy_path_nested_span(a,b,radius,pad,0,angle,6);}
+        else {ok=puppy_path_nested_span(a,b,radius,pad,angle,0,6);}
+    }
+    if ra_temp {store64(a+48,0);m_reset(ra_mark);}
+    return ok;
 }
 
 fn puppy_path_radial_candidate(a,b,limit) {
@@ -233,10 +366,19 @@ fn puppy_path_radial_candidate(a,b,limit) {
         frame=puppy_path_axis_frame(load64(op+16));if !frame {return 1;}
         k=16;
     }
-    let ca=load64(a);let cb=load64(b);let center=load64(op+8);
-    let ra=load64(a+48);
-    if !ra {ra=puppy_path_radial_buffer(ca,center,k,frame);store64(a+48,ra);}
-    if !ra {return 1;}
+    let ca=load64(a);let cb=load64(b);let center=load64(op+8);let axis_key=load64(op+16);
+    let ra=load64(a+48);let ra_mark=0;let ra_temp=0;
+    if !ra {ra=puppy_path_rc_lookup(ca,center,axis_key);}
+    if !ra {
+        ra_mark=m_mark();
+        ra=puppy_path_radial_buffer(ca,center,k,frame);
+        let rabytes=puppy_path_rc_bytes_for(ca);
+        if ra && puppy_path_rc_on && puppy_path_rc_bytes+rabytes<67108864 {
+            puppy_path_rc_insert(ca,center,axis_key,ra,rabytes);
+        }else {ra_temp=1;}
+    }
+    if !ra {if ra_temp {m_reset(ra_mark);}return 1;}
+    if !ra_temp {store64(a+48,ra);}
     let span=ra+load64(ca+48)*32;let d=load64(span+8);
     // Rotation coefficients use six decimal places. Scale the roundoff
     // allowance with the rotating part, so a small bearing's running
@@ -253,17 +395,27 @@ fn puppy_path_radial_candidate(a,b,limit) {
         ppb=ppb+6*load64(frame+72);
     }
     let pad=limit+25+(d+limit)*ppb/1000000000;
-    d=d+pad;let i=0;
+    d=d+pad;let i=0;let miss=0;
     while i<24 {
-        if (frame || i!=k) && (load64(cb+64+i)>load64(center+i)+d || load64(cb+88+i)<load64(center+i)-d) {return 0;}
+        if (frame || i!=k) && (load64(cb+64+i)>load64(center+i)+d || load64(cb+88+i)<load64(center+i)-d) {miss=1;}
         i=i+8;
     }
+    if !miss && puppy_path_aabb_cyl_separated(cb,center,k,frame,load64(span),load64(span+8),load64(span+16),load64(span+24),pad) {miss=1;}
+    if miss {if ra_temp {m_reset(ra_mark);}return 0;}
+    let rb=puppy_path_rc_lookup(cb,center,axis_key);
+    let rbbytes=puppy_path_rc_bytes_for(cb);
+    if !ra_temp && !rb && puppy_path_rc_on && rbbytes<16777216 && puppy_path_rc_bytes+rbbytes<67108864 {
+        rb=puppy_path_radial_buffer(cb,center,k,frame);
+        if rb {puppy_path_rc_insert(cb,center,axis_key,rb,rbbytes);}
+    }
     let mark=m_mark();
-    let rb=puppy_path_radial_buffer(cb,center,k,frame);
+    if !rb {rb=puppy_path_radial_buffer(cb,center,k,frame);}
     let axis=0;
     if !frame {axis=m_take(160);store64(axis,center);store64(axis+8,k);}
     let ok=!rb || puppy_path_radial_bvh(ca,cb,load64(ca+48),load64(cb+48),ra,rb,pad,axis);
-    m_reset(mark);return ok;
+    m_reset(mark);
+    if ra_temp {m_reset(ra_mark);}
+    return ok;
 }
 
 // An axial translation cannot shrink a gap in its perpendicular plane.

@@ -9,7 +9,7 @@ fn bridge_tools(client,compat) {
     let init=rpc_init(client);
     ft_str_eq(j_value(tc_get(init,"serverInfo/name")),"puppycad-mcp","MCP initialization");
     let tools=j_get(rpc_request(client,"tools/list",0),"tools");
-    let names=tc_json("[\"cad_status\",\"cad_inspect\",\"cad_query\",\"cad_check_requirements\",\"cad_measure\",\"cad_apply\",\"cad_set_doc\",\"cad_screenshot\",\"cad_export\"]");
+    let names=tc_json("[\"cad_status\",\"cad_inspect\",\"cad_query\",\"cad_analyze\",\"cad_check_requirements\",\"cad_measure\",\"cad_apply\",\"cad_set_doc\",\"cad_screenshot\",\"cad_export\"]");
     if !compat {
         j_add(names,0,j_text("cad_record"));j_add(names,0,j_text("cad_catalog_list"));j_add(names,0,j_text("cad_catalog_open"));
     }

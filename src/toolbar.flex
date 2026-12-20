@@ -67,19 +67,26 @@ fn puppy_ui_rect(rgb,w,h,x,y,width,height,r,g,b) {
     }
     return 0;
 }
-fn puppy_toolbar_text_width(text) {
-    let shape=tf_shape(puppy_toolbar_font,text,m_len(text),0);
+fn puppy_ui_font_text_width(font,text) {
+    if !font || !text {return 0;}
+    let shape=tf_shape(font,text,m_len(text),0);
     if !shape {return 0;}
     let width=0;let i=0;
     while i<load64(shape) {width=width+load64(shape+64+i*48+16);i=i+1;}
     tf_shape_free(shape);
     return (width+63)/64;
 }
+fn puppy_toolbar_text_width(text) {
+    return puppy_ui_font_text_width(puppy_toolbar_font,text);
+}
 fn puppy_bar_text(rgb,w,x,baseline,text,right) {
     return puppy_ui_text(rgb,w,76,x,baseline,text,right);
 }
 fn puppy_ui_text(rgb,w,h,x,baseline,text,right) {
     return puppy_ui_font_text(rgb,w,h,x,baseline,text,right,puppy_toolbar_font);
+}
+fn puppy_ui_text_rgb(rgb,w,h,x,baseline,text,right,font,r,g,b) {
+    return puppy_ui_clipped_text_rgb(rgb,w,h,x,baseline,text,x,right,font,r,g,b);
 }
 fn puppy_ui_font_text(rgb,w,h,x,baseline,text,right,font) {
     return puppy_ui_tinted_text(rgb,w,h,x,baseline,text,right,font,236);
@@ -88,6 +95,10 @@ fn puppy_ui_tinted_text(rgb,w,h,x,baseline,text,right,font,tone) {
     return puppy_ui_clipped_text(rgb,w,h,x,baseline,text,x,right,font,tone);
 }
 fn puppy_ui_clipped_text(rgb,w,h,x,baseline,text,clip_left,clip_right,font,tone) {
+    return puppy_ui_clipped_text_rgb(rgb,w,h,x,baseline,text,clip_left,clip_right,font,tone,tone,tone);
+}
+fn puppy_ui_clipped_text_rgb(rgb,w,h,x,baseline,text,clip_left,clip_right,font,r,g,b) {
+    if !font || !text {return 0;}
     let shape=tf_shape(font,text,m_len(text),0);
     if !shape {return 0;}
     let i=0;let pen=x*64;
@@ -102,8 +113,10 @@ fn puppy_ui_clipped_text(rgb,w,h,x,baseline,text,clip_left,clip_right,font,tone)
                     let px=left+dx;let py=top+dy;
                     if px>=0 && px>=clip_left && px<w && px<clip_right && py>=0 && py<h {
                         let alpha=load8(load64(bitmap+16)+dy*tf_i32(bitmap+8)+dx);
-                        let dst=rgb+(py*w+px)*4;let k=0;
-                        while k<3 {store8(dst+k,(load8(dst+k)*(255-alpha)+tone*alpha)/255);k=k+1;}
+                        let dst=rgb+(py*w+px)*4;
+                        store8(dst,(load8(dst)*(255-alpha)+r*alpha)/255);
+                        store8(dst+1,(load8(dst+1)*(255-alpha)+g*alpha)/255);
+                        store8(dst+2,(load8(dst+2)*(255-alpha)+b*alpha)/255);
                     }
                     dx=dx+1;
                 }
@@ -1837,7 +1850,7 @@ fn puppy_toolbar_build(w) {
             puppy_bar_rect(rgb,w,w-390,6,80,28,45,64,67);puppy_bar_text(rgb,w,w-382,25,"History",w-310);
         }
         puppy_bar_rect(rgb,w,w-302,6,112,28,45,64,67);puppy_bar_text(rgb,w,w-294,25,"Import STEP",w-190);
-        let label="Perspective";if puppy_orthographic {label="Orthographic";}
+        let label="Perspective";if puppy_is_ortho() {label="Orthographic";}
         puppy_bar_rect(rgb,w,w-182,6,128,28,45,64,67);
         puppy_bar_text(rgb,w,w-174,25,label,w-54);
     }
@@ -2207,7 +2220,7 @@ fn puppy_compact_actions(project) {
     }
     if puppy_camera_available() {
         puppy_compact_button(rows,"Fit",74,0);
-        let projection="Orthographic";if puppy_orthographic {projection="Perspective";}
+        let projection="Orthographic";if puppy_is_ortho() {projection="Perspective";}
         puppy_compact_button(rows,projection,18,0);
     }
     if cad_project_part(project) {puppy_compact_button(rows,"History",64,0);puppy_compact_button(rows,"Dimensions",65,0);}

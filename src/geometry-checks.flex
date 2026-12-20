@@ -16,9 +16,7 @@ global GEO_HOME_ZERO=128;
 // Physical clearance is a surface distance, not a bounding-box gap. AABB tests
 // below only discard pairs that cannot violate the rule. All lengths are nm.
 fn puppy_geo_overlap(a,b,tol) {
-    return puppy_col_mesh_pair_overlap(
-        load64(a+16),load64(a+32),load64(a+48),load64(a+64),load64(a+72),load64(a+80),load64(a+88),load64(a+96),load64(a+104),
-        load64(b+16),load64(b+32),load64(b+48),load64(b+64),load64(b+72),load64(b+80),load64(b+88),load64(b+96),load64(b+104),tol);
+    return puppy_col_mesh_pair_overlap_xform(a,0,a+64,b,0,b+64,tol);
 }
 
 fn puppy_geo_near(a,b,margin) {

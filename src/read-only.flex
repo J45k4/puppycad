@@ -172,7 +172,7 @@ fn puppy_reader_event(event) {
         if key==75 || key==80 {puppy_camera_rotate(-15000,0);}else if key==78 || key==79 {puppy_camera_rotate(15000,0);}
         else if key==82 {puppy_camera_rotate(0,10000);}
         else if key==81 {puppy_camera_rotate(0,-10000);}
-        else if key==74 {puppy_zoom=280;puppy_camera_set_angles(45000,35264,0);}else {return 1;}
+        else if key==74 {render_orbit_set_zoom(puppy_orbit,280);puppy_camera_set_angles(45000,35264,0);}else {return 1;}
     }
     return 2;
 }

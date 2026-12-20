@@ -443,7 +443,7 @@ fn puppy_edge_upload_chain(chain_id,is_sketch,is_hover) {
     }
     if scount<1 {return 0;}
     if scount>512 {scount=512;}
-    let distance=puppy_radius*puppy_zoom/100+2;
+    let distance=puppy_distance();
     let h=gui_height(load64(puppy_device));if h<1 {h=640;}
     let rad_scale=2000000;let rgb=0xffa600;
     if is_hover {rad_scale=1650000;rgb=0xffb833;}
@@ -491,7 +491,7 @@ fn puppy_edge_upload_chain(chain_id,is_sketch,is_hover) {
 }
 fn puppy_edge_ray_seg_hit(a,b,origin,dir,px_tol,h,distance) {
     let out=m_take(40);
-    if !render_ray_segment_hit(a,b,origin,dir,px_tol,h,distance,puppy_orthographic,out) {return 0;}
+    if !render_ray_segment_hit(a,b,origin,dir,px_tol,h,distance,puppy_is_ortho(),out) {return 0;}
     return cg_v(load64(out),load64(out+8),cg_v(load64(out+16),load64(out+24),load64(out+32)));
 }
 fn puppy_ray_box_near(origin,dir,minx,miny,minz,maxx,maxy,maxz,pad_nm) {
@@ -525,8 +525,8 @@ fn puppy_find_visible_edge(x,y,px_tol,filter_mode) {
     let h=gui_height(load64(puppy_device));if h<1 {return -1;}
     let ray=puppy_ray(x,y);if !ray {cg_error=0;return -1;}
     let origin=load64(ray);let dir=cg_normal(load64(ray+8));if !dir {cg_error=0;return -1;}
-    let distance=puppy_radius*puppy_zoom/100+2;
-    let pad_nm=puppy_limit((distance+puppy_radius*2)*px_tol*4000/h,200000,5000000000);
+    let distance=puppy_distance();
+    let pad_nm=puppy_limit((distance+puppy_radius_mm()*2)*px_tol*4000/h,200000,5000000000);
     if puppy_hover_sbox_valid && puppy_ray_box_near(origin,dir,puppy_hover_sminx,puppy_hover_sminy,puppy_hover_sminz,puppy_hover_smaxx,puppy_hover_smaxy,puppy_hover_smaxz,pad_nm)<0 {return -1;}
     let best=-1;let best_along=0x7fffffffffffffff;let best_d2=0x7fffffffffffffff;
     let out=m_take(40);
@@ -546,7 +546,7 @@ fn puppy_find_visible_edge(x,y,px_tol,filter_mode) {
                             while j<sc {
                                 let s=puppy_hover_edge_segs+(s0+j)*32;
                                 let a=puppy_hover_verts+load64(s)*24;let b=puppy_hover_verts+load64(s+8)*24;
-                                if render_ray_segment_hit(a,b,origin,dir,px_tol,h,distance,puppy_orthographic,out) {
+                                if render_ray_segment_hit(a,b,origin,dir,px_tol,h,distance,puppy_is_ortho(),out) {
                                     let d2=load64(out);let along=load64(out+8);let p=out+16;
                                     if best<0 || along+80<best_along || (along<=best_along+80 && d2<best_d2) {
                                         if puppy_hover_vertex_visible(p,origin,dir) {
@@ -571,7 +571,7 @@ fn puppy_find_visible_edge(x,y,px_tol,filter_mode) {
         let flags=load64(puppy_hover_edge_chains+cid*64+24);
         if !filter_mode || (filter_mode==1 && (flags&1)) || (filter_mode==2 && (flags&4)) {
             let a=puppy_hover_verts+load64(s)*24;let b=puppy_hover_verts+load64(s+8)*24;
-            if render_ray_segment_hit(a,b,origin,dir,px_tol,h,distance,puppy_orthographic,out) {
+            if render_ray_segment_hit(a,b,origin,dir,px_tol,h,distance,puppy_is_ortho(),out) {
                 let d2=load64(out);let along=load64(out+8);let p=out+16;
                 if best<0 || along+80<best_along || (along<=best_along+80 && d2<best_d2) {
                     if puppy_hover_vertex_visible(p,origin,dir) {
@@ -589,7 +589,7 @@ fn puppy_find_visible_skedge(x,y,px_tol) {
     let h=gui_height(load64(puppy_device));if h<1 {return -1;}
     let ray=puppy_ray(x,y);if !ray {cg_error=0;return -1;}
     let origin=load64(ray);let dir=cg_normal(load64(ray+8));if !dir {cg_error=0;return -1;}
-    let distance=puppy_radius*puppy_zoom/100+2;
+    let distance=puppy_distance();
     let best=-1;let best_along=0x7fffffffffffffff;let best_d2=0x7fffffffffffffff;
     let i=0;
     while i<puppy_hover_skedge_count {
@@ -660,7 +660,7 @@ fn puppy_edge_select(project,x,y,ray) {
         if cad_project_part(project) && (flags&4) {
             let ref=0;
             if flags&1 {
-                let distance=puppy_radius*puppy_zoom/100+2;
+                let distance=puppy_distance();
                 let h=gui_height(load64(puppy_device));if h<1 {h=640;}
                 let tol=puppy_limit(distance*12000000/h,10000,5000000000);
                 ref=cad_project_pick_edge_in(project,load64(ray),load64(ray+8),tol,puppy_visible_id());
@@ -1375,8 +1375,8 @@ fn puppy_hover_tri_hit(origin,dir) {
 fn puppy_hover_vertex_visible(v,origin,dir) {
     if !puppy_hover_tri_count {return 1;}
     let vorigin=origin;let vdir=0;let v_along=0;
-    if puppy_orthographic {
-        let shift=(puppy_radius*puppy_zoom/100+puppy_radius*2+10)*1000;
+    if puppy_is_ortho() {
+        let shift=(puppy_distance()+puppy_radius_mm()*2+8)*1000;
         vdir=dir;v_along=shift;
         vorigin=cg_v(load64(v)-shift*load64(dir)/1000000,
                      load64(v+8)-shift*load64(dir+8)/1000000,
@@ -1398,7 +1398,7 @@ fn puppy_vertex_coords_text() {
     return m_cat(puppy_display_number(puppy_sel_vx),m_cat(", ",m_cat(puppy_display_number(puppy_sel_vy),m_cat(", ",m_cat(puppy_display_number(puppy_sel_vz)," mm")))));
 }
 fn puppy_vertex_badge_upload(p,rad_scale,selected) {
-    let distance=puppy_radius*puppy_zoom/100+2;
+    let distance=puppy_distance();
     let h=gui_height(load64(puppy_device));if h<1 {h=640;}
     let rad=puppy_limit(distance*rad_scale/h,80000,6000000);
     let inner=rad*45/100;if inner<30000 {inner=30000;}
@@ -1479,7 +1479,7 @@ fn puppy_find_visible_vertex(x,y,tol_scale,check_vis) {
     let h=gui_height(load64(puppy_device));if h<1 {return -1;}
     let ray=puppy_ray(x,y);if !ray {cg_error=0;return -1;}
     let origin=load64(ray);let dir=cg_normal(load64(ray+8));if !dir {cg_error=0;return -1;}
-    let distance=puppy_radius*puppy_zoom/100+2;
+    let distance=puppy_distance();
     let tol=puppy_limit(distance*tol_scale/h,10,500000);let limit2=tol*tol;
     let skip_solid=check_vis && puppy_hover_sbox_valid && puppy_ray_box_near(origin,dir,puppy_hover_sminx,puppy_hover_sminy,puppy_hover_sminz,puppy_hover_smaxx,puppy_hover_smaxy,puppy_hover_smaxz,tol*1000+10000)<0;
     let best=-1;

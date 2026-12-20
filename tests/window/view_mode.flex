@@ -16,6 +16,16 @@ fn view_stopped() {
     while j_value(j_get(v,"running")) && ft_proc_now_ms()<until {tc_wait(120);v=view_state();}
     ft_require(!j_value(j_get(v,"running")),"motion stopped");return v;
 }
+fn view_clear_switch_hover() {
+    ui_pointer(500,340);ui_sync(45);
+    let until=ft_proc_now_ms()+6000;let v=view_state();
+    while m_len(j_string(v,"hoveredInputId")) && ft_proc_now_ms()<until {
+        ui_sync(40);v=view_state();
+    }
+    ft_require(!m_len(j_string(v,"hoveredInputId")),"switch highlight cleared");
+    // Status precedes hit testing and drawing in each event loop iteration.
+    ui_sync(40);view_state();return 0;
+}
 fn view_control(v,mid) {return tc_one(j_get(v,"controls"),"mateId",mid);}
 fn view_document() {return j_get(tc_output(live_cmd("inspect"),0),"document");}
 fn view_end() {
@@ -140,12 +150,12 @@ fn test_opencar_switches_handles_and_window_on_open_door() {
     ffi_call(ui_x("XMoveWindow"),ui_dpy,ui_win,0,0,0,0);ui_resize(1440,900);
     let start=view_state();
     ft_require_eq(cg_j_count(j_get(start,"controls")),8,"four windows and four doors");
-    ui_click(1075,20);ui_verify("Switches view");ui_sync(210);
+    ui_click(1075,20);ui_verify("Switches view");view_clear_switch_hover();
     let up=ui_frame(0);
     view_press(817,720,"inst-1726","mate-124");
     let down=view_stopped();
     ft_str_eq(j_string(down,"hoveredInputId"),"inst-1726","stationary pointer still identifies the switch after travel");
-    ui_pointer(500,340);ui_sync(330);
+    view_clear_switch_hover();
     tc_fields(view_control(down,"mate-124"),"{\"positionMm\":-475,\"motorId\":\"inst-572\"}");
     ft_require_eq(view_moved_z(down,"inst-124"),-475000000,"the front door glass reached its stop");
     ft_require_eq(view_moved_z(down,"inst-870"),493500000,"its attached saddle followed the pane by 475 mm");
@@ -171,6 +181,18 @@ fn test_opencar_switches_handles_and_window_on_open_door() {
     let open_down=view_stopped();
     ft_require_eq(view_moved_z(open,"inst-124")-view_moved_z(open_down,"inst-124"),475000000,"glass slides on the rotated door");
     ft_require_eq(view_moved_z(open,"inst-870")-view_moved_z(open_down,"inst-870"),475000000,"saddle follows on the rotated door");
+    ui_key("s");ui_verify("Suspension");
+    ui_click(185,55);ui_verify("Speed bump");ui_click(536,735);
+    let ride=view_state();
+    tc_fields(ride,"{\"study\":\"Speed bump\",\"running\":false}");
+    ft_gt(tc_num(tc_get(ride,"vehicle/wheels/FL/strokeMm")),20000000,"car follows suspension study");
+    // Status is served just before presentation. Let the software renderer
+    // complete that frame before taking the X11 screenshot.
+    ui_sync(60);view_state();image_free(ui_frame("vehicle-ev1.png"));
+    ui_key("Escape");ui_verify("View mode");
+    let restored=view_state();
+    tc_expect(j_get(restored,"controls"),j_get(open_down,"controls"),"preserve door and window commands across suspension study");
+    ft_eq(view_moved_z(restored,"inst-124"),view_moved_z(open_down,"inst-124"),"glass returns to pose on rotated door");
     // Reselecting the authored view uses the door's new transform. The
     // original screen positions now line up with the controls again.
     ui_click(1075,20);ui_sync(280);ui_pointer(817,720);ui_sync(200);

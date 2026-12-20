@@ -160,6 +160,7 @@ fn puppy_bom_apply_sourcing(target,src) {
     if puppy_bom_val_first(src,"actuator_id","actuatorId","") {puppy_bom_set_opt_text(target,"actuator_id",aid);}
     let cid=puppy_bom_str_first(src,"component_id","componentId","");
     if puppy_bom_val_first(src,"component_id","componentId","") {puppy_bom_set_opt_text(target,"component_id",cid);}
+    if !puppy_mass_apply(target,src) {return 0;}
     return 1;
 }
 
@@ -235,8 +236,21 @@ fn puppy_bom_find_custom(doc,wanted) {
     return 0;
 }
 
+fn puppy_bom_find_instance(doc,wanted,asm_wanted) {
+    if !doc || !wanted || !m_len(wanted) {return 0;}
+    if cad_project_is_studio(doc) {
+        return pc_find(j_get(j_get(doc,"assembly"),"instances"),wanted);
+    }
+    let asm=puppy_mass_assembly(doc,asm_wanted);
+    if !asm {return 0;}
+    return puppy_live_find_instance(asm,wanted);
+}
+
 fn puppy_bom_find_target(doc,wanted,kind_hint) {
     if !doc || !wanted || !m_len(wanted) {return 0;}
+    if m_eq(kind_hint,"instance") || m_eq(kind_hint,"occurrence") {
+        return puppy_bom_find_instance(doc,wanted,"");
+    }
     if cad_project_is_studio(doc) {
         if m_eq(kind_hint,"board") || m_eq(kind_hint,"pcb") {
             let b=puppy_pcb_find_board(j_get(doc,"electrical"),wanted);
@@ -289,15 +303,22 @@ fn puppy_bom_find_target(doc,wanted,kind_hint) {
 fn puppy_bom_set_meta(doc,op) {
     let hint=j_string(op,"kind");if !m_len(hint) {hint=j_string(op,"targetKind");}
     let w=j_string(op,"target");
+    if !m_len(w) && m_len(j_string(op,"instance")) {w=j_string(op,"instance");if !m_len(hint) {hint="instance";}}
     if !m_len(w) && m_len(j_string(op,"actuator")) {w=j_string(op,"actuator");if !m_len(hint) {hint="actuator";}}
     if !m_len(w) && m_len(j_string(op,"board")) {w=j_string(op,"board");if !m_len(hint) {hint="board";}}
     if !m_len(w) && m_len(j_string(op,"component")) {w=j_string(op,"component");if !m_len(hint) {hint="component";}}
     if !m_len(w) && m_len(j_string(op,"assembly")) {w=j_string(op,"assembly");if !m_len(hint) {hint="assembly";}}
     if !m_len(w) && m_len(j_string(op,"part")) {w=j_string(op,"part");if !m_len(hint) {hint="part";}}
     if !m_len(w) {w=j_string(op,"id");}
-    if !m_len(w) {cg_fail("set_bom_meta requires target/part/actuator/board/component/id");return 0;}
+    if !m_len(w) {cg_fail("set_bom_meta requires target/instance/part/actuator/board/component/id");return 0;}
 
-    let target=puppy_bom_find_target(doc,w,hint);
+    let target=0;
+    if m_eq(hint,"instance") || m_eq(hint,"occurrence") {
+        target=puppy_bom_find_instance(doc,w,j_string(op,"assembly"));
+        if cg_error {return 0;}
+    }else {
+        target=puppy_bom_find_target(doc,w,hint);
+    }
     if !target {cg_fail(m_cat("BOM target not found: ",w));return 0;}
     if !puppy_bom_apply_sourcing(target,op) {return 0;}
     let nm=j_string(op,"name");
@@ -315,6 +336,49 @@ fn puppy_bom_set_meta(doc,op) {
     if m_len(j_string(op,"currency")) {
         let bom=puppy_bom_ensure(doc);
         cg_j_text(bom,"currency",j_string(op,"currency"));
+    }
+    return 1;
+}
+
+fn puppy_bom_set_mass(doc,op) {
+    let hint=j_string(op,"kind");if !m_len(hint) {hint=j_string(op,"targetKind");}
+    let w=j_string(op,"target");
+    if !m_len(w) && m_len(j_string(op,"instance")) {w=j_string(op,"instance");if !m_len(hint) {hint="instance";}}
+    if !m_len(w) && m_len(j_string(op,"actuator")) {w=j_string(op,"actuator");if !m_len(hint) {hint="actuator";}}
+    if !m_len(w) && m_len(j_string(op,"board")) {w=j_string(op,"board");if !m_len(hint) {hint="board";}}
+    if !m_len(w) && m_len(j_string(op,"component")) {w=j_string(op,"component");if !m_len(hint) {hint="component";}}
+    if !m_len(w) && m_len(j_string(op,"part")) {w=j_string(op,"part");if !m_len(hint) {hint="part";}}
+    if !m_len(w) {w=j_string(op,"id");}
+    if !m_len(w) {cg_fail("set_mass requires target/instance/part/actuator/board/component/id");return 0;}
+    if !j_get(op,"massKg") && !j_get(op,"densityKgM3") && !j_get(op,"material") {
+        cg_fail("set_mass requires massKg, densityKgM3, or material");return 0;
+    }
+    let asm_wanted=j_string(op,"assembly");
+    let target=0;
+    if m_eq(hint,"instance") || m_eq(hint,"occurrence") {
+        target=puppy_bom_find_instance(doc,w,asm_wanted);
+        if cg_error {return 0;}
+    }else if m_len(hint) {
+        target=puppy_bom_find_target(doc,w,hint);
+    }else {
+        let active=cad_project_item(doc);
+        if m_len(asm_wanted) {
+            target=puppy_bom_find_instance(doc,w,asm_wanted);
+            if cg_error {return 0;}
+        }else if cad_project_is_studio(doc) || m_eq(j_string(active,"type"),"assembly") {
+            let saved=cg_error;cg_error=0;
+            target=puppy_bom_find_instance(doc,w,"");
+            cg_error=saved;
+        }
+        if !target {target=puppy_bom_find_target(doc,w,"");}
+    }
+    if !target {cg_fail(m_cat("Mass target not found: ",w));return 0;}
+    if !puppy_mass_apply(target,op) {return 0;}
+    let mv=j_get(op,"material");
+    if mv {
+        if j_kind(mv)==0 || (j_kind(mv)==2 && !m_len(j_value(mv))) {puppy_j_remove(target,"material");}
+        else if j_kind(mv)==2 {cg_j_text(target,"material",j_value(mv));}
+        else {cg_fail("material must be a string or null to clear");return 0;}
     }
     return 1;
 }
@@ -623,15 +687,17 @@ fn puppy_bom_build_with_sources(project,assembly_filter,sources) {
         let part_order=cg_array();
         let inst=pc_first(j_get(j_get(target_asm,"data"),"instances"));
         while inst {
-            let pid=j_string(inst,"partId");
-            if m_len(pid) {
-                let q=j_integer(part_qty,pid);
-                if q==0 {cg_push(part_order,pid);}
-                cg_j_int(part_qty,pid,q+1);
-                let rn=j_string(inst,"name");if !m_len(rn) {rn=j_string(inst,"id");}
-                let prev=j_string(part_refs,pid);
-                if m_len(prev) {cg_j_text(part_refs,pid,m_cat(prev,m_cat(", ",rn)));}
-                else {cg_j_text(part_refs,pid,rn);}
+            if !j_value(j_get(inst,"suppressed")) && !j_value(j_get(inst,"exclude_from_bom")) {
+                let pid=j_string(inst,"partId");
+                if m_len(pid) {
+                    let q=j_integer(part_qty,pid);
+                    if q==0 {cg_push(part_order,pid);}
+                    cg_j_int(part_qty,pid,q+1);
+                    let rn=j_string(inst,"name");if !m_len(rn) {rn=j_string(inst,"id");}
+                    let prev=j_string(part_refs,pid);
+                    if m_len(prev) {cg_j_text(part_refs,pid,m_cat(prev,m_cat(", ",rn)));}
+                    else {cg_j_text(part_refs,pid,rn);}
+                }
             }
             inst=load64(inst+24);
         }
@@ -904,10 +970,10 @@ fn puppy_bom_csv_cell(b,text) {
 }
 
 fn puppy_bom_export_csv(project,assembly_filter) {
-    let bom=puppy_bom_build(project,assembly_filter);
+    let bom=puppy_mass_annotate_bom(project,assembly_filter,0);
     if !bom {return 0;}
     let b=m_buffer();
-    m_text(b,"item_number,kind,category,quantity,references,name,value,footprint,material,procurement,manufacturer,part_number,supplier,supplier_sku,purchasing_identity,unit_cost,extended_cost,description\n");
+    m_text(b,"item_number,kind,category,quantity,references,name,value,footprint,material,procurement,manufacturer,part_number,supplier,supplier_sku,purchasing_identity,unit_cost,extended_cost,description,unit_mass_kg,extended_mass_kg,mass_source,mass_warning\n");
     let row=pc_first(j_get(bom,"items"));
     while row {
         m_text(b,m_int(j_integer(row,"item_number")));m_text(b,",");
@@ -927,7 +993,11 @@ fn puppy_bom_export_csv(project,assembly_filter) {
         puppy_bom_csv_cell(b,j_string(row,"purchasing_identity"));m_text(b,",");
         puppy_bom_csv_cell(b,j_string(row,"unit_cost_text"));m_text(b,",");
         puppy_bom_csv_cell(b,j_string(row,"extended_cost_text"));m_text(b,",");
-        puppy_bom_csv_cell(b,j_string(row,"description"));
+        puppy_bom_csv_cell(b,j_string(row,"description"));m_text(b,",");
+        puppy_bom_csv_cell(b,puppy_mass_num_text(row,"unit_mass_kg"));m_text(b,",");
+        puppy_bom_csv_cell(b,puppy_mass_num_text(row,"extended_mass_kg"));m_text(b,",");
+        puppy_bom_csv_cell(b,j_string(row,"mass_source"));m_text(b,",");
+        puppy_bom_csv_cell(b,j_string(row,"mass_warning"));
         m_text(b,"\n");
         row=load64(row+24);
     }
@@ -937,7 +1007,7 @@ fn puppy_bom_export_csv(project,assembly_filter) {
 }
 
 fn puppy_bom_export_json(project,assembly_filter) {
-    let bom=puppy_bom_build(project,assembly_filter);
+    let bom=puppy_mass_annotate_bom(project,assembly_filter,0);
     if !bom {return 0;}
     let txt=m_cat(j_encode(bom),"\n");
     let file=m_take(16);store64(file,txt);store64(file+8,m_len(txt));
@@ -968,7 +1038,9 @@ fn puppy_bom_ensure_cache(project) {
     if !puppy_bom_cache_json || puppy_bom_cache_gen!=puppy_doc_gen {
         if !project {project=puppy_project_ro();}
         if !project {return 0;}
-        let bom=puppy_bom_build(project,"");
+        let bom=puppy_mass_annotate_bom(project,"",0);
+        if !bom {cg_error=0;bom=puppy_bom_build(project,"");}
+        if !bom {return 0;}
         if puppy_bom_cache_json {puppy_drop(puppy_bom_cache_json);}
         puppy_bom_cache_json=puppy_snapshot(j_encode(bom));
         puppy_bom_cache_gen=puppy_doc_gen;
@@ -1169,8 +1241,15 @@ fn puppy_bom_draw(w,h) {
 
     // 2. Column headers (41..65)
     let split_y=puppy_bom_split_y(ph);
+    let show_mass=(pw>=620);
     let col_name=152;let col_spec=(pw*45)/100;if col_spec<290 {col_spec=290;}
-    let col_src=pw-212;let col_cost=pw-102;
+    let col_src=pw-212;let col_mass=0;let col_cost=pw-102;
+    if show_mass {
+        col_src=pw-270;col_mass=pw-172;col_cost=pw-86;
+        col_spec=(pw*41)/100;
+        if col_spec>col_src-120 && col_src-120>=250 {col_spec=col_src-120;}
+        if col_spec<250 {col_spec=250;}
+    }
     puppy_ui_rect(rgb,pw,ph,0,41,pw,24,25,36,40);
     puppy_ui_rect(rgb,pw,ph,0,65,pw,1,46,66,70);
     puppy_ui_tinted_text(rgb,pw,ph,14,58,"#",40,puppy_toolbar_font,156);
@@ -1178,7 +1257,9 @@ fn puppy_bom_draw(w,h) {
     puppy_ui_tinted_text(rgb,pw,ph,112,58,"Qty",148,puppy_toolbar_font,156);
     puppy_ui_clipped_text(rgb,pw,ph,col_name,58,"Name / Ref",col_name,col_spec-8,puppy_toolbar_font,156);
     puppy_ui_clipped_text(rgb,pw,ph,col_spec,58,"Spec / Mfg / MPN",col_spec,col_src-8,puppy_toolbar_font,156);
-    puppy_ui_tinted_text(rgb,pw,ph,col_src,58,"Sourcing",col_cost-8,puppy_toolbar_font,156);
+    let src_right=col_cost-8;if show_mass {src_right=col_mass-8;}
+    puppy_ui_tinted_text(rgb,pw,ph,col_src,58,"Sourcing",src_right,puppy_toolbar_font,156);
+    if show_mass {puppy_ui_tinted_text(rgb,pw,ph,col_mass,58,"Mass",col_cost-8,puppy_toolbar_font,156);}
     puppy_ui_tinted_text(rgb,pw,ph,col_cost,58,"Ext Cost",pw-10,puppy_toolbar_font,156);
 
     // 3. BOM Table Rows
@@ -1235,7 +1316,18 @@ fn puppy_bom_draw(w,h) {
         if m_eq(ident,"declared") {sr=74;sg=196;sb=122;slbl="Declared";}
         else if m_eq(proc,"manufactured") {sr=96;sg=186;sb=204;slbl="Make";}
         puppy_ui_rect(rgb,pw,ph,col_src,ry+9,8,8,sr,sg,sb);
-        puppy_ui_tinted_text(rgb,pw,ph,col_src+14,ry+18,slbl,col_cost-8,puppy_toolbar_font,206);
+        puppy_ui_tinted_text(rgb,pw,ph,col_src+14,ry+18,slbl,src_right,puppy_toolbar_font,206);
+
+        if show_mass {
+            let mtxt=puppy_mass_fmt_kg_node(j_get(row,"extended_mass_kg"));
+            if m_len(mtxt) {
+                puppy_ui_clipped_text(rgb,pw,ph,col_mass,ry+18,mtxt,col_mass,col_cost-8,puppy_toolbar_font,226);
+            }else {
+                let kt=puppy_mass_fmt_kg_node(j_get(row,"known_mass_kg"));
+                if m_len(kt) {mtxt=m_cat(kt,"+?");}else {mtxt="?";}
+                puppy_ui_clipped_text_rgb(rgb,pw,ph,col_mass,ry+18,mtxt,col_mass,col_cost-8,puppy_toolbar_font,224,168,64);
+            }
+        }
 
         let ctxt=j_string(row,"extended_cost_text");
         if m_len(ctxt) {ctxt=m_cat("$",ctxt);}else {ctxt="-";}
@@ -1301,6 +1393,24 @@ fn puppy_bom_draw(w,h) {
             }
             puppy_ui_clipped_text(rgb,pw,ph,rcol,split_y+96,r3,rcol,pw-16,puppy_toolbar_font,194);
 
+            let mext=puppy_mass_fmt_kg_node(j_get(sel_row,"extended_mass_kg"));
+            if m_len(mext) {
+                let munit=puppy_mass_fmt_kg_node(j_get(sel_row,"unit_mass_kg"));
+                let msrc=j_string(sel_row,"mass_source");
+                let r4="";
+                if m_len(munit) {r4=m_cat("Mass: ",m_cat(munit,m_cat("/ea   Ext: ",mext)));}
+                else {r4=m_cat("Mass: ",mext);}
+                if m_len(msrc) {r4=m_cat(r4,m_cat(" (",m_cat(msrc,")")));}
+                puppy_ui_clipped_text(rgb,pw,ph,rcol,split_y+120,r4,rcol,pw-16,puppy_toolbar_font,194);
+            }else {
+                let mk=puppy_mass_fmt_kg_node(j_get(sel_row,"known_mass_kg"));
+                let mw=j_string(sel_row,"mass_warning");if !m_len(mw) {mw="Unknown mass";}
+                let r4="Mass: Unknown — ";
+                if m_len(mk) {r4=m_cat("Mass: ",m_cat(mk,"+? — "));}
+                r4=m_cat(r4,mw);
+                puppy_ui_clipped_text_rgb(rgb,pw,ph,16,split_y+122,r4,16,pw-16,puppy_toolbar_font,224,168,64);
+            }
+
             if !is_studio {
                 let mblbl="Buy / Make";
                 if m_eq(j_string(sel_row,"procurement"),"manufactured") {mblbl="Buy"; }else {mblbl="Make";}
@@ -1323,13 +1433,30 @@ fn puppy_bom_draw(w,h) {
     puppy_ui_rect(rgb,pw,ph,0,st_y,pw,1,48,68,72);
     puppy_ui_rect(rgb,pw,ph,0,st_y+1,pw,25,25,36,40);
     let sum=j_get(bom,"summary");
-    let flbl=m_cat("Scope: ",m_cat(j_string(bom,"scope"),
-        m_cat("  ·  Lines: ",m_cat(m_int(j_integer(sum,"lineCount")),
-        m_cat("  ·  Qty: ",m_cat(m_int(j_integer(sum,"totalQuantity")),
-        m_cat("  ·  Sourced: ",m_cat(m_int(j_integer(sum,"declaredSourcingCount")),
+    let flbl=m_cat(j_string(bom,"scope"),
+        m_cat("  ·  ",m_cat(m_int(j_integer(sum,"lineCount")),
+        m_cat("L / ",m_cat(m_int(j_integer(sum,"totalQuantity")),
+        m_cat("q  ·  Src ",m_cat(m_int(j_integer(sum,"declaredSourcingCount")),
         m_cat("/",m_cat(m_int(j_integer(sum,"lineCount")),
-        m_cat("  ·  Total: ",m_cat(j_string(bom,"currency"),m_cat(" ",j_string(sum,"totalCostText"))))))))))))));
-    puppy_ui_clipped_text(rgb,pw,ph,14,ph-8,flbl,12,pw-136,puppy_toolbar_font,194);
+        m_cat("  ·  ",m_cat(j_string(bom,"currency"),m_cat(" ",j_string(sum,"totalCostText")))))))))))));
+    if j_get(sum,"massComplete") {
+        if j_value(j_get(sum,"massComplete")) {
+            let tm=puppy_mass_fmt_kg_node(j_get(sum,"totalMassKg"));
+            if !m_len(tm) {tm="0.0 g";}
+            flbl=m_cat(flbl,m_cat("  ·  Mass ",tm));
+            let cg=j_get(sum,"centerOfMassMm");
+            if cg && j_kind(cg)==3 && cg_j_count(cg)==3 {
+                let c0=pc_first(cg);let c1=load64(c0+24);let c2=load64(c1+24);
+                let cx=puppy_mass_fmt_coord_node(c0);let cy=puppy_mass_fmt_coord_node(c1);let cz=puppy_mass_fmt_coord_node(c2);
+                flbl=m_cat(flbl,m_cat("  ·  CG (",m_cat(cx,m_cat(", ",m_cat(cy,m_cat(", ",m_cat(cz,") mm")))))));
+            }
+        }else {
+            let km=puppy_mass_fmt_kg_node(j_get(sum,"knownMassKg"));
+            if !m_len(km) {km="0.0 g";}
+            flbl=m_cat(flbl,m_cat("  ·  Known ",m_cat(km,m_cat(" (",m_cat(m_int(j_integer(sum,"unknownMassQuantity"))," unk)")))));
+        }
+    }
+    puppy_ui_clipped_text(rgb,pw,ph,14,ph-8,flbl,12,pw-126,puppy_toolbar_font,194);
     puppy_ui_tinted_text(rgb,pw,ph,pw-126,ph-8,"Esc: Back to 3D",pw-10,puppy_toolbar_font,156);
     }
 

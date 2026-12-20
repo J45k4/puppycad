@@ -83,6 +83,16 @@ fn puppy_mat_id_from_name(name) {
     if m_eq(name,"acrylic") || m_eq(name,"Acrylic") || m_eq(name,"glass") || m_eq(name,"Glass") {return 9;}
     return 0;
 }
+fn puppy_props_store_material(target,mat,col) {
+    let mid=puppy_mat_id_from_name(mat);
+    if mid>0 && !m_eq(mat,"glass") && !m_eq(mat,"Glass") {
+        cg_j_text(target,"material",puppy_mat_key(mid));
+    }else {
+        cg_j_text(target,"material",mat);
+    }
+    if !m_len(col) {cg_j_text(target,"color",puppy_mat_color(mid));}
+    return 1;
+}
 
 fn puppy_swatch_count() {return 16;}
 fn puppy_swatch_hex(idx) {

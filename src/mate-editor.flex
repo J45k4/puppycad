@@ -325,7 +325,7 @@ fn puppy_fast_mate_hit(ray,parts) {
     if !ray || !parts || puppy_empty || puppy_step_preview || !puppy_hover_tri_count || !puppy_hover_complete {return 0;}
     let origin=load64(ray);let dir=cg_normal(load64(ray+8));if !dir {return 0;}
     let surface=puppy_fast_surface_hit(ray,parts);
-    let distance=puppy_radius*puppy_zoom/100+2;
+    let distance=puppy_distance();
     let tolerance=puppy_limit(distance*8000000/(19*gui_height(load64(puppy_device))/10),1000,500000000);
     let et=tolerance/1000;let vt=tolerance*3/2000;
     let skip_v=puppy_hover_sbox_valid && puppy_ray_box_near(origin,dir,puppy_hover_sminx,puppy_hover_sminy,puppy_hover_sminz,puppy_hover_smaxx,puppy_hover_smaxy,puppy_hover_smaxz,vt*1000+10000)<0;
@@ -363,7 +363,7 @@ fn puppy_mate_hit(project,ray) {
     if !puppy_empty && !puppy_step_preview && puppy_hover_tri_count>0 && puppy_hover_complete && puppy_catalog {
         return puppy_fast_mate_hit(ray,j_parse(puppy_catalog+24));
     }
-    let distance=puppy_radius*puppy_zoom/100+2;
+    let distance=puppy_distance();
     let tolerance=puppy_limit(distance*8000000/(19*gui_height(load64(puppy_device))/10),1000,500000000);
     return pm_element_hit(project,load64(ray),load64(ray+8),puppy_visible_id(),tolerance);
 }
@@ -382,8 +382,8 @@ fn puppy_mate_axis_bar(buf,p,dir,perp,len,half_w,rgb) {
     return 1;
 }
 fn puppy_mate_point_depth_mm(point) {
-    let distance=puppy_radius*puppy_zoom/100+2;
-    if puppy_orthographic {return distance;}
+    let distance=puppy_distance();
+    if puppy_is_ortho() {return distance;}
     let eye=puppy_eye(distance);let fwd=puppy_cam_basis+48;
     let dx=(load64(point)-load64(puppy_pan))/1000000-load64(eye);
     let dy=(load64(point+8)-load64(puppy_pan+8))/1000000-load64(eye+8);
@@ -671,7 +671,7 @@ fn puppy_mate_mark(hit,second) {
         puppy_path_vertex(lines,load64(edge),color,low,high);puppy_path_vertex(lines,load64(edge+8),color,low,high);i=i+1;
     }
     let point=load64(hit);let p=cg_v(load64(point),load64(point+8),load64(point+16));
-    let tick=(puppy_radius*puppy_zoom/100+2)*6500000/gui_height(load64(puppy_device));let k=0;
+    let tick=puppy_distance()*6500000/gui_height(load64(puppy_device));let k=0;
     while k<24 {
         store64(p+k,load64(point+k)-tick);puppy_path_vertex(lines,p,color,low,high);
         store64(p+k,load64(point+k)+tick);puppy_path_vertex(lines,p,color,low,high);store64(p+k,load64(point+k));k=k+8;

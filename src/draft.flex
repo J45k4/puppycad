@@ -674,18 +674,20 @@ fn puppy_draft_enter_3d(project) {
         k=k+8;
     }
     puppy_camera_orthonormalize(puppy_cam_basis);
-    if puppy_empty || !puppy_visible_count || puppy_radius<=1 {puppy_radius=60;}
-    if puppy_sketch_ctx_solid_count && puppy_sketch_ctx_radius>puppy_radius {puppy_radius=puppy_sketch_ctx_radius;}
+    let rad=puppy_radius_mm();
+    if puppy_empty || !puppy_visible_count || rad<=1 {rad=60;}
+    if puppy_sketch_ctx_solid_count && puppy_sketch_ctx_radius>rad {rad=puppy_sketch_ctx_radius;}
+    render_orbit_set_radius(puppy_orbit,rad);
     let h=gui_height(load64(puppy_device));
     let dist=puppy_limit((h-76)*950/puppy_draft_scale,5,2000);
-    puppy_zoom=puppy_limit(dist*100/puppy_radius,12,20000);
+    render_orbit_set_zoom(puppy_orbit,puppy_limit(dist*100/rad,12,20000));
     puppy_draft_3d=1;puppy_draft_panning=0;puppy_planes_dirty=1;
     return 1;
 }
 fn puppy_draft_sync_scale_3d() {
     if !puppy_draft_3d {return 1;}
     let h=gui_height(load64(puppy_device));
-    let dist=puppy_radius*puppy_zoom/100+2;
+    let dist=puppy_distance();
     if h>80 && dist>0 {
         puppy_draft_scale=puppy_limit((h-76)*950/dist,400,32000);
     }
@@ -708,8 +710,8 @@ fn puppy_draft_bind_3d_uniforms(camera,distance) {
         store64(axes+i,load64(puppy_draft_frame+24+i)/1000);
         i=i+8;
     }
-    return render_sketch_set_3d(puppy_sketch_material,camera,distance,puppy_radius,
-        puppy_orthographic,puppy_pan,puppy_draft_frame,axes,axes+24);
+    return render_sketch_set_3d(puppy_sketch_material,camera,distance,puppy_radius_mm(),
+        puppy_is_ortho(),puppy_pan,puppy_draft_frame,axes,axes+24);
 }
 fn puppy_draft_point(x,y) {
     if puppy_draft_3d && puppy_draft_frame {

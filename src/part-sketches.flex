@@ -58,7 +58,7 @@ fn puppy_part_sketch_upload(project) {
             if ph>b {store64(high+k,ph);}
             k=k+8;
         }
-        puppy_frame_bounds(low,high);puppy_zoom=280;gui__zero(puppy_pan,24);
+        puppy_frame_bounds(low,high);render_orbit_fit(puppy_orbit);
     }
     return 1;
 }
@@ -99,7 +99,7 @@ fn puppy_part_sketch_pick_edge_ids(project,x,y) {
     let h=gui_height(load64(puppy_device));if h<1 {return 0;}
     let ray=puppy_ray(x,y);if !ray {cg_error=0;return 0;}
     let origin=load64(ray);let dir=cg_normal(load64(ray+8));if !dir {cg_error=0;return 0;}
-    let distance=puppy_radius*puppy_zoom/100+2;
+    let distance=puppy_distance();
     let best=0;let best_along=0x7fffffffffffffff;let best_d2=0x7fffffffffffffff;
     let i=0;
     while i<cg_count(paths) {

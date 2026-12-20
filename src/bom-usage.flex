@@ -110,10 +110,12 @@ fn puppy_bom_usage_collect(project,asm,used) {
     while inst {
         if !j_value(j_get(inst,"suppressed")) {
             let pid=j_string(inst,"partId");
-            cg_j_int(parts,pid,j_integer(parts,pid)+1);
-            let part=puppy_bom_find_item_rec(j_get(project,"items"),pid);
-            let bid=j_string(part,"pcbBoardId");
-            if m_len(bid) {cg_j_int(boards,bid,j_integer(boards,bid)+1);}
+            if !j_value(j_get(inst,"exclude_from_bom")) {
+                cg_j_int(parts,pid,j_integer(parts,pid)+1);
+                let part=puppy_bom_find_item_rec(j_get(project,"items"),pid);
+                let bid=j_string(part,"pcbBoardId");
+                if m_len(bid) {cg_j_int(boards,bid,j_integer(boards,bid)+1);}
+            }
             let uses=j_get(inst,"bomUses");let use=pc_first(uses);let linked=j_object();
             if uses && j_kind(uses)!=3 {puppy_usage_issue(issues,"",j_string(inst,"id"),"Expected bomUses array");}
             while use {

@@ -5,8 +5,6 @@ import "../src/section-view.flex";
 
 global puppy_device=0;
 global puppy_material=0;
-global puppy_radius=50;
-global puppy_zoom=280;
 global puppy_mesh_bounds=0;
 global puppy_hover_verts=0;
 global puppy_hover_tris=0;
@@ -31,6 +29,8 @@ fn puppy_ui_text(rgb,w,h,x,y,t,mr) {return 0;}
 fn puppy_ui_upload(tex,rgb,w,h) {return 0;}
 fn puppy_ray(x,y) {return 0;}
 fn puppy_eye(d) {return 0;}
+fn puppy_radius_mm() {return 50;}
+fn puppy_distance() {return 142;}
 fn puppy_capture_project_pt(px,py,pz,eye,dist,w,h,out) {return 0;}
 fn puppy_project_ro() {return 0;}
 fn puppy_title(p,t) {return 1;}

@@ -40,9 +40,11 @@ fn puppy_product_enter() {
     let data=j_get(cad_project_item(project),"data");
     let saved=m_state();m_fresh();cg_begin();
     if puppy_status {puppy_product_prev_status=m_slice(puppy_status+24,m_len(puppy_status+24));}
-    puppy_product_camera=m_take(112);
-    m_copy(puppy_product_camera,puppy_cam_basis,72);m_copy(puppy_product_camera+72,puppy_pan,24);
-    store64(puppy_product_camera+96,puppy_zoom);store64(puppy_product_camera+104,puppy_orthographic);
+    puppy_product_camera=m_take(render_orbit_state_bytes());
+    if j_get(data,"vehicleDynamics") {
+        veh_saved_camera=m_take(render_orbit_state_bytes());veh_whole_camera=m_take(render_orbit_state_bytes());
+    }
+    render_orbit_save(puppy_orbit,puppy_product_camera);
     if puppy_catalog {puppy_product_catalog=j_parse(puppy_catalog+24);}
     puppy_views_open=1;let views=puppy_named_views();puppy_views_open=0;
     puppy_product_preset=ca_find(views,j_string(data,"controlView"));
@@ -70,12 +72,13 @@ fn puppy_product_enter() {
 
 fn puppy_product_leave() {
     if !puppy_product_view {return 1;}
+    if veh_view {veh_view_leave();}
+    veh_saved_camera=0;veh_whole_camera=0;veh_focus=0;
     if puppy_button {puppy_view_end(0);}
     puppy_product_stop();puppy_product_clear_hover();puppy_views_open=0;
     let project=puppy_project_ro();
     if puppy_motion_fast_valid {puppy_motion_restore_preview(project);}
-    m_copy(puppy_cam_basis,puppy_product_camera,72);m_copy(puppy_pan,puppy_product_camera+72,24);
-    puppy_zoom=load64(puppy_product_camera+96);puppy_orthographic=load64(puppy_product_camera+104);
+    render_orbit_load(puppy_orbit,puppy_product_camera);
     if puppy_product_error {puppy_drop(puppy_product_error);puppy_product_error=0;}
     puppy_title(project,puppy_product_prev_status);puppy_product_prev_status=0;
     puppy_product_poses=0;puppy_product_posed=0;
@@ -131,7 +134,7 @@ fn puppy_product_pick(x,y) {
 // Only ray-test the last pointer sample of a frame. A stationary pointer
 // also needs a fresh hit once a door stops moving underneath it.
 fn puppy_product_refresh_hover() {
-    if !puppy_product_view || !puppy_product_hover_pending || puppy_button {return 0;}
+    if veh_view || !puppy_product_view || !puppy_product_hover_pending || puppy_button {return 0;}
     puppy_product_hover_pending=0;
     let mark=m_mark();cg_begin();
     let hot=puppy_product_pick(puppy_pointer_x,puppy_pointer_y);
@@ -196,6 +199,7 @@ fn puppy_product_button(rgb,w,x,y,left,top,width,label,active) {
     return 0;
 }
 fn puppy_product_bar(rgb,w,x,y) {
+    if veh_view {return veh_view_bar(rgb,w,x,y);}
     if rgb {
         puppy_bar_rect(rgb,w,0,0,w,76,27,40,44);
         puppy_bar_rect(rgb,w,12,10,3,20,115,214,177);
@@ -222,6 +226,10 @@ fn puppy_product_bar(rgb,w,x,y) {
             return puppy_named_view(puppy_product_preset);
         }
         right=right-106;
+    }
+    if veh_saved_camera && veh_default(puppy_project_ro()) && right>232 {
+        if puppy_product_button(rgb,w,x,y,right-110,7,110,"Suspension",1) {return veh_view_enter(puppy_project_ro());}
+        right=right-116;
     }
     if rgb && right>160 {puppy_bar_text(rgb,w,128,25,puppy_product_message(right-138),right-10);}
     if !count {
@@ -293,10 +301,14 @@ fn puppy_product_bar(rgb,w,x,y) {
 
 fn puppy_product_event(event) {
     let kind=gui_event_kind(event);
+    if veh_view && !puppy_button && puppy_motion_event(event) {return 1;}
     if kind==GUI_KEY_DOWN {
         let key=gui_event_code(event);
         if gui_event_modifiers(event)&0x3c3 {return 0;}
+        if key==GUI_KEY_ESCAPE && veh_view {return veh_view_leave();}
         if key==GUI_KEY_ESCAPE || key==62 {return puppy_product_leave();}
+        if key==22 && veh_saved_camera && !veh_view {return veh_view_enter(puppy_project_ro());}
+        if key==74 && veh_view {return veh_frame_model();}
         if key==44 {return puppy_product_stop();}
         if key==21 {return puppy_product_reset();}
         if key==74 && puppy_product_home {puppy_product_clear_hover();return puppy_named_view(puppy_product_home);}
@@ -307,6 +319,7 @@ fn puppy_product_event(event) {
     }
     if kind==GUI_FOCUS && !gui_event_code(event) {
         if puppy_button {puppy_view_end(0);}
+        if veh_view {puppy_motion_playing=0;puppy_motion_scrubbing=0;}
         puppy_product_stop();return puppy_product_clear_hover();
     }
     if kind==GUI_RESIZE || kind==GUI_EXPOSE {return 1;}
@@ -333,7 +346,7 @@ fn puppy_product_event(event) {
     }
     if button==1 {
         if puppy_cube_click(x,y) {return 1;}
-        let hit=puppy_product_pick(x,y);
+        let hit=0;if !veh_view {hit=puppy_product_pick(x,y);}
         if hit {return puppy_product_start(load64(hit+8),0,load64(hit));}
     }
     if button==2 {return puppy_view_down(2,x,y);}
@@ -342,7 +355,13 @@ fn puppy_product_event(event) {
 
 fn puppy_product_status() {
     let out=j_object();let rows=j_array();let i=0;
-    j_add(out,"running",j_new(5,puppy_product_play!=0));
+    j_add(out,"running",j_new(5,puppy_product_play!=0 || (veh_view && puppy_motion_playing)));
+    if veh_view {
+        let clip=puppy_motion_active_clip(puppy_project_ro());
+        cg_j_text(out,"study",j_string(clip,"name"));cg_j_text(out,"linkView",veh_focus_name());
+        if veh_preview_scene {j_add(out,"vehicle",veh_sample(load64(veh_preview_scene+VH_SOLVER)));}
+        if veh_preview_error {cg_j_text(out,"error",veh_preview_error+24);}
+    }
     if puppy_product_error {cg_j_text(out,"error",puppy_product_error+24);}
     if puppy_product_hot {cg_j_text(out,"hoveredInputId",load64(puppy_product_hot));}
     if puppy_product_last_input {cg_j_text(out,"lastInputId",puppy_product_last_input);}

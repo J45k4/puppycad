@@ -115,10 +115,10 @@ fn puppy_drag_preview_prepare(project,part_id) {
             if d>size {size=d;}
             k=k+8;
         }
-        gui__zero(puppy_center,24);gui__zero(puppy_pan,24);
+        gui__zero(puppy_center,24);
         let rad=(size+999999)/1000000;
         if rad<10 {rad=10;}
-        puppy_radius=rad*2;puppy_zoom=280;
+        render_orbit_set_radius(puppy_orbit,rad*2);render_orbit_fit(puppy_orbit);
     }
     puppy_drag_preview_count=corner;puppy_drag_preview_ready=1;
     puppy_col_prepare_from_preview(project,mesh);
@@ -133,7 +133,7 @@ fn puppy_drag_preview_update(project,wx,wy) {
     }
     let ray=puppy_ray(wx,wy);
     if !ray {puppy_drag_preview_active=0;return 0;}
-    let depth=(puppy_radius*puppy_zoom/100+2)*1000;
+    let depth=puppy_distance()*1000;
     let pt=puppy_ray_at(ray,depth);
     let want_tx=puppy_limit(load64(pt)-puppy_drag_preview_cx,-500000000,500000000);
     let want_ty=puppy_limit(load64(pt+8)-puppy_drag_preview_cy,-500000000,500000000);

@@ -131,7 +131,7 @@ fn puppy_edge_pick(project,x,y) {
         if !(flags&1) {picked=puppy_edge_finish_ref_from_chain(cid);}
     }
     if !picked {
-        let distance=puppy_radius*puppy_zoom/100+2;
+        let distance=puppy_distance();
         let tol=distance*10000000/gui_height(load64(puppy_device));if tol<10000 {tol=10000;}
         if tol>5000000000 {tol=5000000000;}
         picked=cad_project_pick_edge_in(project,load64(ray),load64(ray+8),tol,puppy_visible_id());

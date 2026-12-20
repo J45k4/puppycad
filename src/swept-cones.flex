@@ -1,8 +1,26 @@
 import "cad/math.flex";
 import "cad/least-squares.flex";
 
+fn puppy_path_isqrt(n) {
+    if n<=0 {return 0;}
+    let bits=0;let v=n;
+    if v>=(1<<32) {v=v>>32;bits=bits+32;}
+    if v>=(1<<16) {v=v>>16;bits=bits+16;}
+    if v>=(1<<8) {v=v>>8;bits=bits+8;}
+    if v>=(1<<4) {v=v>>4;bits=bits+4;}
+    if v>=(1<<2) {v=v>>2;bits=bits+2;}
+    if v>=2 {bits=bits+1;}
+    let x=1<<((bits+2)>>1);
+    let y=(x+n/x)>>1;
+    while y<x {x=y;y=(x+n/x)>>1;}
+    return x;
+}
+
 fn puppy_path_radius(x,y) {
-    return f64_to_i64_round(f64_sqrt(f64_from_i64(x*x+y*y)));
+    let d=x*x+y*y;
+    let r=puppy_path_isqrt(d);
+    if d-r*r>r {r=r+1;}
+    return r;
 }
 
 // An axial interval and a radial interval can overlap even when a ball and

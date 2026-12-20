@@ -300,11 +300,11 @@ fn puppy_new_project_apply(project,text) {
     if puppy_design_entity {puppy_drop(puppy_design_entity);puppy_design_entity=0;}
     if puppy_folded_paths {puppy_drop(puppy_folded_paths);puppy_folded_paths=0;}
     puppy_design_scroll=0;puppy_tree_scroll=0;
-    puppy_selected=0;puppy_property=0;puppy_revision=0;puppy_orthographic=0;
+    puppy_selected=0;puppy_property=0;puppy_revision=0;render_orbit_set_ortho(puppy_orbit,0);
     puppy_exit_requested=0;puppy_projection_save_needed=0;
     puppy_draft_index=0;puppy_draft_cx=0;puppy_draft_cy=0;puppy_draft_scale=4000;
     puppy_anchor=0;puppy_tool=0;puppy_explicit_sketch=0;
-    puppy_camera_set_angles(42000,26000,0);puppy_zoom=280;gui__zero(puppy_pan,24);
+    puppy_camera_set_angles(42000,26000,0);render_orbit_fit(puppy_orbit);
     let next_path=puppy_snapshot(target);
     puppy_rename_drop_path();puppy_path_owned=next_path;puppy_path=next_path+24;
     puppy_file_format=puppy_path_format(target);puppy_bin_gpu_cache_clear();puppy_live_write_registry();

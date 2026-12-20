@@ -14,6 +14,7 @@ fn puppy_capture_close() {
     if puppy_capture_grid_mesh {render_mesh_close(puppy_capture_grid_mesh);puppy_capture_grid_mesh=0;}
     if puppy_capture_dim_mesh {render_mesh_close(puppy_capture_dim_mesh);puppy_capture_dim_mesh=0;}
     puppy_capture_dim_tex=0;
+    puppy_hud_close();
     return 1;
 }
 
@@ -75,15 +76,16 @@ fn puppy_capture_draw_grid() {
         cx_mm=(load64(puppy_mesh_bounds)+load64(puppy_mesh_bounds+24))/2000000;
         cy_mm=(load64(puppy_mesh_bounds+8)+load64(puppy_mesh_bounds+32))/2000000;
     }
+    let rad=puppy_radius_mm();
     let step_mm=10;
-    if puppy_radius>40 {step_mm=25;}
-    if puppy_radius>120 {step_mm=50;}
-    if puppy_radius>300 {step_mm=100;}
-    if puppy_radius<12 {step_mm=5;}
-    let cells=puppy_limit((puppy_radius*2+step_mm-1)/step_mm,6,20);
+    if rad>40 {step_mm=25;}
+    if rad>120 {step_mm=50;}
+    if rad>300 {step_mm=100;}
+    if rad<12 {step_mm=5;}
+    let cells=puppy_limit((rad*2+step_mm-1)/step_mm,6,20);
     let maj=step_mm*5;
     let ox_mm=(cx_mm/maj)*maj;let oy_mm=(cy_mm/maj)*maj;
-    if puppy_radius>=80 {ox_mm=0;oy_mm=0;cells=22;}
+    if rad>=80 {ox_mm=0;oy_mm=0;cells=22;}
     let half_nm=cells*step_mm*1000000;
     let ox_nm=ox_mm*1000000;let oy_nm=oy_mm*1000000;
     let x0=ox_nm-half_nm;let x1=ox_nm+half_nm;
@@ -132,7 +134,7 @@ fn puppy_capture_draw_dims_3d() {
     let x0=load64(puppy_mesh_bounds);let y0=load64(puppy_mesh_bounds+8);let z0=load64(puppy_mesh_bounds+16);
     let x1=load64(puppy_mesh_bounds+24);let y1=load64(puppy_mesh_bounds+32);let z1=load64(puppy_mesh_bounds+40);
     let dx=x1-x0;let dy=y1-y0;let dz=z1-z0;
-    let off=puppy_limit(puppy_radius*180000,4000000,30000000);
+    let off=puppy_limit(puppy_radius_mm()*180000,4000000,30000000);
     let tk=off/4;
     let r=120;let g=210;let b=232;
     if puppy_studio_bg {r=34;g=86;b=108;}
@@ -163,25 +165,10 @@ fn puppy_capture_draw_dims_3d() {
 }
 
 fn puppy_capture_project_pt(px_nm,py_nm,pz_nm,eye,distance,w,h,out_xy) {
-    let vectors=m_take(72);let forward=vectors;let right=vectors+24;let vertical=vectors+48;
-    let up=puppy_view_up(cg_sub(puppy_center,eye));
-    if !render_camera_basis(forward,right,vertical,eye,puppy_center,up) {return 0;}
-    let p0=px_nm/1000-load64(puppy_pan)/1000-load64(eye)*1000;
-    let p1=py_nm/1000-load64(puppy_pan+8)/1000-load64(eye+8)*1000;
-    let p2=pz_nm/1000-load64(puppy_pan+16)/1000-load64(eye+16)*1000;
-    let vx=(load64(right)*p0+load64(right+8)*p1+load64(right+16)*p2)/1000000;
-    let vy=(load64(vertical)*p0+load64(vertical+8)*p1+load64(vertical+16)*p2)/1000000;
-    let vz=(load64(forward)*p0+load64(forward+8)*p1+load64(forward+16)*p2)/1000000;
-    let denom=vz;
-    if puppy_orthographic {denom=distance*1000;}
-    if denom<=100 {return 0;}
-    let focal=1900000;
-    let sx_f=focal*h/w;
-    let ndc_x=(vx*sx_f)/(denom*1000);
-    let ndc_y=(vy*focal)/(denom*1000);
-    let sx=w/2+(ndc_x*w)/2000;
-    let sy=h/2-(ndc_y*h)/2000;
-    store64(out_xy,sx);store64(out_xy+8,sy);
+    if !puppy_sync_view(w,h) {return 0;}
+    let xyd=m_take(24);
+    if !render_view_project_nm(puppy_view,px_nm,py_nm,pz_nm,xyd) {return 0;}
+    store64(out_xy,load64(xyd));store64(out_xy+8,load64(xyd+8));
     return 1;
 }
 
@@ -214,7 +201,7 @@ fn puppy_capture_draw_dims_badges(pw,ph,eye,distance) {
     let x0=load64(puppy_mesh_bounds);let y0=load64(puppy_mesh_bounds+8);let z0=load64(puppy_mesh_bounds+16);
     let x1=load64(puppy_mesh_bounds+24);let y1=load64(puppy_mesh_bounds+32);let z1=load64(puppy_mesh_bounds+40);
     let dx=x1-x0;let dy=y1-y0;let dz=z1-z0;
-    let off=puppy_limit(puppy_radius*180000,4000000,30000000);
+    let off=puppy_limit(puppy_radius_mm()*180000,4000000,30000000);
     let xy=m_take(16);
     if dx>0 && puppy_capture_project_pt((x0+x1)/2,y0-off,z0,eye,distance,win_w,win_h,xy) {
         let lbl=m_cat("X ",m_cat(puppy_display_number(dx)," mm"));
@@ -244,7 +231,7 @@ fn puppy_capture_pad4(n) {
     return s;
 }
 
-fn puppy_capture_exec_ffmpeg(pattern,out_path,fps) {
+fn puppy_capture_exec_ffmpeg_opts(pattern,out_path,fps,gif_fps,gif_width) {
     let fps_str=m_int(fps);
     let is_gif=puppy_capture_ends_with(out_path,".gif");
     let is_webm=puppy_capture_ends_with(out_path,".webm");
@@ -253,21 +240,30 @@ fn puppy_capture_exec_ffmpeg(pattern,out_path,fps) {
     if pid==0 {
         let devnull=syscall(2,"/dev/null",2,0,0,0,0);
         if devnull>=0 {
+            syscall(33,devnull,0,0,0,0,0);
             syscall(33,devnull,1,0,0,0,0);
             syscall(33,devnull,2,0,0,0,0);
             if devnull>2 {syscall(3,devnull,0,0,0,0,0);}
         }
-        let argv=m_take(128);
+        let argv=m_take(160);
         let i=0;
         store64(argv+i*8,"/usr/bin/ffmpeg");i=i+1;
+        store64(argv+i*8,"-nostdin");i=i+1;
         store64(argv+i*8,"-y");i=i+1;
         store64(argv+i*8,"-framerate");i=i+1;
         store64(argv+i*8,fps_str);i=i+1;
         store64(argv+i*8,"-i");i=i+1;
         store64(argv+i*8,pattern);i=i+1;
         if is_gif {
+            let vf="split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer";
+            if gif_fps>0 || gif_width>0 {
+                let pre="";
+                if gif_fps>0 {pre=m_cat("fps=",m_cat(m_int(gif_fps),","));}
+                if gif_width>0 {pre=m_cat(pre,m_cat("scale=",m_cat(m_int(gif_width),":-1:flags=lanczos,")));}
+                vf=m_cat(pre,"split[s0][s1];[s0]palettegen=max_colors=256:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3");
+            }
             store64(argv+i*8,"-vf");i=i+1;
-            store64(argv+i*8,"split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer");i=i+1;
+            store64(argv+i*8,vf);i=i+1;
         }else if is_webm {
             store64(argv+i*8,"-c:v");i=i+1;
             store64(argv+i*8,"libvpx");i=i+1;
@@ -278,6 +274,10 @@ fn puppy_capture_exec_ffmpeg(pattern,out_path,fps) {
             store64(argv+i*8,"libx264");i=i+1;
             store64(argv+i*8,"-pix_fmt");i=i+1;
             store64(argv+i*8,"yuv420p");i=i+1;
+            store64(argv+i*8,"-crf");i=i+1;
+            store64(argv+i*8,"18");i=i+1;
+            store64(argv+i*8,"-movflags");i=i+1;
+            store64(argv+i*8,"+faststart");i=i+1;
         }
         store64(argv+i*8,out_path);i=i+1;
         store64(argv+i*8,0);
@@ -291,7 +291,14 @@ fn puppy_capture_exec_ffmpeg(pattern,out_path,fps) {
     return gui__u32(st)==0;
 }
 
+fn puppy_capture_exec_ffmpeg(pattern,out_path,fps) {
+    return puppy_capture_exec_ffmpeg_opts(pattern,out_path,fps,0,0);
+}
+
 fn puppy_capture_record_frames(project,req) {
+    if j_get(req,"hud") && m_len(j_string(req,"hud")) {
+        return puppy_hud_record_frames(project,req);
+    }
     let out_path=j_string(req,"out");
     if !m_len(out_path) {return puppy_live_err("Missing 'out' path");}
     let frames=36;
@@ -320,14 +327,12 @@ fn puppy_capture_record_frames(project,req) {
     syscall(83,frame_dir,493,0,0,0,0);
 
     // Save camera state before recording.
-    let saved_basis=m_take(72);m_copy(saved_basis,puppy_cam_basis,72);
-    let saved_pan=m_take(24);m_copy(saved_pan,puppy_pan,24);
-    let saved_zoom=puppy_zoom;let saved_ortho=puppy_orthographic;
+    let saved_cam=m_take(render_orbit_state_bytes());
+    render_orbit_save(puppy_orbit,saved_cam);
 
     puppy_pcb3d_cam_sync(project);
     if !puppy_live_apply_camera(req) {
-        m_copy(puppy_cam_basis,saved_basis,72);m_copy(puppy_pan,saved_pan,24);
-        puppy_zoom=saved_zoom;puppy_orthographic=saved_ortho;
+        render_orbit_load(puppy_orbit,saved_cam);
         return puppy_live_err(cg_error);
     }
     puppy_capture_clean=1;
@@ -337,18 +342,23 @@ fn puppy_capture_record_frames(project,req) {
     let step_yaw=yaw_span*1000/frames;
     let use_phys=(clip && m_eq(j_string(clip,"mode"),"physics")) || j_value(j_get(req,"physics"));
     let sim=0;
-    if use_phys {
+    if use_phys && !veh_is_clip(clip) {
         sim=puppy_phys_create(project,clip);
         if !sim {
-            m_copy(puppy_cam_basis,saved_basis,72);m_copy(puppy_pan,saved_pan,24);
-            puppy_zoom=saved_zoom;puppy_orthographic=saved_ortho;
+            render_orbit_load(puppy_orbit,saved_cam);
             puppy_capture_reset_opts();
             return puppy_live_err("Failed to initialize assembly physics simulation");
         }
     }
+    let saved_rig=0;
+    if veh_is_clip(clip) {saved_rig=veh_capture_hold();}
+    let failure="Failed to capture animation frame";
     let ok=1;let i=0;
     while i<frames && ok {
-        if sim {
+        if saved_rig {
+            ok=veh_capture_frame(project,clip,dur*i/(frames-1),saved_rig);
+            if !ok && veh_preview_error {failure=m_slice(veh_preview_error+24,m_len(veh_preview_error+24));}
+        }else if sim {
             let t_ms=dur*i/(frames-1);
             puppy_phys_step_to(sim,t_ms);
             let frame_mark=m_mark();
@@ -379,17 +389,19 @@ fn puppy_capture_record_frames(project,req) {
             m_copy(puppy_cam_basis,start_basis,72);
             puppy_camera_rotate(step_yaw*i,0);
         }
-        puppy_draw_frame(0);
-        let fpath=m_cat(frame_dir,m_cat("/frame-",m_cat(puppy_capture_pad4(i),".png")));
-        if !puppy_live_capture_png(fpath) {ok=0;}
+        if ok {
+            let fpath=m_cat(frame_dir,m_cat("/frame-",m_cat(puppy_capture_pad4(i),".png")));
+            ok=puppy_draw_frame(0) && puppy_live_capture_png(fpath);
+        }
         i=i+1;
     }
 
     // Restore camera, geometry, and capture flags.
     if sim {puppy_phys_close(sim);}
-    m_copy(puppy_cam_basis,saved_basis,72);m_copy(puppy_pan,saved_pan,24);
-    puppy_zoom=saved_zoom;puppy_orthographic=saved_ortho;
-    if sim || clip {puppy_motion_restore_preview(project);}
+    render_orbit_load(puppy_orbit,saved_cam);
+    if saved_rig {
+        if !veh_capture_restore(project,saved_rig) {ok=0;}
+    }else if sim || clip {puppy_motion_restore_preview(project);}
     puppy_capture_reset_opts();
 
     if !ok {
@@ -397,7 +409,7 @@ fn puppy_capture_record_frames(project,req) {
             i=0;while i<frames {syscall(87,m_cat(frame_dir,m_cat("/frame-",m_cat(puppy_capture_pad4(i),".png"))),0,0,0,0,0);i=i+1;}
             syscall(84,frame_dir,0,0,0,0,0);
         }
-        return puppy_live_err("Failed to capture animation frame");
+        return puppy_live_err(failure);
     }
 
     if is_video {

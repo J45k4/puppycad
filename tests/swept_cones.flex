@@ -61,3 +61,21 @@ fn test_orbit_bound_retains_tangency_and_crossings() {
     }
     return 0;
 }
+
+fn test_integer_isqrt_and_radius_round_exact() {
+    ft_eq(puppy_path_isqrt(0),0,"isqrt 0");
+    ft_eq(puppy_path_isqrt(-5),0,"isqrt negative");
+    ft_eq(puppy_path_isqrt(1),1,"isqrt 1");
+    ft_eq(puppy_path_isqrt(3),1,"isqrt 3");
+    ft_eq(puppy_path_isqrt(4),2,"isqrt 4");
+    ft_eq(puppy_path_isqrt(15),3,"isqrt 15");
+    ft_eq(puppy_path_isqrt(16),4,"isqrt 16");
+    ft_eq(puppy_path_isqrt(999999999*999999999),999999999,"isqrt large square");
+    ft_eq(puppy_path_isqrt(999999999*999999999-1),999999998,"isqrt large square minus 1");
+    ft_eq(puppy_path_isqrt(9223372036854775807),3037000499,"isqrt i64 max");
+    ft_eq(puppy_path_radius(3,4),5,"3-4-5 triangle");
+    ft_eq(puppy_path_radius(1,1),1,"sqrt(2) rounds to 1");
+    ft_eq(puppy_path_radius(2,2),3,"sqrt(8) rounds to 3");
+    ft_eq(puppy_path_radius(500000000,500000000),707106781,"large radius");
+    return 0;
+}

@@ -607,3 +607,57 @@ fn test_independently_driven_bearing_rows_clear_both_revolutions() {
     tc_fields(report,"{\"status\":\"passed\",\"checkedPairs\":595,\"sweepSamples\":3,\"sweepIntervals\":2,\"sweepComplete\":true,\"sweepProbes\":0}");
     return 0;
 }
+
+fn test_flush_face_rotation_completes_without_probe_exhaustion() {
+    let doc=geo_fixture();let data=tc_data(doc);
+    tc_set(doc,"mechanical/rules/minClearanceMm",j_number(0));
+    tc_set(doc,"mechanical/rules/checkPhysicalContact",j_new(5,0));
+    // Slide occupies Z in [0,5]; Stop sits flush at Z in [5,10].
+    geo_stop(doc,0,5);
+    tc_update(tc_row(data,"mates",0),"{\"type\":\"revolute\",\"name\":\"Spin\",\"limits\":[0,720]}");
+    let clip=tc_json("{\"id\":\"spin\",\"name\":\"FullTurn\",\"durationMs\":1000,\"tracks\":[{\"mateId\":\"ground-slide\",\"easing\":\"linear\",\"keyframes\":[{\"t\":0,\"angle\":0},{\"t\":1000,\"angle\":720}]}]}");
+    let clips=j_array();j_add(clips,0,clip);tc_set(data,"animations",clips);
+    let report=geo_report(doc,"--animation FullTurn --samples 3");
+    tc_fields(report,"{\"status\":\"passed\",\"collisionCount\":0,\"sweepComplete\":true}");
+    ft_lt(j_integer(report,"sweepProbes"),100,"flush face XY rotation avoids probe exhaustion");
+    return 0;
+}
+
+fn test_requirements_cache_respects_stricter_clearance_rules() {
+    let doc=geo_fixture();
+    // Gap between Slide (Z<=5) and Stop (Z>=7) is exactly 2 mm; rotating about Z keeps it 2 mm.
+    geo_stop(doc,1,7);
+    tc_update(tc_row(tc_data(doc),"mates",0),"{\"type\":\"revolute\",\"name\":\"Spin\",\"limits\":[0,90]}");
+    let spec=tc_json("{\"version\":1,\"assembly\":\"Arm assembly\",\"rules\":[{\"id\":\"loose\",\"type\":\"mechanical\",\"minClearanceMm\":1},{\"id\":\"strict\",\"type\":\"mechanical\",\"minClearanceMm\":3},{\"id\":\"sweep\",\"type\":\"mechanical\",\"sweepJoints\":true,\"samples\":2,\"minClearanceMm\":1}]}");
+    let path=tc_write(tc_path("cache_rules.json"),j_encode(doc));
+    let out=tc_input(tc_project(path,"check-requirements -"),j_encode(spec),1);
+    tc_fields(tc_row(out,"results",0),"{\"id\":\"loose\",\"passed\":true,\"clearanceCount\":0,\"collisionCount\":0}");
+    tc_fields(tc_row(out,"results",1),"{\"id\":\"strict\",\"passed\":false,\"clearanceCount\":1,\"collisionCount\":0}");
+    tc_fields(tc_row(out,"results",2),"{\"id\":\"sweep\",\"passed\":true,\"sweepComplete\":true,\"clearanceCount\":0,\"collisionCount\":0}");
+    return 0;
+}
+
+fn test_nested_and_multi_shell_containment_detected() {
+    let doc=geo_fixture();let data=tc_data(doc);
+    tc_set(doc,"mechanical/rules/minClearanceMm",j_number(0));
+    tc_set(doc,"mechanical/rules/checkPhysicalContact",j_new(5,0));
+    tc_set(data,"mates/0/type",j_text("fasten"));
+    let inner=tc_copy(tc_row(doc,"items",1));
+    tc_update(inner,"{\"id\":\"part-inner\",\"name\":\"Inner\"}");
+    tc_update(tc_get(inner,"data/cad/nodes/4"),"{\"p0\":{\"x\":2,\"y\":-2},\"p1\":{\"x\":8,\"y\":2}}");
+    tc_set(inner,"data/cad/nodes/5/depth",j_number(3));
+    j_add(j_get(doc,"items"),0,inner);
+    tc_set(data,"instances/1/partId",j_text("part-inner"));
+    // Inner sits strictly inside Slide ([0,10]x[-20,20]x[0,5]) with no boundary contact.
+    geo_stop(doc,0,1);
+    tc_issue(geo_report(doc,""),"mesh_collision",1);
+    // Also detect containment when the inner body is rotated around Z.
+    tc_update(tc_row(data,"connectors",2),"{\"position\":{\"x\":0,\"y\":0,\"z\":1},\"rotation\":{\"x\":0,\"y\":0,\"z\":35}}");
+    tc_update(tc_get(inner,"data/cad/nodes/4"),"{\"p0\":{\"x\":4,\"y\":-1},\"p1\":{\"x\":6,\"y\":1}}");
+    tc_set(data,"connectors/2/position/x",j_number(0));
+    tc_issue(geo_report(doc,""),"mesh_collision",1);
+    // Moving inner outside clears the collision.
+    geo_stop(doc,0,10);
+    tc_fields(geo_report(doc,""),"{\"status\":\"passed\",\"collisionCount\":0}");
+    return 0;
+}

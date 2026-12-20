@@ -161,10 +161,17 @@ fi
 if grep -Fq 'let minimum=cg_v(500000001,' "$stage/libs/cad/mesh.flex"; then
     patch --silent --forward -d "$stage/libs" -p1 < patches/cad-assembly-bounds.patch
 fi
+# Support hollow pipe sweeps (innerDiameterMm / wallMm) and smoother corner bends.
+if ! grep -Fq 'innerDiameterMm' "$stage/libs/cad/project.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/cad-hollow-pipe-sweep.patch
+fi
 FLEXSCRIPT_LIB="$stage/libs"
 if [[ ${1:-build} == web ]]; then
     if ! patch --silent --reverse --dry-run --force -d "$stage/lib" -p1 < patches/wasm-ffi-words.patch >/dev/null 2>&1; then
         patch --silent --forward -d "$stage/lib" -p1 < patches/wasm-ffi-words.patch
+    fi
+    if ! patch --silent --reverse --dry-run --force -d "$stage/lib" -p1 < patches/wasm-no-hsa-callbacks.patch >/dev/null 2>&1; then
+        patch --silent --forward -d "$stage/lib" -p1 < patches/wasm-no-hsa-callbacks.patch
     fi
     if ! patch --silent --reverse --dry-run --force -d "$stage/libs" -p1 < patches/wasm-no-wayland-callbacks.patch >/dev/null 2>&1; then
         patch --silent --forward -d "$stage/libs" -p1 < patches/wasm-no-wayland-callbacks.patch
@@ -178,6 +185,15 @@ if [[ ${1:-build} == web ]]; then
 else
     "$FLEX_COMPILER" --native-pipeline direct main.flex -o "$stage/puppycad"
     mv "$stage/puppycad" "$output/puppycad"
+    if [[ -d "$stage/libs/cad/kernels" ]]; then
+        mkdir -p "$output/kernels"
+        for k in lbm_init lbm_step lbm_reduce lbm_slice; do
+            if [[ -f "$stage/libs/cad/kernels/${k}_rdna.flex" ]]; then
+                "$FLEX_COMPILER" --target rdna-gfx1201 "$stage/libs/cad/kernels/${k}_rdna.flex" -o "$stage/${k}.hsaco"
+                mv "$stage/${k}.hsaco" "$output/kernels/${k}.hsaco"
+            fi
+        done
+    fi
     if [[ ${1:-build} == test ]]; then
         shift
         if (( $# == 0 )); then set -- tests -v; fi

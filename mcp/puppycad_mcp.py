@@ -36,7 +36,7 @@ def live_rpc(payload: dict) -> dict:
     sock_path = discover_socket()
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            mechanical = "requirements" in payload or payload.get("include_mrc") or payload.get("animation")
+            mechanical = "requirements" in payload or payload.get("include_mrc") or payload.get("include_mass") or payload.get("include_fea") or payload.get("include_aero") or payload.get("include_audit") or payload.get("cmd") == "analyze" or payload.get("animation")
             s.settimeout(300.0 if mechanical else 15.0)
             s.connect(sock_path)
             s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
@@ -82,8 +82,13 @@ TOOLS = [
                 "include_faces": {"type": "boolean", "description": "Optional: include planar/cylindrical face references per part."},
                 "include_netlist": {"type": "boolean", "description": "Optional: include the electrical netlist and live ERC diagnostic report."},
                 "include_pcb": {"type": "boolean", "description": "Optional: include PCB boards and live DRC diagnostic report."},
-                "include_bom": {"type": "boolean", "description": "Optional: include the structured Bill of Materials (mechanical parts, actuators/smart servos, PCBs, electrical components, hardware)."},
+                "include_bom": {"type": "boolean", "description": "Optional: include the structured Bill of Materials (mechanical parts, actuators/smart servos, PCBs, electrical components, hardware) annotated with mass properties."},
                 "include_bom_usage": {"type": "boolean", "description": "Report unused BOM items, mismatched quantities and invalid allocations. Omit assembly for unusedInProject across all assemblies."},
+                "include_mass": {"type": "boolean", "description": "Include massProperties: solid-volume mass estimates, overrides, unknown-mass warnings, center of gravity, inertia tensor, surface area, weight distribution (byKind, byCategory, balance), and per-occurrence details."},
+                "include_audit": {"type": "boolean", "description": "Include shellAudit solid-slab mass-savings report."},
+                "include_fea": {"type": "boolean", "description": "Include beamFea spaceframe structural analysis."},
+                "include_aero": {"type": "boolean", "description": "Include aero frontal area and EV energy/range estimate."},
+                "include_section_props": {"type": "boolean", "description": "Include sectionProps cross-section summary."},
                 "include_mrc": {"type": "boolean", "description": "Return mechanical connections, joint coverage, mesh collisions, clearances and saved mechanical checks. Use mrc.status to determine success."},
                 "require_joint_specs": {"type": "boolean", "description": "With include_mrc, require physical connections for rotating and sliding mates."},
                 "sweep_joints": {"type": "boolean", "description": "With include_mrc, check travel between poses of hinges, wheels and sliders. Inspect sweepComplete and issues."},
@@ -96,8 +101,21 @@ TOOLS = [
         },
     },
     {
+        "name": "cad_analyze",
+        "description": "Run native Flexscript engineering simulation & optimization: shell_audit, section_props, beam_fea, size_opt, solid_fea, topo_opt, aero (frontal area + optional 3D LBM LES CFD + EV Wh/km/range), crash (explicit dynamic elastoplastic crush-can/shell impact), or vehicle (four-corner suspension, tire contact and body dynamics on a profiled assembly).",
+        "inputSchema": {
+            "type": "object",
+            "required": ["kind"],
+            "properties": {
+                "kind": {"type": "string", "enum": ["shell_audit", "section_props", "beam_fea", "size_opt", "solid_fea", "topo_opt", "aero", "crash", "vehicle"]},
+                "spec": {"type": "object", "description": "Optional analysis specification merged into the request."},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "cad_check_requirements",
-        "description": "Check the current assembly against independent version 1 product rules (present, rotation, electricSlide, mechanical, bomUsage). Mechanical rules accept sweepJoints, animation, samples, requireJointSpecs, minCableConnections, minClearanceMm, toleranceMm and checks for motion, clearance, pinch, ground, insertion, removal and toolAccess. Read only. Fix failing IDs via cad_apply and rerun the same rules until passed is true. An ok response alone does not mean the design passed.",
+        "description": "Check the current assembly against independent version 1 product rules (present, rotation, electricSlide, mechanical, bomUsage, mass). Mass rules accept maxMassKg, minMassKg, centerOfMassBoundsMm and requireLocated, and fail on unknown mass or quantity mismatches. Mechanical rules accept sweepJoints, animation, samples, requireJointSpecs, minCableConnections, minClearanceMm, toleranceMm and checks for motion, clearance, pinch, ground, insertion, removal and toolAccess. Read only. Fix failing IDs via cad_apply and rerun the same rules until passed is true. An ok response alone does not mean the design passed.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -139,14 +157,14 @@ TOOLS = [
         "name": "cad_apply",
         "description": (
             "Apply an atomic batch of CAD operations directly to the live open PuppyCAD GUI (commits as one Ctrl+Z Undo step, returns lastCreatedId, and updates the 3D viewport immediately). "
-            "Supported ops: create_part, create_assembly, open_item, delete_item, rename, "
+            "Supported ops: create_part (supports massKg, densityKgM3), create_assembly, open_item, delete_item, rename, "
             "add_sketch (plane/face), add_rectangle, add_circle, add_line, add_polygon, add_arc, add_spline, add_ellipse, add_slot, add_regular_polygon, add_point, toggle_construction, set_dimension, "
             "extrude (endCondition/flip/targetId), revolve, loft, fillet, chamfer, edge_finish, suppress_feature, delete_feature, rollback, "
-            "insert_occurrence (scale/color/material), move_occurrence, remove_occurrence, replace_occurrence_part, ground_occurrence, add_mate (prismatic supports limits and electricDrive), remove_mate, drive_mate (angle or electric slider control and distanceMm), solve_assembly, "
+            "insert_occurrence (scale/color/material/massKg/densityKgM3), move_occurrence, remove_occurrence, replace_occurrence_part, ground_occurrence, add_mate (prismatic supports limits and electricDrive), remove_mate, drive_mate (angle or electric slider control and distanceMm), solve_assembly, "
             "set_mate_limits, create_animation, delete_animation, set_keyframe (electric sliders use distanceMm), open_motion, "
-            "add_net_class, remove_net_class, add_component, remove_component, add_net, remove_net, connect_pin, disconnect_pin, set_pin_no_connect, open_netlist, generate_schematic, place_symbol, wire_pins, open_schematic, "
+            "add_net_class, remove_net_class, add_component (supports massKg, densityKgM3), remove_component, add_net, remove_net, connect_pin, disconnect_pin, set_pin_no_connect, open_netlist, generate_schematic, place_symbol, wire_pins, open_schematic, "
             "generate_pcb, set_board_outline, place_footprint, add_track, remove_track, add_via, add_mounting_hole, add_copper_zone, add_pcb_text, update_pcb_text, remove_pcb_text, auto_route_pcb (preserveExisting), sync_pcb_to_3d, open_pcb (focusComponent|focusNet), focus_pcb_item, "
-            "set_bom_meta (target|part|actuator|board|component, manufacturer, part_number, supplier, supplier_sku, procurement, unit_cost), add_bom_item, remove_bom_item, open_bom, "
+            "set_bom_meta (target|instance|part|actuator|board|component, manufacturer, part_number, supplier, supplier_sku, procurement, unit_cost, material, category, massKg, densityKgM3), set_mass (target|instance|part|actuator|board|component, massKg, densityKgM3, material; null clears), add_bom_item (supports massKg, densityKgM3), remove_bom_item, open_bom, "
             "set_mech_rules (minClearanceMm, toleranceMm per part, checkRevoluteJoints, checkPrismaticJoints, minCableConnections, checks), add_mount_interface, remove_mount_interface, add_mech_connection, remove_mech_connection, open_mrc (filter gaps for clearance or collisions for penetration), "
             "set_mesh_budget, import_step, add_pipe_sweep, add_hardware, "
             "import_footprint, add_land_pattern, set_board_stackup, add_keepout, add_registration_check, set_footprint_model, export_pcb_fab, export_section, "
@@ -191,6 +209,10 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
+                "animation": {"type": "string", "description": "Vehicle study name or ID."},
+                "at_ms": {"type": "integer", "description": "Vehicle or HUD simulation time in milliseconds."},
+                "hud": {"type": "string", "description": "HUD spec path or inline JSON."},
+                "clean": {"type": "boolean", "description": "Hide the editor controls."},
                 "view": {
                     "type": "string",
                     "enum": ["current", "iso", "top", "front", "right", "back", "left", "bottom", "fit"],
@@ -241,6 +263,12 @@ def handle_tool_call(name: str, args: dict, pinned: dict | None = None) -> dict:
             payload["summary"] = True
         res = live_rpc(payload)
         return {"content": [{"type": "text", "text": json.dumps(res)}], "isError": not res.get("ok")}
+    if name == "cad_analyze":
+        payload = dict(args.get("spec") or {})
+        payload["cmd"] = "analyze"
+        payload["kind"] = args.get("kind", "shell_audit")
+        res = live_rpc(payload)
+        return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}], "isError": not res.get("ok")}
     if name == "cad_check_requirements":
         res = live_rpc({"cmd": "check_requirements", "requirements": pinned or args.get("requirements"),
                         "includeSpec": pinned is not None})
@@ -259,6 +287,16 @@ def handle_tool_call(name: str, args: dict, pinned: dict | None = None) -> dict:
             payload["include_bom"] = True
         if args.get("include_bom_usage"):
             payload["include_bom_usage"] = True
+        if args.get("include_mass"):
+            payload["include_mass"] = True
+        if args.get("include_audit"):
+            payload["include_audit"] = True
+        if args.get("include_fea"):
+            payload["include_fea"] = True
+        if args.get("include_aero"):
+            payload["include_aero"] = True
+        if args.get("include_section_props"):
+            payload["include_section_props"] = True
         if args.get("include_mrc"):
             payload["include_mrc"] = True
         if args.get("require_joint_specs"):
@@ -334,7 +372,8 @@ def handle_tool_call(name: str, args: dict, pinned: dict | None = None) -> dict:
     if name == "cad_screenshot":
         out_path = args.get("out") or str(Path(tempfile.gettempdir()) / f"puppycad-mcp-{os.getpid()}.png")
         payload = {"cmd": "screenshot", "out": out_path}
-        for key in ("view", "yaw", "pitch", "roll", "zoom", "pan", "orthographic", "fit", "studio"):
+        for key in ("view", "yaw", "pitch", "roll", "zoom", "pan", "orthographic", "fit", "studio",
+                    "animation", "at_ms", "hud", "clean"):
             if key in args and args[key] is not None:
                 payload[key] = args[key]
         res = live_rpc(payload)

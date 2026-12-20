@@ -573,8 +573,8 @@ fn puppy_command(key,mods) {
     }
     if puppy_camera_available() && !(mods&0x3c0) {
         if key==18 {
-            puppy_orthographic=!puppy_orthographic;
-            let label="Perspective";if puppy_orthographic {label="Orthographic";}
+            render_orbit_set_ortho(puppy_orbit,!puppy_is_ortho());
+            let label="Perspective";if puppy_is_ortho() {label="Orthographic";}
             return puppy_title(puppy_project_ro(),label);
         }
         if key>=30 && key<=35 {return puppy_standard_view(key-30);}
@@ -857,7 +857,7 @@ fn puppy_refresh(project) {
     cg_begin();let sketch=puppy_draft_sketch(project);
     if !sketch {
         puppy_end_isolation();puppy_empty=1;puppy_visible_count=0;puppy_sketch=0;puppy_draft=0;puppy_draft_exit_3d();
-        puppy_planes_half=50000000;puppy_planes_fit();puppy_zoom=280;gui__zero(puppy_pan,24);
+        puppy_planes_half=50000000;puppy_planes_fit();render_orbit_fit(puppy_orbit);
         return 1;
     }
     let paths=cad_sketch_paths(pc_nodes(cad_project_part(project)),j_string(sketch,"id"));
@@ -866,10 +866,10 @@ fn puppy_refresh(project) {
 
 fn puppy_editor_init(path,source,project,report) {
     puppy_path=path;puppy_revision=j_integer(project,"revision");
-    puppy_orthographic=cad_project_is_studio(project);
     if !puppy_view_open() {puppy_error(gui_error);return 0;}
+    render_orbit_set_ortho(puppy_orbit,cad_project_is_studio(project));
     puppy_live_start();
-    puppy_loft_view=m_take(56);puppy_step_view=m_take(120);puppy_curve_coords=m_take(4096*16);let mark=m_mark();
+    puppy_loft_view=m_take(56);puppy_step_view=m_take(render_orbit_state_bytes()+16);puppy_curve_coords=m_take(4096*16);let mark=m_mark();
     let normalized=0;
     if source && !j_get(report,"readOnly") {
         let rebuilt=cad_project_rebuild_projections(project);

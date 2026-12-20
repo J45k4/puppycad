@@ -281,7 +281,7 @@ fn puppy_live_apply_camera(obj) {
     if jz {
         let z=cg_number(jz)/1000000;
         if cg_error {return 0;}
-        puppy_zoom=puppy_limit(z,12,2000);
+        render_orbit_set_zoom(puppy_orbit,puppy_limit(z,12,2000));
         puppy_live_dirty=1;
     }
     let jpan=j_get(obj,"pan");
@@ -293,7 +293,7 @@ fn puppy_live_apply_camera(obj) {
     }
     let jorth=j_get(obj,"orthographic");
     if jorth {
-        puppy_orthographic=j_value(jorth)!=0;
+        render_orbit_set_ortho(puppy_orbit,j_value(jorth)!=0);
         puppy_live_dirty=1;
     }
     if j_value(j_get(obj,"fit")) {
@@ -894,16 +894,13 @@ fn puppy_live_exec_assembly_op(doc,op,flags_out) {
                 if sc_arr && !puppy_live_set_tf_vec(tf,"scale",sc_arr) {return 0;}
             }
             let mat=j_string(op,"material");let col=j_string(op,"color");
-            if m_len(mat) {
-                let mid=puppy_mat_id_from_name(mat);
-                cg_j_text(inst,"material",puppy_mat_key(mid));
-                if !m_len(col) {cg_j_text(inst,"color",puppy_mat_color(mid));}
-            }
+            if m_len(mat) {puppy_props_store_material(inst,mat,col);}
             if m_len(col) {
                 let norm=puppy_props_normalize_hex(col);
                 if !norm {cg_fail("Invalid hex color");return 0;}
                 cg_j_text(inst,"color",norm);
             }
+            if !puppy_mass_apply(inst,op) {return 0;}
             store64(flags_out+48,j_string(inst,"id"));
         }
         store64(flags_out,1);return next;
@@ -1446,8 +1443,8 @@ fn puppy_live_exec_pcb_op(doc,op,flags_out) {
                     let roll=0;if j_get(op,"roll") {roll=cg_number(j_get(op,"roll"))/1000;}
                     puppy_camera_set_angles(yaw,pitch,roll);
                 }
-                if j_get(op,"zoom") {puppy_zoom=puppy_limit(j_integer(op,"zoom"),12,2000);}
-                if j_get(op,"orthographic") {puppy_orthographic=j_value(j_get(op,"orthographic"))!=0;}
+                if j_get(op,"zoom") {render_orbit_set_zoom(puppy_orbit,puppy_limit(j_integer(op,"zoom"),12,2000));}
+                if j_get(op,"orthographic") {render_orbit_set_ortho(puppy_orbit,j_value(j_get(op,"orthographic"))!=0);}
             }else if m_eq(j_string(op,"view"),"2d") {
                 puppy_pcb3d_exit();
             }
@@ -1669,6 +1666,10 @@ fn puppy_live_exec_bom_op(doc,op,flags_out) {
     let kind=j_string(op,"op");
     if m_eq(kind,"set_bom_meta") {
         if !puppy_bom_set_meta(doc,op) {return 0;}
+        store64(flags_out,1);return doc;
+    }
+    if m_eq(kind,"set_mass") {
+        if !puppy_bom_set_mass(doc,op) {return 0;}
         store64(flags_out,1);return doc;
     }
     if m_eq(kind,"add_bom_item") {

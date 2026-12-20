@@ -115,7 +115,10 @@ the tires to the floor. The full car still has open clearance findings.
 
 Press **F5** in an assembly to enter [View mode](docs/flexscript-native.md#view-mode).
 For OpenCar, choose **Switches** and click a rocker to move its window.
-Click a door handle to operate the hinge. **Esc** returns to the editor
+Click a door handle to operate the hinge. Press **S** on the EV-1 or
+rolling chassis to open the [suspension simulator](docs/vehicle-dynamics.md).
+Select **Speed bump** and **Play**, or inspect a corner under **Link view**.
+**Esc** exits the study. A second **Esc** returns to the editor
 and discards the preview. To open directly in View mode, run
 
 ```sh

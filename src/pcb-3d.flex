@@ -203,33 +203,20 @@ fn puppy_pcb3d_alloc_zero(bytes) {
 }
 
 fn puppy_pcb3d_init() {
-    if !puppy_pcb3d_saved_cam {puppy_pcb3d_saved_cam=puppy_pcb3d_alloc_zero(144);}
-    if !puppy_pcb3d_view_cam {puppy_pcb3d_view_cam=puppy_pcb3d_alloc_zero(144);}
+    let sz=render_orbit_state_bytes();
+    if !puppy_pcb3d_saved_cam {puppy_pcb3d_saved_cam=puppy_pcb3d_alloc_zero(sz);}
+    if !puppy_pcb3d_view_cam {puppy_pcb3d_view_cam=puppy_pcb3d_alloc_zero(sz);}
     return 1;
 }
 
 fn puppy_pcb3d_cam_save(dst) {
-    if !dst || !puppy_center || !puppy_pan || !puppy_cam_basis {return 0;}
-    m_copy(dst,puppy_center,24);
-    m_copy(dst+24,puppy_pan,24);
-    store64(dst+48,puppy_radius);
-    m_copy(dst+56,puppy_cam_basis,72);
-    store64(dst+128,puppy_zoom);
-    store64(dst+136,puppy_orthographic);
-    return 1;
+    if !dst || !puppy_orbit {return 0;}
+    return render_orbit_save(puppy_orbit,dst);
 }
 
 fn puppy_pcb3d_cam_load(src) {
-    if !src || !puppy_center || !puppy_pan || !puppy_cam_basis {return 0;}
-    m_copy(puppy_center,src,24);
-    m_copy(puppy_pan,src+24,24);
-    puppy_radius=load64(src+48);
-    if puppy_radius<1 {puppy_radius=12;}
-    m_copy(puppy_cam_basis,src+56,72);
-    puppy_zoom=load64(src+128);
-    if puppy_zoom<12 || puppy_zoom>2000 {puppy_zoom=280;}
-    puppy_orthographic=load64(src+136);
-    return 1;
+    if !src || !puppy_orbit {return 0;}
+    return render_orbit_load(puppy_orbit,src);
 }
 
 fn puppy_pcb3d_clear_ranges() {
@@ -250,10 +237,10 @@ fn puppy_pcb3d_fit_dims(bw_um,bh_um,thick_um) {
         store64(puppy_center+8,bh/2);
         store64(puppy_center+16,thick_mm/2);
         let rad=bw;if bh>rad {rad=bh;}
-        puppy_radius=(rad*65)/100;
-        if puppy_radius<12 {puppy_radius=12;}
-        puppy_zoom=280;
-        gui__zero(puppy_pan,24);
+        let r_fit=(rad*65)/100;
+        if r_fit<12 {r_fit=12;}
+        render_orbit_set_radius(puppy_orbit,r_fit);
+        render_orbit_fit(puppy_orbit);
         puppy_pcb3d_fit_pending=0;
     }else {
         puppy_pcb3d_fit_pending=1;
@@ -299,8 +286,8 @@ fn puppy_pcb3d_cam_enter(project) {
     if puppy_pcb3d_cam_inited && !puppy_pcb3d_fit_pending {
         puppy_pcb3d_cam_load(puppy_pcb3d_view_cam);
     }else {
-        puppy_orthographic=0;
-        render_basis_standard_view(puppy_cam_basis,6);
+        render_orbit_set_ortho(puppy_orbit,0);
+        render_orbit_standard_view(puppy_orbit,6);
         if project {puppy_pcb3d_fit(puppy_pcb_active_board(project));}
         else {puppy_pcb3d_fit_dims(puppy_pcb3d_bw_um,puppy_pcb3d_bh_um,puppy_pcb3d_thick_um);}
         puppy_pcb3d_cam_inited=1;
@@ -348,8 +335,9 @@ fn puppy_pcb3d_close_resources() {
     puppy_pcb3d_hover=0;
     puppy_pcb3d_drc_errs=0;
     puppy_pcb3d_drc_warns=0;
-    if puppy_pcb3d_saved_cam {syscall(11,puppy_pcb3d_saved_cam,144,0,0,0,0);puppy_pcb3d_saved_cam=0;}
-    if puppy_pcb3d_view_cam {syscall(11,puppy_pcb3d_view_cam,144,0,0,0,0);puppy_pcb3d_view_cam=0;}
+    let sz=render_orbit_state_bytes();
+    if puppy_pcb3d_saved_cam {syscall(11,puppy_pcb3d_saved_cam,sz,0,0,0,0);puppy_pcb3d_saved_cam=0;}
+    if puppy_pcb3d_view_cam {syscall(11,puppy_pcb3d_view_cam,sz,0,0,0,0);puppy_pcb3d_view_cam=0;}
     if puppy_pcb3d_board_id {puppy_drop(puppy_pcb3d_board_id);puppy_pcb3d_board_id=0;}
     puppy_pcb3d_cache_gen=0;puppy_pcb3d_cache_bidx=-1;puppy_pcb3d_cache_lmask=-1;
     puppy_pcb3d_hdr_pw=0;puppy_pcb3d_ftr_pw=0;
@@ -382,8 +370,7 @@ fn puppy_pcb3d_set_preset(preset) {
     else if m_eq(preset,"left") {face=4;}
     else if m_eq(preset,"bottom") {face=5;}
     puppy_standard_view(face);
-    gui__zero(puppy_pan,24);
-    puppy_zoom=280;
+    render_orbit_fit(puppy_orbit);
     return 1;
 }
 
@@ -1737,7 +1724,7 @@ fn puppy_pcb3d_focus_item(is_scene,kind,id) {
     let dx=x1-x0;let dy=y1-y0;let dz=z1-z0;
     let span_nm=dx;if dy>span_nm {span_nm=dy;}if dz>span_nm {span_nm=dz;}
     let span_mm=span_nm/1000000;
-    let rad=puppy_radius;if rad<1 {rad=12;}
+    let rad=puppy_radius_mm();if rad<12 {rad=12;}
     let dist_mm=0;
     if kind==1 {
         let max_d=(rad*220)/100;if max_d<42 {max_d=42;}
@@ -1746,7 +1733,7 @@ fn puppy_pcb3d_focus_item(is_scene,kind,id) {
         let max_d=(rad*280)/100;if max_d<50 {max_d=50;}
         dist_mm=puppy_limit(span_mm*2+20,26,max_d);
     }
-    puppy_zoom=puppy_limit(((dist_mm-2)*100)/rad,22,280);
+    render_orbit_set_zoom(puppy_orbit,puppy_limit(((dist_mm-2)*100)/rad,22,280));
     puppy_hover_clear();
     return 1;
 }
@@ -1829,7 +1816,7 @@ fn puppy_pcb3d_ray_seg_dist(ox_um,oy_um,oz_um,ux,uy,uz,ax_nm,ay_nm,az_nm,bx_nm,b
 
 fn puppy_pcb3d_hover_pad_um(t_um) {
     let eff=t_um;
-    if puppy_orthographic {eff=(puppy_radius*puppy_zoom/100+2)*1000;}
+    if puppy_is_ortho() {eff=puppy_distance()*1000;}
     let win_h=gui_height(load64(puppy_device));
     if win_h<1 {win_h=640;}
     let um_per_px=(eff*1050)/(win_h*1000);
@@ -2095,9 +2082,10 @@ fn puppy_pcb3d_draw_chrome(pw_px,ph_px,project) {
     let ftr_h=26;
     let ftr_hov=0;if puppy_pcb3d_hover>=30 {ftr_hov=puppy_pcb3d_hover;}
     let frgb=0;
+    let cur_zoom=puppy_zoom_val();let cur_ortho=puppy_is_ortho();
     if !puppy_pcb3d_ftr_tex || puppy_pcb3d_ftr_pw!=pw || puppy_pcb3d_ftr_bw!=puppy_pcb3d_bw_um
-        || puppy_pcb3d_ftr_bh!=puppy_pcb3d_bh_um || puppy_pcb3d_ftr_zoom!=puppy_zoom
-        || puppy_pcb3d_ftr_ortho!=puppy_orthographic || puppy_pcb3d_ftr_hov!=ftr_hov
+        || puppy_pcb3d_ftr_bh!=puppy_pcb3d_bh_um || puppy_pcb3d_ftr_zoom!=cur_zoom
+        || puppy_pcb3d_ftr_ortho!=cur_ortho || puppy_pcb3d_ftr_hov!=ftr_hov
         || puppy_pcb3d_ftr_errs!=puppy_pcb3d_drc_errs || puppy_pcb3d_ftr_warns!=puppy_pcb3d_drc_warns {
         frgb=m_take(pw*ftr_h*4);
         puppy_ui_rect(frgb,pw,ftr_h,0,0,pw,1,48,68,72);
@@ -2105,14 +2093,14 @@ fn puppy_pcb3d_draw_chrome(pw_px,ph_px,project) {
         let dim_txt=m_cat(puppy_pcb_format_mm1(puppy_pcb3d_bw_um),m_cat("x",m_cat(puppy_pcb_format_mm1(puppy_pcb3d_bh_um)," mm  |  Drag/Right-drag orbit · Mid-drag pan · Wheel zoom · O: Ortho · 3: 2D")));
         puppy_ui_clipped_text(frgb,pw,ftr_h,14,18,dim_txt,12,pw-244,puppy_toolbar_font,184);
 
-        let proj_lbl="Persp";if puppy_orthographic {proj_lbl="Ortho";}
+        let proj_lbl="Persp";if cur_ortho {proj_lbl="Ortho";}
         let pr_bg=36;let pr_bg_g=52;let pr_bg_b=56;
         if puppy_pcb3d_hover==31 {pr_bg=48;pr_bg_g=70;pr_bg_b=75;}
         puppy_ui_rect(frgb,pw,ftr_h,pw-236,4,48,18,pr_bg,pr_bg_g,pr_bg_b);
-        if puppy_orthographic {puppy_ui_rect(frgb,pw,ftr_h,pw-236,4,3,18,143,217,184);}
+        if cur_ortho {puppy_ui_rect(frgb,pw,ftr_h,pw-236,4,3,18,143,217,184);}
         puppy_ui_tinted_text(frgb,pw,ftr_h,pw-228,18,proj_lbl,pw-190,puppy_toolbar_font,214);
 
-        puppy_ui_tinted_text(frgb,pw,ftr_h,pw-180,18,m_cat(m_int((280*100)/puppy_zoom),"%"),pw-124,puppy_toolbar_font,156);
+        puppy_ui_tinted_text(frgb,pw,ftr_h,pw-180,18,m_cat(m_int((280*100)/cur_zoom),"%"),pw-124,puppy_toolbar_font,156);
 
         let dr_r=74;let dr_g=196;let dr_b=122;let dr_lbl="DRC: OK";
         if puppy_pcb3d_drc_errs>0 {dr_r=224;dr_g=82;dr_b=82;dr_lbl=m_cat("DRC: ",m_cat(m_int(puppy_pcb3d_drc_errs)," err"));}
@@ -2121,7 +2109,7 @@ fn puppy_pcb3d_draw_chrome(pw_px,ph_px,project) {
         puppy_ui_rect(frgb,pw,ftr_h,pw-112,9,8,8,dr_r,dr_g,dr_b);
         puppy_ui_tinted_text(frgb,pw,ftr_h,pw-98,18,dr_lbl,pw-12,puppy_toolbar_font,220);
         puppy_pcb3d_ftr_pw=pw;puppy_pcb3d_ftr_bw=puppy_pcb3d_bw_um;puppy_pcb3d_ftr_bh=puppy_pcb3d_bh_um;
-        puppy_pcb3d_ftr_zoom=puppy_zoom;puppy_pcb3d_ftr_ortho=puppy_orthographic;puppy_pcb3d_ftr_hov=ftr_hov;
+        puppy_pcb3d_ftr_zoom=cur_zoom;puppy_pcb3d_ftr_ortho=cur_ortho;puppy_pcb3d_ftr_hov=ftr_hov;
         puppy_pcb3d_ftr_errs=puppy_pcb3d_drc_errs;puppy_pcb3d_ftr_warns=puppy_pcb3d_drc_warns;
     }
     puppy_pcb3d_draw_strip(1,frgb,pw,ftr_h,px,py+ph-ftr_h,win_w,win_h,pw_px,ph_px);
@@ -2215,8 +2203,8 @@ fn puppy_pcb3d_event(event,project,px,py,pw,ph) {
                 return puppy_title(puppy_project_ro(),"Switched to 2D PCB layout");
             }
             if code==18 { // 'O' key -> Orthographic / Perspective
-                puppy_orthographic=!puppy_orthographic;
-                let label="Perspective";if puppy_orthographic {label="Orthographic";}
+                render_orbit_set_ortho(puppy_orbit,!puppy_is_ortho());
+                let label="Perspective";if puppy_is_ortho() {label="Orthographic";}
                 return puppy_title(puppy_project_ro(),label);
             }
             if code==74 {return puppy_fit();} // Home -> Fit
@@ -2264,8 +2252,8 @@ fn puppy_pcb3d_event(event,project,px,py,pw,ph) {
         }
         if hid==21 {return puppy_fit();}
         if hid==31 {
-            puppy_orthographic=!puppy_orthographic;
-            let label="Perspective";if puppy_orthographic {label="Orthographic";}
+            render_orbit_set_ortho(puppy_orbit,!puppy_is_ortho());
+            let label="Perspective";if puppy_is_ortho() {label="Orthographic";}
             return puppy_title(puppy_project_ro(),label);
         }
         if hid {

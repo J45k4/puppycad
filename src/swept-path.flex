@@ -248,61 +248,246 @@ fn puppy_path_probe_box(body,delta) {
     return box;
 }
 
+fn puppy_path_bvh_shift(a,b,na,nb,tx,ty,tz,x,y,z,axis,limit,scratch) {
+    if load64(na+24)+tx+x<=load64(nb) || load64(nb+24)+x<=load64(na)+tx
+        || load64(na+32)+ty+y<=load64(nb+8) || load64(nb+32)+y<=load64(na+8)+ty
+        || load64(na+40)+tz+z<=load64(nb+16) || load64(nb+40)+z<=load64(na+16)+tz {return 0;}
+    let la=load64(na+48);let lb=load64(nb+48);
+    if la<0 && lb<0 {
+        let i=0;
+        while i< -la {
+            let sa=load64(a+16)+(load64(na+56)+i)*144;let j=0;
+            let ax0=load64(sa+72)+tx;let ay0=load64(sa+80)+ty;let az0=load64(sa+88)+tz;
+            let ax1=load64(sa+96)+tx;let ay1=load64(sa+104)+ty;let az1=load64(sa+112)+tz;
+            while j< -lb {
+                let tb=load64(b+16)+(load64(nb+56)+j)*144+72;
+                if ax1+x>load64(tb) && load64(tb+24)+x>ax0
+                    && ay1+y>load64(tb+8) && load64(tb+32)+y>ay0
+                    && az1+z>load64(tb+16) && load64(tb+40)+z>az0 {
+                    if axis<0 {return 1;}
+                    store64(scratch,load64(sa)+tx);store64(scratch+8,load64(sa+8)+ty);store64(scratch+16,load64(sa+16)+tz);
+                    store64(scratch+24,load64(sa+24)+tx);store64(scratch+32,load64(sa+32)+ty);store64(scratch+40,load64(sa+40)+tz);
+                    store64(scratch+48,load64(sa+48)+tx);store64(scratch+56,load64(sa+56)+ty);store64(scratch+64,load64(sa+64)+tz);
+                    store64(scratch+120,load64(sa+120));store64(scratch+128,load64(sa+128));store64(scratch+136,load64(sa+136));
+                    if !puppy_path_slide_separated(scratch,tb-72,axis,x,y,z,limit) {return 1;}
+                }
+                j=j+1;
+            }
+            i=i+1;
+        }
+        return 0;
+    }
+    if la>=0 && (lb<0 || (load64(na+24)-load64(na)+load64(na+32)-load64(na+8)+load64(na+40)-load64(na+16))
+        >=(load64(nb+24)-load64(nb)+load64(nb+32)-load64(nb+8)+load64(nb+40)-load64(nb+16))) {
+        return puppy_path_bvh_shift(a,b,load64(a+32)+la*64,nb,tx,ty,tz,x,y,z,axis,limit,scratch)
+            || puppy_path_bvh_shift(a,b,load64(a+32)+load64(na+56)*64,nb,tx,ty,tz,x,y,z,axis,limit,scratch);
+    }
+    return puppy_path_bvh_shift(a,b,na,load64(b+32)+lb*64,tx,ty,tz,x,y,z,axis,limit,scratch)
+        || puppy_path_bvh_shift(a,b,na,load64(b+32)+load64(nb+56)*64,tx,ty,tz,x,y,z,axis,limit,scratch);
+}
+
+fn puppy_path_interval_bound(rec,lo,mid,hi,out,local_out) {
+    let body=load64(rec);let op=load64(rec+8);
+    let dx=0;let dy=0;let dz=0;let reach=0;let shift=0;
+    let op_count=0;let op_ok=local_out!=0;
+    while op {
+        let op_idx=op_count;
+        op_count=op_count+1;
+        let curve=load64(op+32);
+        let q_lo=puppy_path_ease(lo,curve);
+        let q_mid=puppy_path_ease(mid,curve);
+        let q_hi=puppy_path_ease(hi,curve);
+        let dq=q_hi-q_mid;if q_mid-q_lo>dq {dq=q_mid-q_lo;}
+        let v=load64(op+8);let axis=load64(op+16);
+        if !axis {
+            let tlen=puppy_path_length(load64(v),load64(v+8),load64(v+16));
+            let step_len=0;
+            if dq {
+                step_len=puppy_path_bound(tlen,dq);
+                dx=dx+puppy_path_bound(cg_abs(load64(v)),dq);
+                dy=dy+puppy_path_bound(cg_abs(load64(v+8)),dq);
+                dz=dz+puppy_path_bound(cg_abs(load64(v+16)),dq);
+            }
+            let disp0=0;
+            if q_hi {disp0=puppy_path_bound(tlen,q_hi);}
+            if op_ok && op_idx<8 {
+                let e=local_out+8+op_idx*64;
+                store64(e,0);store64(e+8,step_len);store64(e+16,disp0);
+            }
+            shift=shift+disp0;reach=reach+step_len;
+        }else {
+            let mx=load64(axis+8) || load64(axis+16);
+            let my=load64(axis) || load64(axis+16);
+            let mz=load64(axis) || load64(axis+8);
+            let ex=0;let ey=0;let ez=0;
+            if mx {
+                let a_=cg_abs(load64(body+64)-load64(v));let b_=cg_abs(load64(body+88)-load64(v));
+                ex=a_;if b_>ex {ex=b_;}
+            }
+            if my {
+                let a_=cg_abs(load64(body+72)-load64(v+8));let b_=cg_abs(load64(body+96)-load64(v+8));
+                ey=a_;if b_>ey {ey=b_;}
+            }
+            if mz {
+                let a_=cg_abs(load64(body+80)-load64(v+16));let b_=cg_abs(load64(body+104)-load64(v+16));
+                ez=a_;if b_>ez {ez=b_;}
+            }
+            let radius=puppy_path_length(ex,ey,ez)+shift;
+            let r_um=(radius+999)/1000;
+            let step_len=0;let dtheta_urad=0;
+            if dq {
+                let dtheta=puppy_path_scalar(cg_abs(load64(op+24)),dq)+1;
+                dtheta_urad=(dtheta*17453293+999999999)/1000000000;
+                step_len=(r_um*dtheta_urad+999)/1000+1;
+            }
+            if mx {dx=dx+step_len;}
+            if my {dy=dy+step_len;}
+            if mz {dz=dz+step_len;}
+            let disp0=0;let qhi_urad=0;
+            if q_hi {
+                let ath=puppy_path_scalar(cg_abs(load64(op+24)),q_hi)+1;
+                qhi_urad=(ath*17453293+999999999)/1000000000;
+                disp0=(r_um*qhi_urad+999)/1000+1;
+                if disp0>2*radius {disp0=2*radius;}
+            }
+            if op_ok && op_idx<8 {
+                let e=local_out+8+op_idx*64;
+                let masks=0;if mx {masks=masks|1;}if my {masks=masks|2;}if mz {masks=masks|4;}
+                store64(e,1);store64(e+8,load64(v));store64(e+16,load64(v+8));store64(e+24,load64(v+16));
+                store64(e+32,masks);store64(e+40,dtheta_urad);store64(e+48,qhi_urad);
+            }
+            shift=shift+disp0;reach=reach+step_len;
+        }
+        op=load64(op);
+    }
+    store64(out,dx);store64(out+8,dy);store64(out+16,dz);store64(out+24,reach);
+    if op_ok && op_count>=1 && op_count<=8 {
+        store64(local_out,op_count);
+        return local_out;
+    }
+    return 0;
+}
+
+fn puppy_path_chain_safe(chain,lo,mid,hi,safe,scale) {
+    let op=chain;
+    while op {
+        let curve=load64(op+32);
+        if curve {
+            let q_lo=puppy_path_ease(lo,curve);
+            let q_mid=puppy_path_ease(mid,curve);
+            let q_hi=puppy_path_ease(hi,curve);
+            let dq=q_hi-q_mid;if q_mid-q_lo>dq {dq=q_mid-q_lo;}
+            let qs_lo=q_mid-puppy_path_ease(mid-safe,curve);
+            let qs_hi=puppy_path_ease(mid+safe,curve)-q_mid;
+            let ds=qs_hi;if qs_lo>ds {ds=qs_lo;}
+            if ds*1024>dq*scale {return 0;}
+        }
+        op=load64(op);
+    }
+    return 1;
+}
+
 // Clear, failing witness, or undecided. A midpoint farther than the full
 // remaining relative travel certifies the entire interval. Never turn a
 // budget/mesh failure into a pass. Evidence holds u, gap and probe count.
-fn puppy_path_midpoint(a,b,lo,hi,limit,evidence) {
+fn puppy_path_midpoint(a,b,lo,hi,limit,evidence,safe_out) {
     let mid=(lo+hi)/2;let half=hi-mid;
-    let x=limit+puppy_path_bound(load64(a+24)+load64(b+24),half);
-    let y=limit+puppy_path_bound(load64(a+32)+load64(b+32),half);
-    let z=limit+puppy_path_bound(load64(a+40)+load64(b+40),half);
+    store64(safe_out,0);
+    let ba=m_take(32);let bb_b=m_take(32);
+    let la_buf=m_take(520);let lb_buf=m_take(520);
+    let local_a=puppy_path_interval_bound(a,lo,mid,hi,ba,la_buf);
+    let local_b=puppy_path_interval_bound(b,lo,mid,hi,bb_b,lb_buf);
+    let x=limit+load64(ba)+load64(bb_b);
+    let y=limit+load64(ba+8)+load64(bb_b+8);
+    let z=limit+load64(ba+16)+load64(bb_b+16);
+    let reach_a=load64(ba+24);let reach_b=load64(bb_b+24);
+    let reach=reach_a+reach_b;
     let aa=load64(a);let bb=load64(b);
     let da=0;let db=0;
     if load64(a+8) {da=puppy_path_delta(load64(a+8),mid);}
     if load64(b+8) {db=puppy_path_delta(load64(b+8),mid);}
     store64(evidence+16,load64(evidence+16)+1);
-    if !puppy_path_boxes(puppy_path_probe_box(aa,da),puppy_path_probe_box(bb,db),x,y,z) {return 0;}
-    if da {aa=puppy_motion_transform_body(aa,ca_identity(),da);}
-    if db {bb=puppy_motion_transform_body(bb,ca_identity(),db);}
-    let decision=-1;let gap=0;
-    if aa && bb {
-        let reach=puppy_path_bound(load64(a+16)+load64(b+16),half);
-        decision=0;
-        if puppy_path_boxes(aa+64,bb+64,x,y,z) {
-            if puppy_geo_overlap(aa,bb,PATH_TOL) {decision=1;}
-            else if puppy_path_bvh(aa,bb,load64(aa+32)+load64(aa+48)*64,load64(bb+32)+load64(bb+48)*64,x,y,z,puppy_path_projection_axis(a,b),limit) {
-                // Only a reported violation needs an exact distance. The
-                // travel bound can be metres on the first probe. Stop at
-                // the first surface pair within it when deciding to split.
-                let shallow=!puppy_geo_near(aa,bb,-PATH_TOL) && puppy_geo_overlap(aa,bb,0);
-                let resolution=PATH_TOL/2;
-                if limit {
-                    resolution=500;gap=limit;
-                    if shallow {gap=0;}
-                    else if puppy_geo_near(aa,bb,limit) {gap=puppy_geo_surface_gap(aa,bb,limit);}
-                    if gap<limit {decision=1;}
-                }
-                if !decision && reach>resolution && (shallow || puppy_col_surface_distance_nm(
-                    load64(aa+16),load64(aa+32),load64(aa+48),load64(bb+16),load64(bb+32),load64(bb+48),reach+limit,1)) {decision=2;}
-            }
+    let box_a=puppy_path_probe_box(aa,da);
+    let box_b=puppy_path_probe_box(bb,db);
+    if !puppy_path_boxes(box_a,box_b,x,y,z) {return 0;}
+    let d_lb=puppy_col_gjk_lower_bound(aa,da,box_a,bb,db,box_b,limit+reach);
+    if d_lb>limit+reach {return 0;}
+    let limit_clear=0;
+    if d_lb<=0 {
+        if puppy_col_mesh_pair_overlap_xform(aa,da,box_a,bb,db,box_b,PATH_TOL) {
+            store64(evidence,mid);store64(evidence+8,0);return 1;
+        }
+    }else if limit>0 && d_lb>limit {limit_clear=1;}
+    let proj_axis=puppy_path_projection_axis(a,b);
+    if proj_axis>=0 && da && !db {
+        let scratch=m_take(144);
+        if !puppy_path_bvh_shift(aa,bb,load64(aa+32)+load64(aa+48)*64,load64(bb+32)+load64(bb+48)*64,
+            load64(da+72),load64(da+80),load64(da+88),x,y,z,proj_axis,limit,scratch) {return 0;}
+    }
+    let resolution=PATH_TOL/2;
+    if limit {resolution=500;}
+    if d_lb<=0 {
+        let shallow=puppy_path_boxes(box_a,box_b,0,0,0) && !puppy_path_boxes(box_a,box_b,-PATH_TOL,-PATH_TOL,-PATH_TOL)
+            && puppy_col_mesh_pair_overlap_xform(aa,da,box_a,bb,db,box_b,0);
+        if limit {
+            if shallow {store64(evidence,mid);store64(evidence+8,0);return 1;}
+        }else if shallow {
+            if reach>resolution {return 2;}
+            return 0;
         }
     }
-    puppy_path_release(a,aa);puppy_path_release(b,bb);
-    if decision==1 {store64(evidence,mid);store64(evidence+8,gap);}
-    return decision;
+    if !limit && reach<=resolution {return 0;}
+    let scale=0;
+    let gjk_carve=0;
+    if d_lb>limit && reach>resolution {
+        let s_lb=((d_lb-limit-1)*1024)/reach;
+        if s_lb>=256 {scale=s_lb;gjk_carve=1;}
+    }
+    if !gjk_carve {
+        let gap_ptr=m_take(8);store64(gap_ptr,limit);
+        let scale_ptr=m_take(8);store64(scale_ptr,0);
+        let status=puppy_col_xform_swept_distance(aa,da,bb,db,x,y,z,limit,reach_a,reach_b,local_a,local_b,resolution,limit_clear,gap_ptr,scale_ptr);
+        if status==1 {store64(evidence,mid);store64(evidence+8,load64(gap_ptr));return 1;}
+        if status==0 {return 0;}
+        if reach<=resolution {return 0;}
+        scale=load64(scale_ptr);
+    }
+    let safe=0;
+    if scale>=256 && half>=4 {
+        if scale>=768 {safe=(half*3)>>2;}
+        else if scale>=512 {safe=half>>1;}
+        else {safe=half>>2;}
+        if half>=800 && !(mid%200) {safe=(safe/200)*200;}
+        while safe>0 && (!puppy_path_chain_safe(load64(a+8),lo,mid,hi,safe,scale)
+            || !puppy_path_chain_safe(load64(b+8),lo,mid,hi,safe,scale)) {
+            safe=safe>>1;
+            if half>=800 && !(mid%200) {safe=(safe/200)*200;}
+        }
+        if (mid-safe)-lo<2 || hi-(mid+safe)<2 {safe=0;}
+    }
+    store64(safe_out,safe);
+    return 2;
 }
 
 fn puppy_path_search(a,b,lo,hi,limit,evidence) {
     if !load64(a+8) && load64(b+8) {return puppy_path_search(b,a,lo,hi,limit,evidence);}
     if load64(evidence+16)>=PATH_MAX_PROBES || hi-lo<2 {return -1;}
+    let safe_ptr=m_take(8);store64(safe_ptr,0);
     let mark=m_mark();
-    let result=puppy_path_midpoint(a,b,lo,hi,limit,evidence);
+    let result=puppy_path_midpoint(a,b,lo,hi,limit,evidence,safe_ptr);
+    let safe=load64(safe_ptr);
     m_reset(mark);
     if result!=2 {return result;}
     let mid=(lo+hi)/2;
-    result=puppy_path_search(a,b,lo,mid,limit,evidence);
-    if result {return result;}
-    return puppy_path_search(a,b,mid,hi,limit,evidence);
+    let left_hi=mid-safe;let right_lo=mid+safe;
+    if left_hi>lo {
+        result=puppy_path_search(a,b,lo,left_hi,limit,evidence);
+        if result {return result;}
+    }
+    if right_lo<hi {
+        return puppy_path_search(a,b,right_lo,hi,limit,evidence);
+    }
+    return 0;
 }
 
 fn puppy_path_track(clip,mate) {
@@ -508,17 +693,32 @@ fn puppy_path_possible(a,b,limit) {
 }
 
 fn puppy_path_check_pair(plan,world_a,world_b,key,desc,from,to,issues,hits) {
-    let a=puppy_path_relative(world_a,world_b);let b=puppy_path_relative(world_b,world_a);
     let minimum=load64(plan+16);let stack=load64(plan+24)*2;
     let limit=minimum+stack;
     if load8(key)&(GEO_CONTACT|GEO_SMALL_GAP) {limit=0;}
+    if !puppy_path_candidate(world_a,world_b,limit) {return 0;}
+    let a=puppy_path_relative(world_a,world_b);let b=puppy_path_relative(world_b,world_a);
     if !puppy_path_possible(a,b,limit) {return 0;}
     // A close running fit may be separated for the entire revolution
     // even when a clearance violation is possible. Prove these separately.
-    let evidence=cg_v(0,0,0);let result=0;
-    if !limit || puppy_path_possible(a,b,0) {result=puppy_path_search(a,b,0,PATH_ONE,0,evidence);}
-    let collision=result==1;
-    if !result && limit {result=puppy_path_search(a,b,0,PATH_ONE,limit,evidence);}
+    let evidence=cg_v(0,0,0);let result=0;let collision=0;
+    if !limit {
+        result=puppy_path_search(a,b,0,PATH_ONE,0,evidence);
+        collision=result==1;
+    }else {
+        result=puppy_path_search(a,b,0,PATH_ONE,limit,evidence);
+        if result && puppy_path_possible(a,b,0) {
+            let ev0=cg_v(0,0,0);
+            let r0=puppy_path_search(a,b,0,PATH_ONE,0,ev0);
+            store64(evidence+16,load64(evidence+16)+load64(ev0+16));
+            if r0 {
+                store64(evidence,load64(ev0));
+                store64(evidence+8,load64(ev0+8));
+                result=r0;
+                collision=r0==1;
+            }
+        }
+    }
     store64(plan+40,load64(plan+40)+load64(evidence+16));
     if !result {return 0;}
     let na=load64(load64(a)+8);let nb=load64(load64(b)+8);
@@ -560,6 +760,7 @@ fn puppy_path_check(plan,bodies,left,right,p0,p1,desc,from,to,issues,hits,produc
     store64(plan+48,load64(plan+48)+1);
     if !product {puppy_extra_interval(plan,paths,desc,from,to,issues);}
     let n=cg_count(paths);let i=0;
+    puppy_path_rc_begin();
     while i<n {
         let a=cg_at(paths,i);
         if load64(a+8) && (product || load64(load64(a)+56)) {
@@ -570,7 +771,7 @@ fn puppy_path_check(plan,bodies,left,right,p0,p1,desc,from,to,issues,hits,produc
                     let key=puppy_geo_pair(plan,i,j);
                     if !(load8(key)&(GEO_EXEMPT|GEO_HIT)) {
                         let found=puppy_path_check_pair(plan,a,b,key,desc,from,to,issues,hits);
-                        if product && found {return found;}
+                        if product && found {puppy_path_rc_end();return found;}
                     }
                 }
                 j=j+1;
@@ -578,5 +779,6 @@ fn puppy_path_check(plan,bodies,left,right,p0,p1,desc,from,to,issues,hits,produc
         }
         i=i+1;
     }
+    puppy_path_rc_end();
     return 0;
 }

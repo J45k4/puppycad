@@ -19,10 +19,10 @@ fn puppy_view_name(face) {
 }
 fn puppy_standard_view(face) {
     puppy_views_open=0;
-    render_basis_standard_view(puppy_cam_basis,face);
+    render_orbit_standard_view(puppy_orbit,face);
     puppy_hover_clear();
     let project=puppy_project_ro();
-    if cad_project_is_studio(project) {gui__zero(puppy_pan,24);puppy_zoom=280;}
+    if cad_project_is_studio(project) {render_orbit_fit(puppy_orbit);}
     return puppy_title(project,m_cat(puppy_view_name(face)," view"));
 }
 // Assembly-authored inspection views. Store the eye and sight line in model
@@ -67,11 +67,12 @@ fn puppy_named_view(view) {
     let length2=0;let k=0;
     while k<24 {let d=load64(normal+k)/1000;length2=length2+d*d;k=k+8;}
     puppy_camera_align_normal(normal);
-    puppy_orthographic=0;
-    puppy_zoom=puppy_limit((render_root(length2)-2000)/(10*puppy_radius),12,2000);
+    render_orbit_set_ortho(puppy_orbit,0);
+    let rad=puppy_radius_mm();
+    render_orbit_set_zoom(puppy_orbit,puppy_limit((render_root(length2)-2000)/(10*rad),12,2000));
     // The orbit radius is quantized. Put that rounding into the target
     // offset instead of displacing the eye through a nearby surface.
-    let distance=puppy_radius*puppy_zoom/100+2;k=0;
+    let distance=puppy_distance();k=0;
     while k<24 {
         store64(puppy_pan+k,load64(eye+k)-load64(puppy_center+k)*1000000+distance*load64(puppy_cam_basis+48+k));
         k=k+8;
@@ -130,6 +131,7 @@ fn puppy_cube_init() {
     return 1;
 }
 fn puppy_cube_available() {
+    if veh_view && (gui_width(load64(puppy_device))<460 || gui_height(load64(puppy_device))<450) {return 0;}
     return puppy_camera_available() || (puppy_draft && !puppy_reader_report && !puppy_loft_open);
 }
 fn puppy_cube_top() {
@@ -139,33 +141,20 @@ fn puppy_cube_top() {
 fn puppy_cube_basis() {
     if puppy_draft && !puppy_draft_3d && puppy_draft_resolve_frame(puppy_project_ro()) {
         let u=puppy_draft_frame+24;let v=puppy_draft_frame+48;let n=puppy_draft_frame+72;
-        let right=cg_v(load64(u)/1000,load64(u+8)/1000,load64(u+16)/1000);
-        let up=cg_v(load64(v)/1000,load64(v+8)/1000,load64(v+16)/1000);
-        let dir=cg_v(-load64(n)/1000,-load64(n+8)/1000,-load64(n+16)/1000);
-        render_normalize(right);render_normalize(up);render_normalize(dir);
-        return cg_v(right,up,dir);
+        let out=m_take(72);let k=0;
+        while k<24 {
+            store64(out+k,load64(u+k)/1000);
+            store64(out+24+k,load64(v+k)/1000);
+            store64(out+48+k,-load64(n+k)/1000);
+            k=k+8;
+        }
+        render_normalize(out);render_normalize(out+24);render_normalize(out+48);
+        return out;
     }
-    let eye=puppy_eye(puppy_radius*puppy_zoom/100+2);let direction=cg_sub(puppy_center,eye);
-    let vertical=puppy_view_up(direction);render_normalize(direction);
-    let right=m_take(24);render_cross(right,direction,vertical);render_normalize(right);
-    let up=m_take(24);render_cross(up,right,direction);
-    return cg_v(right,up,direction);
-}
-fn puppy_axis_component(vector,axis) {
-    if axis<0 {return -load64(vector+(-axis-1)*8);}return load64(vector+(axis-1)*8);
-}
-fn puppy_cube_face(basis,face) {
-    let normal=-2;let across=1;let down=-3;
-    if face==1 {normal=1;across=2;}
-    if face==2 {normal=3;down=-2;}
-    if face==3 {normal=2;across=-1;}
-    if face==4 {normal=-1;across=-2;}
-    if face==5 {normal=-3;down=2;}
-    if puppy_axis_component(load64(basis+16),normal)>=-1 {return 0;}
-    let right=load64(basis);let up=load64(basis+8);let out=m_take(48);
-    store64(out,puppy_axis_component(right,normal));store64(out+8,-puppy_axis_component(up,normal));
-    store64(out+16,puppy_axis_component(right,across));store64(out+24,-puppy_axis_component(up,across));
-    store64(out+32,puppy_axis_component(right,down));store64(out+40,-puppy_axis_component(up,down));return out;
+    let window=load64(puppy_device);
+    let w=gui_width(window);let h=gui_height(window);
+    if w>0 && h>0 && puppy_sync_view(w,h) {return render_view_basis(puppy_view);}
+    return puppy_cam_basis;
 }
 fn puppy_cube_rect(x,y,w,h) {
     let window=load64(puppy_device);let width=gui_width(window);let height=gui_height(window);
@@ -174,20 +163,18 @@ fn puppy_cube_rect(x,y,w,h) {
 }
 fn puppy_cube_draw() {
     if !puppy_cube_available() {puppy_views_open=0;return 1;}
-    let window=load64(puppy_device);let x=gui_width(window)-104;let h=gui_height(window);
+    let window=load64(puppy_device);let width=gui_width(window);let x=width-104;let h=gui_height(window);
+    let pw=gui_pixel_width(window);let ph=gui_pixel_height(window);
     let top=puppy_cube_top();let menu_y=top+90;
     let bottom_pad=0;if puppy_pcb3d_active() {bottom_pad=26;}
     if x<0 || h<top+116+bottom_pad {return 1;}
     if !puppy_cube_quad && !puppy_cube_init() {return 0;}
-    let basis=puppy_cube_basis();puppy_cube_rect(x,top,96,96);
-    let i=0;while i<6 {
-        let face=puppy_cube_face(basis,i);if face {
-            if !render_atlas_draw(puppy_device,puppy_cube_quad,puppy_cube_atlas,load64(face),load64(face+8),load64(face+16),load64(face+24),load64(face+32),load64(face+40),1800000,i*96,96,PUPPY_VIEW_ATLAS_HEIGHT) {return 0;}
-        }
-        i=i+1;
-    }
+    let basis=puppy_cube_basis();
+    let vx=x*pw/width;let vy=ph-(top+96)*ph/h;
+    let vw=(x+96)*pw/width-vx;let vh=ph-top*ph/h-vy;
+    if !render_view_cube_draw(puppy_device,puppy_cube_quad,puppy_cube_atlas,basis,RENDER_UP_Z,vx,vy,vw,vh,96,PUPPY_VIEW_ATLAS_HEIGHT) {return 0;}
     let views=puppy_named_views();let total=8+cg_count(views);
-    i=0;let count=1;if puppy_views_open {count=total;}
+    let i=0;let count=1;if puppy_views_open {count=total;}
     if total>8 && !puppy_named_labels(views) {return 0;}
     // Drawing and picking use the same row height on short windows.
     let row=puppy_limit((h-menu_y-bottom_pad)/total,1,24);
@@ -260,19 +247,10 @@ fn puppy_cube_click(x,y) {
         return puppy_standard_view((y-menu_y)/row-1);
     }
     puppy_views_open=0;if y>=menu_y {return 0;}
-    let px=(x-48)*1800000/48;let py=(y-(top+48))*1800000/48;
-    let basis=puppy_cube_basis();let i=0;
-    while i<6 {
-        let face=puppy_cube_face(basis,i);if face {
-            let dx=px-load64(face);let dy=py-load64(face+8);
-            let a=load64(face+16);let b=load64(face+24);let c=load64(face+32);let d=load64(face+40);
-            let determinant=cg_abs(a*d-b*c);
-            if determinant && cg_abs(dx*d-dy*c)<=determinant && cg_abs(a*dy-b*dx)<=determinant {
-                if puppy_draft && !puppy_draft_3d {puppy_draft_enter_3d(puppy_project_ro());}
-                return puppy_standard_view(i);
-            }
-        }
-        i=i+1;
+    let face=render_view_cube_pick(puppy_cube_basis(),RENDER_UP_Z,x,y-top,96,m_take(48));
+    if face>=0 {
+        if puppy_draft && !puppy_draft_3d {puppy_draft_enter_3d(puppy_project_ro());}
+        return puppy_standard_view(face);
     }
     return 0;
 }

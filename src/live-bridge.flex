@@ -235,8 +235,8 @@ fn puppy_live_cmd_status(project) {
     }
     cg_j_int(out,"itemCount",puppy_live_count_cad_items(j_get(project,"items")));
     let cam=j_object();
-    cg_j_int(cam,"zoom",puppy_zoom);
-    j_add(cam,"orthographic",j_new(5,puppy_orthographic!=0));
+    cg_j_int(cam,"zoom",puppy_zoom_val());
+    j_add(cam,"orthographic",j_new(5,puppy_is_ortho()!=0));
     if puppy_pan {
         j_add(cam,"panMm",puppy_live_mm_vec(load64(puppy_pan),load64(puppy_pan+8),load64(puppy_pan+16)));
     }
@@ -438,11 +438,15 @@ fn puppy_live_cmd_query(project,req) {
         if scid && m_len(scid) {cg_j_text(out,"selectedComponentId",scid);}
         if snid && m_len(snid) {cg_j_text(out,"selectedNetId",snid);}
     }
-    if j_value(j_get(req,"include_bom")) {
+    let want_bom=j_value(j_get(req,"include_bom"))!=0;
+    let want_mass=j_value(j_get(req,"include_mass"))!=0;
+    if want_bom || want_mass {
         puppy_assembly_report_begin(active);
-        let bom_report=puppy_bom_build(project,j_string(req,"assembly"));
-        if cg_error {return puppy_live_err(cg_error);}
-        if bom_report {j_add(out,"bom",bom_report);}
+        let bom_out=m_take(8);store64(bom_out,0);
+        let mass_report=puppy_mass_evaluate(project,j_string(req,"assembly"),mesh,bom_out,want_mass);
+        if !mass_report || cg_error {return puppy_live_err(cg_error);}
+        if want_bom && load64(bom_out) {j_add(out,"bom",load64(bom_out));}
+        if want_mass {j_add(out,"massProperties",mass_report);}
     }
     if j_value(j_get(req,"include_bom_usage")) {
         puppy_assembly_report_begin(active);
@@ -473,6 +477,25 @@ fn puppy_live_cmd_query(project,req) {
     if j_value(j_get(req,"include_section")) {
         j_add(out,"section",puppy_section_slice(project,req));
     }
+    if j_value(j_get(req,"include_audit")) {
+        let a_req=j_object();cg_j_text(a_req,"kind","shell_audit");
+        if m_len(j_string(req,"assembly")) {cg_j_text(a_req,"assembly",j_string(req,"assembly"));}
+        j_add(out,"shellAudit",puppy_sim_run(project,a_req));
+    }
+    if j_value(j_get(req,"include_fea")) {
+        let f_req=j_object();cg_j_text(f_req,"kind","beam_fea");
+        if m_len(j_string(req,"assembly")) {cg_j_text(f_req,"assembly",j_string(req,"assembly"));}
+        j_add(out,"beamFea",puppy_sim_run(project,f_req));
+    }
+    if j_value(j_get(req,"include_aero")) {
+        let ae_req=j_object();cg_j_text(ae_req,"kind","aero");
+        if m_len(j_string(req,"assembly")) {cg_j_text(ae_req,"assembly",j_string(req,"assembly"));}
+        j_add(out,"aero",puppy_sim_run(project,ae_req));
+    }
+    if j_value(j_get(req,"include_section_props")) {
+        let s_req=j_object();cg_j_text(s_req,"kind","section_props");
+        j_add(out,"sectionProps",puppy_sim_run(project,s_req));
+    }
     return out;
 }
 
@@ -500,16 +523,13 @@ fn puppy_live_exec_op(doc,op,flags_out) {
             let nm=j_string(op,"name");
             if m_len(nm) {cg_j_text(created,"name",nm);}
             let mat=j_string(op,"material");let col=j_string(op,"color");
-            if m_len(mat) {
-                let mid=puppy_mat_id_from_name(mat);
-                cg_j_text(created,"material",puppy_mat_key(mid));
-                if !m_len(col) {cg_j_text(created,"color",puppy_mat_color(mid));}
-            }
+            if m_len(mat) {puppy_props_store_material(created,mat,col);}
             if m_len(col) {
                 let norm=puppy_props_normalize_hex(col);
                 if !norm {cg_fail("Invalid hex color");return 0;}
                 cg_j_text(created,"color",norm);
             }
+            if !puppy_mass_apply(created,op) {return 0;}
             store64(flags_out+48,j_string(created,"id"));
         }
         store64(flags_out,1);store64(flags_out+8,1);
@@ -579,7 +599,7 @@ fn puppy_live_exec_op(doc,op,flags_out) {
         || m_eq(kind,"sync_pcb_to_3d") || m_eq(kind,"open_pcb") || m_eq(kind,"focus_pcb_item") {
         return puppy_live_exec_pcb_op(doc,op,flags_out);
     }
-    if m_eq(kind,"set_bom_meta") || m_eq(kind,"add_bom_item")
+    if m_eq(kind,"set_bom_meta") || m_eq(kind,"set_mass") || m_eq(kind,"add_bom_item")
         || m_eq(kind,"remove_bom_item") || m_eq(kind,"open_bom") {
         return puppy_live_exec_bom_op(doc,op,flags_out);
     }
@@ -674,11 +694,7 @@ fn puppy_live_exec_op(doc,op,flags_out) {
             puppy_j_remove(target,"color");puppy_j_remove(target,"material");
         }else {
             let mat=j_string(op,"material");let col=j_string(op,"color");
-            if m_len(mat) {
-                let mid=puppy_mat_id_from_name(mat);
-                cg_j_text(target,"material",puppy_mat_key(mid));
-                if !m_len(col) {cg_j_text(target,"color",puppy_mat_color(mid));}
-            }
+            if m_len(mat) {puppy_props_store_material(target,mat,col);}
             if m_len(col) {
                 let norm=puppy_props_normalize_hex(col);
                 if !norm {cg_fail("Invalid hex color");return 0;}
@@ -759,8 +775,17 @@ fn puppy_live_handle(req_text) {
     if m_eq(cmd,"status") {return puppy_live_cmd_status(project);}
     if m_eq(cmd,"inspect") {return puppy_live_cmd_inspect(project,req);}
     if m_eq(cmd,"query") {return puppy_live_cmd_query(project,req);}
+    if m_eq(cmd,"analyze") {return puppy_sim_run(project,req);}
     if m_eq(cmd,"check_requirements") {return puppy_req_report(project,req);}
     if m_eq(cmd,"measure") {return puppy_live_measure_doc(project,req);}
+    // Vehicle recordings have an isolated playback scene. Keep editing and
+    // operations that rebuild the live assembly disabled in View mode.
+    if puppy_product_view && m_eq(cmd,"record") {
+        let name=j_string(req,"animation");
+        if m_len(j_string(req,"hud")) || (m_len(name) && veh_is_clip(puppy_motion_find_clip(j_get(cad_project_item(project),"data"),name))) {
+            cg_begin();return puppy_capture_record_frames(project,req);
+        }
+    }
     if puppy_product_view && !m_eq(cmd,"camera") && !m_eq(cmd,"view") && !m_eq(cmd,"screenshot") {
         return puppy_live_err("Exit View mode before editing the design");
     }
@@ -793,21 +818,35 @@ fn puppy_live_handle(req_text) {
         if !puppy_live_apply_camera(req) {return puppy_live_err(cg_error);}
         puppy_live_dirty=1;
         let out=puppy_live_ok();
-        cg_j_int(out,"zoom",puppy_zoom);
-        j_add(out,"orthographic",j_new(5,puppy_orthographic!=0));
+        cg_j_int(out,"zoom",puppy_zoom_val());
+        j_add(out,"orthographic",j_new(5,puppy_is_ortho()!=0));
         return out;
     }
     if m_eq(cmd,"screenshot") {
         let path=j_string(req,"out");
         if !m_len(path) {return puppy_live_err("Missing 'out' PNG path");}
         cg_begin();
+        if j_get(req,"hud") && m_len(j_string(req,"hud")) {
+            return puppy_hud_render_still(project,req,path);
+        }
+        let clip=0;
+        if m_len(j_string(req,"animation")) {
+            clip=puppy_motion_find_clip(j_get(cad_project_item(project),"data"),j_string(req,"animation"));
+            if !clip {return puppy_live_err("Animation clip not found");}
+        }
         puppy_pcb3d_cam_sync(project);
         if !puppy_live_apply_camera(req) {return puppy_live_err(cg_error);}
         puppy_capture_apply_json(req);
-        puppy_draw_frame(0);
-        let shot_ok=puppy_live_capture_png(path);
+        let saved=0;let ready=1;let failure="Failed to capture PNG";
+        if veh_is_clip(clip) {
+            saved=veh_capture_hold();puppy_capture_clean=1;
+            ready=veh_capture_frame(project,clip,j_integer(req,"at_ms"),saved);
+            if !ready && veh_preview_error {failure=m_slice(veh_preview_error+24,m_len(veh_preview_error+24));}
+        }
+        let shot_ok=ready && puppy_draw_frame(0) && puppy_live_capture_png(path);
+        if saved && !veh_capture_restore(project,saved) {shot_ok=0;}
         puppy_capture_reset_opts();
-        if !shot_ok {return puppy_live_err("Failed to capture PNG");}
+        if !shot_ok {return puppy_live_err(failure);}
         let out=puppy_live_ok();
         cg_j_text(out,"path",path);
         cg_j_int(out,"width",puppy_last_shot_w);

@@ -136,7 +136,9 @@ fn collision_bridge() {
     image_free(tc_image_read(png));
     let bridge=rpc_open(ft_vec_push(ft_vec_new(),"mcp/puppycad_mcp.py"));
     rpc_init(bridge);let tools=j_get(rpc_request(bridge,"tools/list",0),"tools");
-    ft_eq(cg_j_count(tools),9,"compatibility tools including cad_check_requirements");
+    ft_eq(cg_j_count(tools),10,"compatibility tools including cad_check_requirements and cad_analyze");
+    let analysis=tc_named(tools,"cad_analyze");
+    ft_str_has(j_encode(tc_get(analysis,"inputSchema/properties/kind/enum")),"vehicle","vehicle study in compatibility MCP schema");
     tc_fields(rpc_call(bridge,"cad_status",0),"{\"ok\":true}");rpc_close(bridge);
     tc_run(live_cmd("undo"),0);
     ui_click(172,55);
