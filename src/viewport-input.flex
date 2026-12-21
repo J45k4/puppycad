@@ -138,6 +138,7 @@ fn puppy_draw_drag_ranges(ranges,bytes,mode) {
     return 1;
 }
 fn puppy_draw_occurrences() {
+    if veh_drive_mesh && veh_drive_state() {return veh_drive_gpu_draw();}
     render_studio_set_motion(puppy_material,0,0,0,0);
     if puppy_definition {
         let part=pc_first(j_parse(puppy_catalog+24));

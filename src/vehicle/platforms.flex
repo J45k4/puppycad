@@ -245,9 +245,11 @@ fn veh_render_pads(v) {
     // At most eight top bands, two edge markings and two sides per
     // cell, plus the end cap. Both the four-post rig and the flat split
     // plane (128 strips, 4 walls, <=63 ticks and 448 shadow cells) fit.
+    // Slalom needs <1,600 quads including 10 cones at 96 each.
     let buf=m_take(4*96*(12*(VEH_TRACK_CELLS+1)+1));let p=buf;
     let i=0;let body=veh_body_pose(v,1);
-    if load64(v+VE_ROAD_VIEW) {p=veh_split_pad(p,v);i=4;}
+    if load64(v+VE_DRIVER) {p=veh_course_mesh(p,v);i=4;}
+    else if load64(v+VE_ROAD_VIEW) {p=veh_split_pad(p,v);i=4;}
     while i<4 {
         if load64(v+VE_TRACK) {p=veh_track(p,v,i,body);}
         else {p=veh_post(p,v,i);}

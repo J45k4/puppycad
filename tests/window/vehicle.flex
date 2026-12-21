@@ -116,7 +116,13 @@ fn test_vehicle_hud_uses_physical_channels() {
 }
 
 fn test_opencar_replay_through_frame_contact_and_full_lock() {
-    let path=tc_opencar("Rolling-Chassis.pcad.ir");if !path {return 0;}
+    let source=tc_opencar("Rolling-Chassis.pcad.ir");if !source {return 0;}
+    // Use the two-edge case from the convergence test. At the standard
+    // 40 km/h only the lever strikes with the revised front end.
+    let doc=tc_output(ft_vec_push(tc_cmd("--dump"),source),0);
+    let clip=tc_named(tc_get(doc,"items/0/data/animations"),"Short hump");
+    tc_set(clip,"vehicle/speedKmh",j_number(42));
+    let path=tc_write(tc_path("steering-study.pcad"),j_encode(doc));
     vv_open(path);ui_key("s");ui_verify("Suspension");
     ui_click(180,56);ui_verify("Speed bump");ui_click(520,635);
     let impact=vv_at(1090);
@@ -144,36 +150,37 @@ fn test_opencar_replay_through_frame_contact_and_full_lock() {
     ui_click(940,56);ui_verify("Full lock");ui_click(458,635);
     let lock=vv_at(850);
     let check=vt_analysis(path,"{\"study\":\"Full lock\",\"durationMs\":850}",0);
-    tc_expect(lock,j_get(check,"state"),"solver and rig agree after alternating posts and steering stop");
+    tc_expect(lock,j_get(check,"state"),"solver and rig agree after alternating posts and steering input");
     vt_near(lock,"steerCommandDeg",32000000,1);
     ft_lt(vt_num(lock,"crankDeg"),31900000,"live gear has compliance");
+    ft_gt(vt_num(lock,"wheels/FL/steerDeg")-vt_num(lock,"wheels/FR/steerDeg"),6000000,"steered inner wheel leads by over six degrees");
     image_free(ui_frame("vehicle-lock.png"));
-    ui_click(1160,56);ui_verify("Short hump");ui_click(314,635);
-    let hit=vv_at(620);
+    ui_click(1160,56);ui_verify("Short hump");ui_click(302,635);
+    let hit=vv_at(595);
     ft_gt(vt_num(hit,"wheels/FL/wishboneForceN"),9000000000,"drop link hits wishbone");
-    let hump=vt_analysis(path,"{\"study\":\"Short hump\",\"durationMs\":620}",0);
+    let hump=vt_analysis(path,"{\"study\":\"Short hump\",\"durationMs\":595}",0);
     tc_expect(hit,j_get(hump,"state"),"active contact agrees with CLI");
-    ui_click(180,635);vv_at(341);ui_click(314,635);
-    tc_expect(vv_at(620),hit,"restore the upper contact after rewind");
+    ui_click(180,635);vv_at(341);ui_click(302,635);
+    tc_expect(vv_at(595),hit,"restore the upper contact after rewind");
     let car=ui_frame("vehicle-wishbone.png");
     ui_click(865,20);ui_sync(120);
     tc_fields(vv_status(),"{\"linkView\":\"FL\"}");
-    tc_expect(vv_at(620),hit,"isolating a link keeps the vehicle state");
+    tc_expect(vv_at(595),hit,"isolating a link keeps the vehicle state");
     let detail=ui_frame("vehicle-link-view.png");
     ft_gt(tc_changed(car,detail,130,130,1080,565),10000,"focused corner has its own camera and visible parts");
     ft_gt(tc_count_pixels(detail,130,130,1080,565,0xf2b34e,38),400,"loaded drop link is highlighted");
     image_free(detail);
-    ui_click(479,604);vv_at(613);
+    ui_click(479,604);vv_at(591);
     ui_click(479,604);
-    let lever=vv_at(331);
+    let lever=vv_at(316);
     vt_near(lever,"wheels/FL/barAngleDeg",vt_num(lever,"wheels/FL/minLeverDeg"),1);
     ui_click(580,604);
-    let rod=vv_at(613);
+    let rod=vv_at(591);
     vt_near(rod,"wheels/FL/barAngleDeg",vt_num(rod,"wheels/FL/maxLeverDeg"),1);
+    ui_click(580,604);vv_at(607);
     ui_click(580,604);vv_at(635);
-    ui_click(580,604);vv_at(662);
-    ui_click(580,604);vv_at(1088);
-    ui_click(314,635);tc_expect(vv_at(620),hit,"jump ahead and rewind through two different stops");
+    ui_click(580,604);vv_at(1077);
+    ui_click(302,635);tc_expect(vv_at(595),hit,"jump ahead and rewind through two different stops");
     ui_click(819,20);ui_sync(160);
     tc_fields(vv_status(),"{\"linkView\":\"all\"}");
     let restored=ui_frame(0);
@@ -197,4 +204,42 @@ fn test_opencar_replay_through_frame_contact_and_full_lock() {
     ft_ok(tc_region_equal(locked,rollback,20,626,1190,646),"brake intervals restored on rewind");
     image_free(locked);image_free(rollback);
     return vv_close();
+}
+
+fn test_opencar_eps_rewind_across_loss_of_power() {
+    let source=tc_opencar("Rolling-Chassis.pcad.ir");if !source {return 0;}
+    let path=tc_copy_file(source,tc_path("eps-test.pcad.ir"));
+    vv_open(path);ui_key("s");ui_verify("Suspension");
+    ui_click(24,56);ui_verify("EPS effort");ui_click(24,56);ui_verify("EPS cut");
+    ui_click(640,635);
+    let after=vv_at(2500);
+    tc_fields(j_get(after,"eps"),"{\"status\":\"powerLoss\",\"powered\":false}");
+    vt_near(after,"eps/currentA",0,0);
+    let cut=vt_analysis(source,"{\"study\":\"EPS cut\",\"durationMs\":2500}",0);
+    tc_expect(after,j_get(cut,"state"),"seeking past a trip agrees with the CLI");
+    image_free(ui_frame("vehicle-eps-cut.png"));
+    ui_click(484,635);
+    let before=vv_at(1875);
+    tc_fields(j_get(before,"eps"),"{\"status\":\"assisting\",\"powered\":true}");
+    ft_gt(vt_num(before,"eps/assistNm"),10000000,"rewind restores motor and controller");
+    image_free(ui_frame("vehicle-eps.png"));
+    ui_click(640,635);
+    tc_expect(vv_at(2500),after,"current, winding temperature and fault survive checkpoint replay");
+    return vv_close();
+}
+
+fn vv_hud_frame(path,hud,ms) {
+    let dest=tc_path(m_cat(ms,"-eps.png"));
+    let args=tc_args(ft_vec_push(ft_vec_push(tc_cmd("--render"),path),dest),"--clean --studio --no-planes --hud");
+    tc_output(ft_vec_push(tc_args(ft_vec_push(args,hud),"--at"),ms),0);
+    return tc_image_read(dest);
+}
+fn test_opencar_eps_hud_motor_channels() {
+    let path=tc_opencar("Rolling-Chassis.pcad.ir");if !path {return 0;}
+    let hud=tc_opencar("EPS.hud.json");
+    let a=vv_hud_frame(path,hud,"2250");let b=vv_hud_frame(path,hud,"2310");
+    ft_gt(tc_changed(a,b,280,800,780,890),100,"driver effort and assist change on power loss");
+    ft_gt(tc_changed(a,b,1070,800,1570,890),100,"current and power no longer drawn");
+    tc_image_save(b,"workdir/vehicle-eps-hud.png");
+    image_free(a);image_free(b);return 0;
 }

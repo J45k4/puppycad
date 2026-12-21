@@ -1,4 +1,5 @@
 import "brakes.flex";
+import "course.flex";
 
 fn veh_corner_balance(v,s,i,input,R,gravity,M,rhs,out) {
     let a=veh_axle(v,i);let g=veh_corner(v,i);let mass=load64(a+VA_MASS);
@@ -72,7 +73,7 @@ fn veh_solve_steering(v,s,M,rhs,out) {
     let inertia=load64(v+VE_GEAR_I);
     if inertia {
         let rate=load64(s+VS_STEER_RATE);
-        let torque=veh_steering_torque(v,f64_sub(load64(input),load64(s+VS_STEER)));
+        let torque=veh_steering_torque(v,f64_sub(veh_gear_input(v,s),load64(s+VS_STEER)));
         let drag=f64_mul(load64(v+VE_GEAR_C),rate);
         let applied=f64_sub(torque,drag);
         // The spinning output's absolute speed is yaw rate + relative
@@ -84,7 +85,8 @@ fn veh_solve_steering(v,s,M,rhs,out) {
         if !veh_solve(M,rhs,11) {return 0;}
         let accel=load64(rhs+80);
         store64(out+VS_STEER,rate);store64(out+VS_STEER_RATE,accel);
-        store64(out+VS_STEER_J,f64_mul(torque,load64(input+8)));
+        if load64(v+VE_EPS) {veh_eps_balance(v,s,out,torque);}
+        else {store64(out+VS_STEER_J,f64_mul(torque,load64(input+8)));}
         veh_acc(out+VS_COLUMN_J,f64_mul(rate,drag));
         store64(v+VE_GEAR_TORQUE,torque);store64(v+VE_GEAR_ACCEL,accel);
         store64(v+VE_GEAR_LOAD,f64_sub(applied,f64_mul(inertia,f64_add(load64(rhs+40),accel))));
@@ -206,12 +208,14 @@ fn veh_log_intervals(v,mask,start,end,record,total) {
 fn veh_observe(v,s,d) {
     if !load64(v+VE_STEPS) {store64(v+VE_ENERGY_START,veh_energy(v,s,0));}
     m_copy(v+VE_ACCEL,d+VS_VEL,24);m_copy(v+VE_ANG_ACCEL,d+VS_ANG,24);
+    if load64(v+VE_DRIVER) {veh_course_observe(v,load64(v+VE_DRIVER));}
     veh_peak(v+VE_MAX_BODY_SPEED,f64_sqrt(veh_norm_sq(load64(s+VS_VEL),load64(s+VS_VEL+8))));
     veh_peak(v+VE_MAX_AZ,cad_f64_abs(load64(d+VS_VEL+16)));
     veh_peak(v+VE_MAX_ROLL,cad_f64_abs(load64(s+VS_EULER)));
     veh_peak(v+VE_MAX_PITCH,cad_f64_abs(load64(s+VS_EULER+8)));
     veh_peak(v+VE_GEAR_PEAK,cad_f64_abs(load64(v+VE_GEAR_TORQUE)));
-    veh_peak(v+VE_GEAR_LAG,cad_f64_abs(f64_sub(load64(load64(v+VE_INPUT)),load64(veh_crank(v,s)))));
+    if load64(v+VE_EPS) {veh_eps_observe(v,s);}
+    veh_peak(v+VE_GEAR_LAG,cad_f64_abs(f64_sub(veh_requested_angle(v,s),load64(veh_crank(v,s)))));
     let flags=load64(v+VE_LIMITS);let i=0;
     while i<4 {
         let g=veh_corner(v,i);let a=veh_axle(v,i);
@@ -310,14 +314,21 @@ fn veh_trial(v,s,t,dt,finish,k1,next) {
 // A probe has already evaluated the bounds at the endpoint. Return
 // lower crossings in bits 0..3, upper crossings in bits 4..7. The small
 // angular tolerance avoids re-triggering at a just-released contact.
-fn veh_crossed(v,s) {
+fn veh_crossed(v,s,adjacent) {
     let mask=load64(v+VE_CONTACTS)&(15^load64(v+VE_HELD));let i=0;let hit=0;
     let tol=cad_f64_frac(1,100000000000000);
+    // Once a strike has been located, include other closing contacts
+    // within 5e-14 rad at the same instant. Round-off can otherwise split
+    // a symmetric strike into alternating impulses a few ps apart.
+    if adjacent {tol=cad_f64_frac(-5,100000000000000);}
     while mask {
         if mask&1 {
             let g=veh_corner(v,i);let angle=load64(s+VS_BAR+i*8);
-            if f64_lt(angle,f64_sub(load64(g+VC_BOUND),tol)) {hit=hit|(1<<i);}
-            if load64(veh_axle(v,i)+VA_WISH) && f64_gt(angle,f64_add(load64(g+VC_UPPER),tol)) {
+            let rate=load64(s+VS_BAR_RATE+i*8);let speed=load64(s+VS_RATE+i*8);
+            if f64_lt(angle,f64_sub(load64(g+VC_BOUND),tol))
+                && (!adjacent || f64_lt(rate,f64_mul(load64(g+VC_BOUND+8),speed))) {hit=hit|(1<<i);}
+            if load64(veh_axle(v,i)+VA_WISH) && f64_gt(angle,f64_add(load64(g+VC_UPPER),tol))
+                && (!adjacent || f64_gt(rate,f64_mul(load64(g+VC_UPPER+8),speed))) {
                 hit=hit|(16<<i);
             }
         }
@@ -336,11 +347,12 @@ fn veh_probe(v,s,t,dt,finish,k1,next,free) {
     let mark=m_mark();
     ok=veh_equations(v,next,finish,k1+VS_BYTES);
     m_reset(mark);if !ok {return -1;}
-    if load64(v+VE_RELEASE) || veh_crossed(v,next) || (load64(v+VE_LOCKING) && veh_brake_crossing(v)) {return 16;}
+    if load64(v+VE_RELEASE) || veh_crossed(v,next,0) || (load64(v+VE_LOCKING) && veh_brake_crossing(v)) {return 16;}
     return veh_free_mask(v);
 }
 fn veh_apply_stops(v,s,hit,k1) {
-    let changes=veh_crossed(v,s);
+    let changes=veh_crossed(v,s,0);
+    if changes {changes=changes|veh_crossed(v,s,1);}
     let held=load64(v+VE_HELD)&(15^load64(v+VE_RELEASE));
     store64(v+VE_HELD,held);
     store64(v+VE_UPPER,(load64(v+VE_UPPER)&held)|(changes>>4));
@@ -409,6 +421,11 @@ fn veh_advance(v,target_ms) {
         if !veh_interval(v,s,t,dt,finish,scratch,next) {m_reset(mark);return 0;}
         t=finish;
         store64(v+VE_TIME_US,start);store64(v+VE_STEPS,load64(v+VE_STEPS)+1);
+        // A scheduled shutdown falls on an integer millisecond. Finish the
+        // powered interval first, then replace the cached endpoint derivative.
+        if load64(v+VE_EPS) && veh_eps_check_trip(v,s) {
+            if !veh_equations(v,s,t,scratch) {m_reset(mark);return 0;}
+        }
         veh_observe(v,s,scratch);m_reset(iter);
     }
     m_reset(mark);return 1;

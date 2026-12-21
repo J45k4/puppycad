@@ -846,6 +846,9 @@ fn puppy_hud_draw_telemetry(spec,primary_mini,pw,ftr_h,ph,outer_c,card_c,border_
         if m_len(channel) {
             let row=primary_mini;let corner=j_string(it,"corner");
             if m_len(corner) {row=j_get(j_get(primary_mini,"wheels"),corner);}
+            else if m_len(channel)>4 && m_eq(m_slice(channel,4),"eps.") {
+                row=j_get(primary_mini,"eps");channel=channel+4;
+            }
             let value=j_get(row,channel);
             if j_kind(value)!=1 && j_kind(value)!=6 {return cg_fail("Missing numeric vehicle HUD channel");}
             val_nm=pc_serial_number(value,6,1000000,100000000);

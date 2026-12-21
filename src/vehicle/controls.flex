@@ -51,22 +51,26 @@ fn veh_select(project,clip) {
     puppy_toolbar_dirty=1;
     return puppy_title(project,m_cat("Suspension  |  ",j_string(clip,"name")));
 }
-fn veh_view_enter(project) {
-    let clip=veh_default(project);if !clip || !veh_saved_camera {return 0;}
+fn veh_view_begin() {
     render_orbit_save(puppy_orbit,veh_saved_camera);
     // Test the assembly at trim without destroying a door or window pose
     // the user was inspecting. The two previews share the mesh buffers.
     puppy_product_stop();puppy_product_clear_hover();puppy_views_open=0;
     veh_restore_controls=puppy_product_posed;puppy_product_posed=0;
     veh_previous_clip=puppy_motion_clip_idx;veh_view=1;veh_view_page=0;veh_slow=0;
-    veh_frame_model();
+    return 1;
+}
+fn veh_view_enter(project) {
+    let clip=veh_default(project);if !clip || !veh_saved_camera {return 0;}
+    veh_view_begin();veh_frame_model();
     return veh_select(project,clip);
 }
 fn veh_view_leave() {
     if !veh_view {return 0;}
+    if veh_driving {veh_drive_gpu_close();}
     puppy_motion_open=0;puppy_motion_playing=0;puppy_motion_scrubbing=0;puppy_motion_time_ms=0;
     puppy_motion_clip_idx=veh_previous_clip;
-    veh_view=0;veh_focus=0;veh_slow=0;veh_preview_close();
+    veh_view=0;veh_focus=0;veh_slow=0;veh_driving=0;veh_drive_release();veh_preview_close();
     let project=puppy_project_ro();
     if veh_restore_controls && puppy_product_poses && puppy_motion_fast_valid {
         puppy_product_posed=puppy_motion_upload_poses(project,puppy_product_poses);

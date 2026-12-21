@@ -502,9 +502,12 @@ fn puppy_sch_generate(doc,sheet_id,sheet_name,out_id_ptr) {
     return 1;
 }
 
-fn puppy_sch_sync_missing(doc,sheet) {
+fn puppy_sch_sync_wire_symbols(doc,sheet,cid1,cid2) {
     if !sheet {return 0;}
     let elec=puppy_netlist_electrical(doc);
+    // A single sheet represents the whole circuit. Detail sheets share the netlist
+    // but wiring one of them must not import symbols from the others.
+    let single=cg_j_count(puppy_sch_sheets(elec))==1;
     let pls=j_get(sheet,"placements");
     if !pls || j_kind(pls)!=3 {pls=j_array();cg_j_set(sheet,"placements",pls);}
     let max_x=140;let p=pc_first(pls);
@@ -517,7 +520,7 @@ fn puppy_sch_sync_missing(doc,sheet) {
     let c=pc_first(puppy_netlist_arr(elec,"components"));
     while c {
         let cid=j_string(c,"id");
-        if !puppy_sch_find_placement_by_comp(sheet,cid) {
+        if (single || m_eq(cid,cid1) || m_eq(cid,cid2)) && !puppy_sch_find_placement_by_comp(sheet,cid) {
             let pl=j_object();
             cg_j_text(pl,"id",m_cat("sym-",cid));
             cg_j_text(pl,"component_id",cid);
@@ -627,7 +630,7 @@ fn puppy_sch_wire_pins(doc,sheet_w,c1_w,p1_w,c2_w,p2_w,net_name) {
 
     let sheet=puppy_sch_ensure_editable_sheet(doc,sheet_w);
     if !sheet {return 0;}
-    puppy_sch_sync_missing(doc,sheet);
+    puppy_sch_sync_wire_symbols(doc,sheet,cid1,cid2);
 
     let sym1=puppy_sch_find_placement_by_comp(sheet,cid1);
     let sym2=puppy_sch_find_placement_by_comp(sheet,cid2);

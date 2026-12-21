@@ -1,4 +1,5 @@
 import "contact.flex";
+import "eps.flex";
 
 // The two gear outputs share a crank angle. An optional compliant drive
 // connects this coordinate to the requested angle. The bounded elastic
@@ -9,7 +10,7 @@ fn veh_steering_torque(v,error) {
     return cad_f64_clamp(f64_mul(load64(v+VE_GEAR_K),error),cad_f64_neg(cap),cap);
 }
 fn veh_gear_energy(v,s) {
-    let error=f64_sub(load64(load64(v+VE_INPUT)),load64(s+VS_STEER));
+    let error=f64_sub(veh_gear_input(v,s),load64(s+VS_STEER));
     let torque=veh_steering_torque(v,error);
     return f64_mul(torque,f64_sub(error,f64_div(f64_mul(cad_f64_half(),torque),load64(v+VE_GEAR_K))));
 }
@@ -19,7 +20,7 @@ fn veh_gear_energy(v,s) {
 // would break tie-rod closure. Damping ramps in over the first 0.25 degree
 // of compression and releases without tensile contact.
 fn veh_knuckle_stop(v,g,out) {
-    let angle=f64_atan2(load64(g+VG_STEER_S),load64(g+VG_STEER_C));
+    let angle=veh_steer_angle(g);
     store64(g+VC_KNUCKLE_ANGLE,angle);
     let limit=load64(v+VE_MAX_STEER);
     let offset=f64_sub(angle,cad_f64_clamp(angle,cad_f64_neg(limit),limit));

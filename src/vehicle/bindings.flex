@@ -27,7 +27,11 @@ global VR_OUTPUT=14;
 global VR_LINK=15;
 global VR_EYE=16;
 global VR_BAR=17;
-global VR_COUNT=18;
+global VR_HANDWHEEL=18;
+global VR_EPS_INPUT=19;
+global VR_EPS_COLUMN=20;
+global VR_EPS_ROTOR=21;
+global VR_COUNT=22;
 
 fn veh_role_name(role) {
     if role==VR_ARM {return "arm";}
@@ -46,6 +50,10 @@ fn veh_role_name(role) {
     if role==VR_LINK {return "dropLink";}
     if role==VR_EYE {return "barEye";}
     if role==VR_BAR {return "antiRollBar";}
+    if role==VR_HANDWHEEL {return "handwheel";}
+    if role==VR_EPS_INPUT {return "epsInput";}
+    if role==VR_EPS_COLUMN {return "epsOutput";}
+    if role==VR_EPS_ROTOR {return "epsRotor";}
     return "body";
 }
 fn veh_role(name) {
@@ -112,7 +120,7 @@ fn veh_check_roots(v,i,roots) {
         if m_eq(key,"lowerMm") {p=a+VA_LOWER;}
         if m_eq(key,"topMm") {p=a+VA_TOP;}
         if m_eq(key,"crankMm") && i<2 {p=a+VA_CRANK;}
-        if m_eq(key,"innerTieMm") && i<2 {p=veh_add(a+VA_CRANK,a+VA_ROD);}
+        if m_eq(key,"innerTieMm") && i<2 {p=veh_add(a+VA_CRANK,a+VA_CRANK_ARM);}
         if m_eq(key,"outerTieMm") && i<2 {p=veh_add(a+VA_LOWER,a+VA_ROD);}
         if load64(a+VA_HAS_BAR) {
             if m_eq(key,"barCenterMm") {p=a+VA_BAR;}
@@ -155,16 +163,36 @@ fn veh_bind_groups(v,i,groups,index,all) {
         }
         let id=pc_first(group);
         if !id {return cg_fail(m_cat("Empty vehicle binding for ",name));}
+        if role==VR_HANDWHEEL && (i || load64(id+24) || load64(v+VE_HANDWHEEL) || load64(v+VE_SECTION)) {
+            return cg_fail("Bind one handwheel root under FL on a complete vehicle");
+        }
+        let frame_slot=0;
+        if role==VR_HANDWHEEL {frame_slot=VE_HANDWHEEL;}
+        if role==VR_EPS_INPUT {frame_slot=VE_EPS_INPUT;}
+        if role==VR_EPS_COLUMN {frame_slot=VE_EPS_COLUMN;}
+        if role==VR_EPS_ROTOR {frame_slot=VE_EPS_ROTOR;}
+        if role>=VR_EPS_INPUT && (i || load64(id+24) || load64(v+frame_slot) || load64(v+VE_SECTION) || !load64(v+VE_EPS_RATIO)) {
+            return cg_fail("Bind one of each EPS root under FL on a complete vehicle with an eps profile");
+        }
         while id {
             if j_kind(id)!=2 {return cg_fail("Vehicle bindings require instance IDs");}
             let b=pc_pose_find(index,all,j_value(id));
             if !b {return cg_fail(m_cat("Missing vehicle instance ",j_value(id)));}
             if load64(b+VB_ROLE) {return cg_fail(m_cat("Duplicate vehicle binding for ",j_value(id)));}
             store64(b+VB_ROLE,role);store64(b+VB_CORNER,i);
+            if frame_slot {
+                // The scene can outlive the editor's rest-pose arena.
+                let frame=m_take(96);m_copy(frame,load64(b+VB_REST),96);
+                store64(v+frame_slot,frame);
+            }
             if !load64(roots+role*8) {store64(roots+role*8,b);}
             id=load64(id+24);
         }
         group=load64(group+24);
+    }
+    if !i && (load64(v+VE_EPS_INPUT) || load64(v+VE_EPS_COLUMN) || load64(v+VE_EPS_ROTOR))
+        && (!load64(v+VE_EPS_INPUT) || !load64(v+VE_EPS_COLUMN) || !load64(v+VE_EPS_ROTOR)) {
+        return cg_fail("Install epsInput, epsOutput and epsRotor together");
     }
     if (load64(roots+VR_LINK*8) || load64(roots+VR_EYE*8) || load64(roots+VR_BAR*8))
         && !load64(veh_axle(v,i)+VA_HAS_BAR) {return cg_fail("Stabilizer bindings require bar and drop link hardpoints");}

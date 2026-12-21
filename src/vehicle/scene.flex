@@ -1,4 +1,5 @@
 import "poses.flex";
+import "driver.flex";
 
 // Playback owns the numeric state and a sparse set of exact checkpoints.
 // A seek restores a checkpoint, then integrates only the missing ticks.
@@ -44,15 +45,19 @@ fn veh_copy_checkpoint(scene,k,save) {
     return 1;
 }
 fn veh_scene_open(data,clip,rows) {
-    if !rows || !veh_is_clip(clip) {return cg_fail("Missing vehicle clip or poses");}
-    let duration=puppy_motion_num_ms(clip,"durationMs");
+    return veh_scene_build(data,clip,rows,0);
+}
+fn veh_scene_build(data,clip,rows,driving) {
+    if !rows || (!driving && !veh_is_clip(clip)) {return cg_fail("Missing vehicle clip or poses");}
+    let duration=60000;
+    if !driving {duration=puppy_motion_num_ms(clip,"durationMs");}
     if duration<1 || duration>60000 {return cg_fail("Vehicle study must last 1..60000 ms");}
     let saved=m_state();m_fresh();cg_begin();
     let scene=veh_zero(VH_BYTES);
     let study=j_get(clip,"vehicle");
     let v=veh_create(data,study,0);
     if v && veh_bind(v,data,rows) {
-        let id=j_string(clip,"id");
+        let id=j_string(clip,"id");if driving {id="live-slalom";}
         store64(scene+VH_SOLVER,v);store64(scene+VH_ID,m_slice(id,m_len(id)));
         store64(scene+VH_DURATION,duration);
         if j_value(j_get(study,"manualRig")) {
@@ -68,8 +73,13 @@ fn veh_scene_open(data,clip,rows) {
             store64(b+VB_ID,0);i=i+1;
         }
         veh_init_logs(v);
-        store64(scene+VH_CHECKPOINTS,m_take((duration/VH_INTERVAL+1)*veh_checkpoint_bytes()));
-        veh_copy_checkpoint(scene,0,1);
+        if driving {
+            // A live course is forward-only. Reset starts a fresh solver.
+            veh_drive_new(v,0,0);
+        }else {
+            store64(scene+VH_CHECKPOINTS,m_take((duration/VH_INTERVAL+1)*veh_checkpoint_bytes()));
+            veh_copy_checkpoint(scene,0,1);
+        }
     }
     let arena=m_state();store64(scene+VH_ARENA,arena);
     m_restore(saved);
@@ -81,6 +91,7 @@ fn veh_scene_open(data,clip,rows) {
 }
 fn veh_scene_seek(scene,ms) {
     let v=load64(scene+VH_SOLVER);ms=puppy_limit(ms,0,load64(scene+VH_DURATION));
+    if load64(v+VE_DRIVER) {return cg_fail("Cannot seek an interactive driving session");}
     let now=load64(v+VE_TIME_US)/1000;
     let k=ms/VH_INTERVAL;if k>load64(scene+VH_LAST) {k=load64(scene+VH_LAST);}
     if now>ms || now<k*VH_INTERVAL {veh_copy_checkpoint(scene,k,0);now=k*VH_INTERVAL;}

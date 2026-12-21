@@ -18,12 +18,19 @@ WebAssembly (`./build.sh web`).
 
 PuppyCAD also provides a [four-wheel dynamics solver](vehicle-dynamics.md)
 in `src/vehicle/`. It couples the sprung body to four suspension mechanisms
-and spinning wheels. OpenCar adds a compliant steering actuator, two
+and spinning wheels. OpenCar adds a compliant steering actuator driving
+two [Ackermann steering links](vehicle-dynamics.md#ackermann-steering), two
 torsion bars with independent lever angles, hardware contact, finite
 tire patches and wheel brakes that can lock and release.
 The same integrator drives the suspension viewer,
 recorded clips, CLI studies and `cad_analyze`. It runs on the CPU and requires
 an assembly with a `vehicleDynamics` profile.
+In View mode, **Drive** runs a [slalom with a final braking zone](vehicle-dynamics.md#driving-the-slalom).
+Manual, recorded and automatic controls all use the same solver.
+The [column assist model](vehicle-dynamics.md#electric-power-steering)
+integrates shaft twist, motor current and winding temperature. Compare
+driver effort with a fixed wheel movement or supply `handTorqueNm` to
+let road loads and motor assist determine wheel motion.
 
 ## CLI Usage
 

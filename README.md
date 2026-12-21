@@ -118,6 +118,14 @@ For OpenCar, choose **Switches** and click a rocker to move its window.
 Click a door handle to operate the hinge. Press **S** on the EV-1 or
 rolling chassis to open the [suspension simulator](docs/vehicle-dynamics.md).
 Select **Speed bump** and **Play**, or inspect a corner under **Link view**.
+Choose **Full lock** to see the [Ackermann linkage](docs/vehicle-dynamics.md#ackermann-steering)
+turn the inside wheel farther than the outside wheel as the suspension moves.
+Compare **EPS park** and **EPS off** to see how [electric steering](docs/vehicle-dynamics.md#electric-power-steering)
+changes the effort at the wheel. **EPS cut** interrupts the motor during a hold.
+From View mode choose **Drive** (**D**) to [drive the slalom](docs/vehicle-dynamics.md#driving-the-slalom).
+Hold **W** to accelerate, **A / D** to steer and **S** to brake.
+**G** runs the five-gate demonstration. A driving input takes over immediately.
+**E** cuts steering assist for the rest of the run. **R** resets the car and controller.
 **Esc** exits the study. A second **Esc** returns to the editor
 and discards the preview. To open directly in View mode, run
 

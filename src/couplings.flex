@@ -3,6 +3,19 @@
 // and MRC sweeps so a single actuator drives coupled mechanisms in real time.
 import "cad/studio/pcad-circuit-math.flex";
 
+// Read the planar linkage once. The kinematic editor and the continuous
+// path check both use the same circle intersection and assembly branch.
+global FB_A=0;
+global FB_B=16;
+global FB_INPUT=32;
+global FB_LINK=40;
+global FB_OUTPUT=48;
+global FB_IN_ZERO=56;
+global FB_OUT_ZERO=64;
+global FB_LINK_ZERO=72;
+global FB_BRANCH=80;
+global FB_RELATIVE=88;
+
 fn puppy_couplings_f64_from_nm(nm) {
     return f64_div(f64_from_i64(nm),f64_from_i64(1000000));
 }
@@ -206,93 +219,76 @@ fn puppy_couplings_cp_in_group(cp,group) {
     return 0;
 }
 
+fn puppy_four_bar(cp) {
+    let g=m_take(96);
+    if !puppy_couplings_read_vec2(j_get(cp,"groundA"),g+FB_A,g+FB_A+8)
+        || !puppy_couplings_read_vec2(j_get(cp,"groundB"),g+FB_B,g+FB_B+8) {return 0;}
+    store64(g+FB_INPUT,puppy_couplings_json_f64(j_get(cp,"rInput"),0));
+    store64(g+FB_LINK,puppy_couplings_json_f64(j_get(cp,"rCoupler"),0));
+    store64(g+FB_OUTPUT,puppy_couplings_json_f64(j_get(cp,"rOutput"),0));
+    if !f64_gt(load64(g+FB_INPUT),0) || !f64_gt(load64(g+FB_LINK),0) || !f64_gt(load64(g+FB_OUTPUT),0) {return 0;}
+    store64(g+FB_IN_ZERO,puppy_couplings_json_f64(j_get(cp,"inputZeroDeg"),0));
+    store64(g+FB_OUT_ZERO,puppy_couplings_json_f64(j_get(cp,"outputZeroDeg"),0));
+    store64(g+FB_LINK_ZERO,puppy_couplings_json_f64(j_get(cp,"couplerZeroDeg"),0));
+    let branch=1;if j_get(cp,"branch") && j_integer(cp,"branch")<0 {branch=-1;}
+    store64(g+FB_BRANCH,f64_from_i64(branch));
+    let relative=j_get(cp,"couplerRelativeToInput");
+    store64(g+FB_RELATIVE,!relative || j_value(relative));
+    return g;
+}
+
+// Given one shaft angle, return the opposite shaft and tie joint angles in
+// microdegrees, then P and Q (the two moving pin centres) in millimetres.
+// Reversing the mechanism exchanges the two arms and the intersection sign.
+fn puppy_four_bar_pose(g,command,reverse,out) {
+    let a=g+FB_A;let b=g+FB_B;let ri=load64(g+FB_INPUT);let ro=load64(g+FB_OUTPUT);
+    let zero=load64(g+FB_IN_ZERO);let target=load64(g+FB_OUT_ZERO);
+    let rc=load64(g+FB_LINK);let branch=load64(g+FB_BRANCH);
+    let p=out+16;let q=out+32;
+    if reverse {
+        a=g+FB_B;b=g+FB_A;ri=load64(g+FB_OUTPUT);ro=load64(g+FB_INPUT);
+        zero=load64(g+FB_OUT_ZERO);target=load64(g+FB_IN_ZERO);
+        branch=cad_f64_neg(branch);p=out+32;q=out+16;
+    }
+    let deg=puppy_couplings_f64_from_nm(command);
+    let rad=f64_mul(f64_add(zero,deg),f64_div(cad_f64_pi(),f64_from_i64(180)));
+    let px=f64_add(load64(a),f64_mul(ri,f64_cos(rad)));
+    let py=f64_add(load64(a+8),f64_mul(ri,f64_sin(rad)));
+    let dx=f64_sub(load64(b),px);let dy=f64_sub(load64(b+8),py);
+    let d2=f64_add(f64_mul(dx,dx),f64_mul(dy,dy));let d=f64_sqrt(d2);
+    if !f64_gt(d,cad_f64_frac(1,1000000)) {return 0;}
+    let along=f64_div(f64_add(f64_sub(f64_mul(rc,rc),f64_mul(ro,ro)),d2),f64_mul(cad_f64_two(),d));
+    let disc=f64_sub(f64_mul(rc,rc),f64_mul(along,along));
+    if f64_lt(disc,cad_f64_frac(-1,100)) {return 0;}
+    let h=f64_mul(branch,f64_sqrt(cad_f64_max(0,disc)));
+    let mx=f64_add(px,f64_div(f64_mul(along,dx),d));
+    let my=f64_add(py,f64_div(f64_mul(along,dy),d));
+    let qx=f64_sub(mx,f64_div(f64_mul(dy,h),d));
+    let qy=f64_add(my,f64_div(f64_mul(dx,h),d));
+    store64(p,px);store64(p+8,py);store64(q,qx);store64(q+8,qy);
+    let to_deg=f64_div(f64_from_i64(180),cad_f64_pi());
+    let beta=f64_mul(f64_atan2(f64_sub(qy,load64(b+8)),f64_sub(qx,load64(b))),to_deg);
+    let angle=puppy_couplings_wrap180_f64(f64_sub(beta,target));
+    let yaw=f64_atan2(f64_sub(load64(out+40),load64(out+24)),f64_sub(load64(out+32),load64(out+16)));
+    let link=f64_sub(f64_mul(yaw,to_deg),load64(g+FB_LINK_ZERO));
+    if reverse {deg=angle;}
+    if load64(g+FB_RELATIVE) {link=f64_sub(link,deg);}
+    store64(out,puppy_couplings_nm_from_f64(angle));
+    store64(out+8,puppy_couplings_nm_from_f64(puppy_couplings_wrap180_f64(link)));
+    return 1;
+}
+
 fn puppy_couplings_solve_four_bar_one(data,cp,reverse) {
-    let in_id=j_string(cp,"inputMateId");
-    let coup_id=j_string(cp,"couplerMateId");
-    let out_id=j_string(cp,"outputMateId");
-    if !m_len(in_id) || !m_len(out_id) {return 0;}
-
-    let pt=m_take(32);
-    if !puppy_couplings_read_vec2(j_get(cp,"groundA"),pt,pt+8) {return 0;}
-    if !puppy_couplings_read_vec2(j_get(cp,"groundB"),pt+16,pt+24) {return 0;}
-    let ax=load64(pt);let ay=load64(pt+8);
-    let bx=load64(pt+16);let by=load64(pt+24);
-
-    let fzero=f64_from_i64(0);
-    let r_in=puppy_couplings_json_f64(j_get(cp,"rInput"),fzero);
-    let r_coup=puppy_couplings_json_f64(j_get(cp,"rCoupler"),fzero);
-    let r_out=puppy_couplings_json_f64(j_get(cp,"rOutput"),fzero);
-    if !f64_lt(fzero,r_in) || !f64_lt(fzero,r_coup) || !f64_lt(fzero,r_out) {return 0;}
-
-    let in0=puppy_couplings_json_f64(j_get(cp,"inputZeroDeg"),fzero);
-    let out0=puppy_couplings_json_f64(j_get(cp,"outputZeroDeg"),fzero);
-    let coup0=puppy_couplings_json_f64(j_get(cp,"couplerZeroDeg"),fzero);
-    let br=f64_from_i64(1);
-    if j_get(cp,"branch") && j_integer(cp,"branch")<0 {br=f64_from_i64(-1);}
-    let rel=1;
-    if j_get(cp,"couplerRelativeToInput") && !j_value(j_get(cp,"couplerRelativeToInput")) {rel=0;}
-
-    let pi=0x400921fb54442d18;
-    let deg2rad=f64_div(pi,f64_from_i64(180));
-    let rad2deg=f64_div(f64_from_i64(180),pi);
-    let f2=f64_from_i64(2);
-    let eps=f64_div(f64_from_i64(1),f64_from_i64(1000000));
-    let neg_tol=f64_div(f64_from_i64(-1),f64_from_i64(100));
-
-    let px=fzero;let py=fzero;let qx=fzero;let qy=fzero;let alpha_deg=fzero;
-    if !reverse {
-        alpha_deg=puppy_couplings_f64_from_nm(puppy_couplings_get_deg_nm(data,in_id));
-        let ti=f64_mul(f64_add(in0,alpha_deg),deg2rad);
-        px=f64_add(ax,f64_mul(r_in,f64_cos(ti)));
-        py=f64_add(ay,f64_mul(r_in,f64_sin(ti)));
-        let dx=f64_sub(bx,px);let dy=f64_sub(by,py);
-        let d2=f64_add(f64_mul(dx,dx),f64_mul(dy,dy));
-        let d=f64_sqrt(d2);
-        if !f64_lt(eps,d) {return 0;}
-        let ad=f64_div(f64_add(f64_sub(f64_mul(r_coup,r_coup),f64_mul(r_out,r_out)),d2),f64_mul(f2,d));
-        let disc=f64_sub(f64_mul(r_coup,r_coup),f64_mul(ad,ad));
-        if f64_lt(disc,neg_tol) {return 0;}
-        let h=fzero;if f64_lt(fzero,disc) {h=f64_sqrt(disc);}
-        let mx=f64_add(px,f64_div(f64_mul(ad,dx),d));
-        let my=f64_add(py,f64_div(f64_mul(ad,dy),d));
-        qx=f64_add(mx,f64_div(f64_mul(br,f64_mul(f64_sub(fzero,dy),h)),d));
-        qy=f64_add(my,f64_div(f64_mul(br,f64_mul(dx,h)),d));
-        let out_deg=puppy_couplings_wrap180_f64(f64_sub(f64_mul(f64_atan2(f64_sub(qy,by),f64_sub(qx,bx)),rad2deg),out0));
-        let out_nm=puppy_couplings_nm_from_f64(out_deg);
-        if puppy_couplings_exceeds_limits(data,out_id,out_nm) {return 0;}
-        puppy_couplings_set_deg_nm(data,out_id,out_nm);
-    }else {
-        let beta_deg=puppy_couplings_f64_from_nm(puppy_couplings_get_deg_nm(data,out_id));
-        let to=f64_mul(f64_add(out0,beta_deg),deg2rad);
-        qx=f64_add(bx,f64_mul(r_out,f64_cos(to)));
-        qy=f64_add(by,f64_mul(r_out,f64_sin(to)));
-        let dx=f64_sub(ax,qx);let dy=f64_sub(ay,qy);
-        let d2=f64_add(f64_mul(dx,dx),f64_mul(dy,dy));
-        let d=f64_sqrt(d2);
-        if !f64_lt(eps,d) {return 0;}
-        let ad=f64_div(f64_add(f64_sub(f64_mul(r_coup,r_coup),f64_mul(r_in,r_in)),d2),f64_mul(f2,d));
-        let disc=f64_sub(f64_mul(r_coup,r_coup),f64_mul(ad,ad));
-        if f64_lt(disc,neg_tol) {return 0;}
-        let h=fzero;if f64_lt(fzero,disc) {h=f64_sqrt(disc);}
-        let mx=f64_add(qx,f64_div(f64_mul(ad,dx),d));
-        let my=f64_add(qy,f64_div(f64_mul(ad,dy),d));
-        let rbr=f64_sub(fzero,br);
-        px=f64_add(mx,f64_div(f64_mul(rbr,f64_mul(f64_sub(fzero,dy),h)),d));
-        py=f64_add(my,f64_div(f64_mul(rbr,f64_mul(dx,h)),d));
-        alpha_deg=puppy_couplings_wrap180_f64(f64_sub(f64_mul(f64_atan2(f64_sub(py,ay),f64_sub(px,ax)),rad2deg),in0));
-        let in_nm=puppy_couplings_nm_from_f64(alpha_deg);
-        if puppy_couplings_exceeds_limits(data,in_id,in_nm) {return 0;}
-        puppy_couplings_set_deg_nm(data,in_id,in_nm);
-    }
-
-    if m_len(coup_id) {
-        let coup_w=f64_sub(f64_mul(f64_atan2(f64_sub(qy,py),f64_sub(qx,px)),rad2deg),coup0);
-        if rel {coup_w=f64_sub(coup_w,alpha_deg);}
-        let coup_deg=puppy_couplings_wrap180_f64(coup_w);
-        let coup_nm=puppy_couplings_nm_from_f64(coup_deg);
-        if puppy_couplings_exceeds_limits(data,coup_id,coup_nm) {return 0;}
-        puppy_couplings_set_deg_nm(data,coup_id,coup_nm);
-    }
+    let driver=j_string(cp,"inputMateId");let follower=j_string(cp,"outputMateId");
+    let link=j_string(cp,"couplerMateId");
+    if !m_len(driver) || !m_len(follower) {return 0;}
+    if reverse {let swap=driver;driver=follower;follower=swap;}
+    let g=puppy_four_bar(cp);let out=m_take(48);
+    if !g || !puppy_four_bar_pose(g,puppy_couplings_get_deg_nm(data,driver),reverse,out) {return 0;}
+    if puppy_couplings_exceeds_limits(data,follower,load64(out))
+        || (m_len(link) && puppy_couplings_exceeds_limits(data,link,load64(out+8))) {return 0;}
+    puppy_couplings_set_deg_nm(data,follower,load64(out));
+    if m_len(link) {puppy_couplings_set_deg_nm(data,link,load64(out+8));}
     return 1;
 }
 

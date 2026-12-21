@@ -1,4 +1,4 @@
-import "display.flex";
+import "drive-render.flex";
 
 global veh_preview_scene=0;
 global veh_preview_error=0;
@@ -29,7 +29,11 @@ fn veh_preview_frame(project,clip,ms) {
         if !veh_preview_scene {return veh_preview_fail();}
     }
     let v=veh_scene_seek(veh_preview_scene,ms);
+    return veh_preview_upload(project,v);
+}
+fn veh_preview_upload(project,v) {
     if !v || load64(v+VE_COUNT)!=puppy_motion_fast_n {return veh_preview_fail();}
+    if load64(v+VE_DRIVER) && veh_drive_gpu_prepare(v) {return 1;}
     let frame=1;if veh_focus && veh_can_focus() {frame=2;}
     let maps=veh_maps(v,frame);if !maps {return veh_preview_fail();}
     let poses=veh_poses(v,maps);

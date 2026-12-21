@@ -1462,6 +1462,9 @@ fn puppy_editor(path,source,project,report) {
             if puppy_product_play {
                 let left=16-(gui_ticks()-puppy_product_last_tick);
                 if left>0 {gui_wait(left);}
+            }else if veh_driving && puppy_motion_playing {
+                let left=VDR_PERIOD-(gui_ticks()-puppy_motion_last_tick);
+                if left>0 {gui_wait(left);}
             }else if (puppy_motion_open && puppy_motion_playing) || (puppy_ar_race_active && !puppy_ar_race_paused) {gui_wait(16);}
             else if puppy_live_fd>=0 {gui_wait(30);}else {gui_wait(100);}
         }

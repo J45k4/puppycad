@@ -111,15 +111,33 @@ fn veh_posed_body(b,maps,binding,owned) {
     cg_push(owned,moved);return moved;
 }
 fn veh_pair_sample(v,pairs,ms) {
+    // Each sampled frame is a separate geometry check. The original mesh
+    // build deadline can expire during a long integration between frames.
+    // Preserve earlier errors and apply the normal limits to each frame.
+    if cg_error {return 0;}
+    cg_begin();
     let mark=m_mark();
     // Common chassis motion cancels. Avoid measuring a millimetre-scale
     // gap in road coordinates many metres from the model's origin.
     let maps=veh_maps(v,2);if !maps {m_reset(mark);return 0;}
-    let i=0;
+    let i=0;let owned=cg_array();
+    // Clearance studies reuse the same tie, cup or upright in several
+    // pairs. Refit each requested mesh just once per pose.
+    let seen=m_take(cg_count(pairs)*16);let posed=m_take(cg_count(pairs)*16);let n=0;
+    let bodies=m_take(16);
     while i<cg_count(pairs) && !cg_error {
-        let rec=cg_at(pairs,i);let owned=cg_array();
-        let a=veh_posed_body(load64(rec+VP_MESH_A),maps,load64(rec+VP_A),owned);
-        let b=veh_posed_body(load64(rec+VP_MESH_B),maps,load64(rec+VP_B),owned);
+        let rec=cg_at(pairs,i);let side=0;
+        while side<16 {
+            let mesh=load64(rec+VP_MESH_A+side);let k=0;
+            while k<n && load64(seen+k)!=mesh {k=k+8;}
+            if k==n {
+                store64(seen+k,mesh);
+                store64(posed+k,veh_posed_body(mesh,maps,load64(rec+VP_A+side),owned));
+                n=n+8;
+            }
+            store64(bodies+side,load64(posed+k));side=side+8;
+        }
+        let a=load64(bodies);let b=load64(bodies+8);
         if a && b {
             let gap=0;
             let overlap=puppy_geo_overlap(a,b,0);
@@ -132,8 +150,9 @@ fn veh_pair_sample(v,pairs,ms) {
             if gap<load64(rec+VP_MIN) {store64(rec+VP_MIN,gap);store64(rec+VP_MIN_MS,ms);}
             store64(rec+VP_SAMPLES,load64(rec+VP_SAMPLES)+1);
         }
-        puppy_mrc_free_bodies(owned);i=i+1;
+        i=i+1;
     }
+    puppy_mrc_free_bodies(owned);
     m_reset(mark);return !cg_error;
 }
 // A touching pair can have zero gap without intersecting. Preserve both

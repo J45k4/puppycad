@@ -62,27 +62,27 @@ fn test_body_edge_index_after_xl_mesh() {
 }
 
 fn test_xl_export_crosses_response_limit_with_local_vertex_numbers() {
-    // 1,296 closed cylinders have 165,888 vertices and 326,592 triangles.
-    let doc=tc_cylinder_grid(36,36,64);
+    // 1,600 closed cylinders have 204,800 vertices and 403,200 triangles.
+    let doc=tc_cylinder_grid(40,40,64);
     let data=j_get(tc_row(doc,"items",1),"data");
     cg_j_text(data,"meshBudget","xl");
     tc_update(tc_row(doc,"items",0),"{\"color\":\"#3b434a\",\"material\":\"steel\"}");
     cg_j_text(tc_row(data,"instances",0),"material","rubber");
-    cg_j_text(tc_row(data,"instances",1295),"color","#3a9b96");
+    cg_j_text(tc_row(data,"instances",1599),"color","#3a9b96");
     let input=tc_write(tc_path("xl.json"),j_encode(doc));
     let file=geo_export(input,tc_path("xl.3mf"));
     ft_gt(tc_file_size(file),8388608,"XL model exceeds a normal UI response");
     tc_run(ft_vec_push(tc_args(ft_vec_new(),"unzip -tq"),file),0);
     let response=tc_output(tc_project(input,"query --bom --bom-usage --mrc"),0);
-    ft_eq(cg_j_count(j_get(response,"objects")),1296,"geometry for every occurrence");
+    ft_eq(cg_j_count(j_get(response,"objects")),1600,"geometry for every occurrence");
     tc_fields(tc_row(response,"objects",0),"{\"id\":\"cylinder-0\",\"color\":\"#3b434a\",\"material\":\"rubber\"}");
     tc_fields(tc_row(response,"objects",1),"{\"id\":\"cylinder-1\",\"color\":\"#3b434a\",\"material\":\"steel\"}");
-    tc_fields(tc_row(response,"objects",1295),"{\"id\":\"cylinder-1295\",\"color\":\"#3a9b96\",\"material\":\"steel\"}");
-    tc_fields(tc_get(response,"bom/summary"),"{\"lineCount\":1,\"totalQuantity\":1296}");
-    tc_fields(j_get(response,"bomUsage"),"{\"lines\":1,\"quantity\":1296,\"allocated\":1296,\"issues\":[]}");
+    tc_fields(tc_row(response,"objects",1599),"{\"id\":\"cylinder-1599\",\"color\":\"#3a9b96\",\"material\":\"steel\"}");
+    tc_fields(tc_get(response,"bom/summary"),"{\"lineCount\":1,\"totalQuantity\":1600}");
+    tc_fields(j_get(response,"bomUsage"),"{\"lines\":1,\"quantity\":1600,\"allocated\":1600,\"issues\":[]}");
     let report=j_get(response,"mrc");
     tc_issue(report,"missing_geometry",0);
-    ft_eq(j_integer(report,"checkedPairs"),1296*1295/2,"index all XL bodies before measuring pairs");
+    ft_eq(j_integer(report,"checkedPairs"),1600*1599/2,"index all XL bodies before measuring pairs");
     return 0;
 }
 

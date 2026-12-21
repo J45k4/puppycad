@@ -34,7 +34,23 @@ global VS_TIRE_J=624;
 global VS_COLUMN_J=632;
 global VS_BAR_J=640;
 global VS_IMPACT_J=648;
-global VS_BYTES=656;
+// Keep the signed work ledger above separate from the optional EPS states.
+// The handwheel coordinates are integrated only with a torque source.
+global VS_COLUMN=656;
+global VS_COLUMN_RATE=664;
+global VS_HAND=672;
+global VS_HAND_RATE=680;
+global VS_CURRENT=688;
+global VS_WINDING=696;
+global VS_HAND_J=704;
+global VS_ASSIST_J=712;
+global VS_BUS_J=720;
+global VS_COPPER_J=728;
+global VS_INVERTER_J=736;
+global VS_DUMP_J=744;
+global VS_REDUCER_J=752;
+global VS_COOLING_J=760;
+global VS_BYTES=768;
 
 // Vehicle data. All storage belongs to the caller's arena. No solver globals.
 global VE_STATE=0;
@@ -110,7 +126,41 @@ global VE_MU_CENTER=624;
 global VE_MU_WIDTH=632;
 global VE_ROAD_VIEW=640;
 global VE_SHELL=648;
-global VE_BYTES=656;
+global VE_DRIVER=656;
+global VE_HANDWHEEL=664;         // Optional installed wheel frame, local Z toward driver.
+// EPS constants are immutable. Instantaneous readouts, latched faults and
+// peaks live here so the ordinary scene checkpoints capture them all.
+global VE_EPS=672;
+global VE_TORQUE_INPUT=680;
+global VE_EPS_STATUS=688;
+global VE_EPS_TRIP_US=696;
+global VE_EPS_HAND=704;
+global VE_EPS_SENSE=712;
+global VE_EPS_ASSIST=720;
+global VE_EPS_BUS_W=728;
+global VE_EPS_VOLTS=736;
+global VE_EPS_EMF=744;
+global VE_EPS_TARGET=752;
+global VE_EPS_GAIN=760;
+global VE_EPS_LIMIT=768;
+global VE_EPS_HEAT=776;
+global VE_EPS_PEAK_HAND=784;
+global VE_EPS_PEAK_ASSIST=792;
+global VE_EPS_PEAK_CURRENT=800;
+global VE_EPS_PEAK_INPUT=808;
+global VE_EPS_PEAK_TEMP=816;
+global VE_EPS_PEAK_TWIST=824;
+global VE_EPS_PEAK_RATE=832;
+global VE_EPS_V_LIMIT=840;
+global VE_EPS_I_LIMIT=848;
+global VE_EPS_DERATE=856;
+global VE_EPS_FLAGS=864;
+global VE_EPS_COLUMN=872;
+global VE_EPS_ROTOR=880;
+global VE_EPS_RATIO=888;
+global VE_EPS_INPUT=896;
+global VE_BYTES=904;
+global VEH_COLUMN_RATIO=15;
 
 // Per axle, using left-hand hardpoints. The right side is mirrored.
 global VA_X=0;
@@ -186,7 +236,13 @@ global VA_WISH=696;
 global VA_FRAME_SLOT=704;
 global VA_DROP=712;
 global VA_TRIM_STRETCH=720;
-global VA_BYTES=728;
+// Front linkage at zero steer. VA_ROD is the arm on the upright.
+global VA_CRANK_ARM=728;
+global VA_TIE=752;
+global VA_TIE_LENGTH2=776;
+global VA_REVERSE_ROOT=784;
+global VA_STEER_GAIN=792;
+global VA_BYTES=800;
 
 // Rigid mass properties. The shell uses the first mass moment and
 // inertia about the original sprung reference. A drop link uses its
@@ -334,7 +390,8 @@ global VC_DROP_VEL=1544;
 global VC_DROP_W=1568;
 global VC_BALL_TILT=1592;
 global VC_MAX_BALL_TILT=1600;
-global VC_BYTES=1608;
+global VC_STEER_ARM=1608;
+global VC_BYTES=1616;
 // Interval log descriptor. The final endpoint is checkpointed separately.
 global VI_DATA=0;
 global VI_COUNT=8;
@@ -348,6 +405,21 @@ fn veh_corner(v,i) {return load64(v+VE_CORNERS)+i*VC_BYTES;}
 fn veh_crank(v,s) {
     if load64(v+VE_GEAR_I) {return s+VS_STEER;}
     return load64(v+VE_INPUT);
+}
+// With a driver torque source the handwheel is a free coordinate. The
+// angle source prescribes its motion upstream of the torsion sensor.
+fn veh_hand_angle(v,s) {
+    if load64(v+VE_TORQUE_INPUT) {return load64(s+VS_HAND);}
+    return f64_mul(load64(load64(v+VE_INPUT)),f64_from_i64(VEH_COLUMN_RATIO));
+}
+fn veh_handwheel(v) {return veh_hand_angle(v,load64(v+VE_STATE));}
+fn veh_requested_angle(v,s) {
+    if load64(v+VE_TORQUE_INPUT) {return f64_div(load64(s+VS_HAND),f64_from_i64(VEH_COLUMN_RATIO));}
+    return load64(load64(v+VE_INPUT));
+}
+fn veh_gear_input(v,s) {
+    if load64(v+VE_EPS) {return f64_div(load64(s+VS_COLUMN),f64_from_i64(VEH_COLUMN_RATIO));}
+    return load64(load64(v+VE_INPUT));
 }
 fn veh_id(i) {if i==0 {return "FL";}if i==1 {return "FR";}if i==2 {return "RL";}return "RR";}
 fn veh_side(i,x) {if i&1 {return cad_f64_neg(x);}return x;}

@@ -1,4 +1,5 @@
 import "dynamics.flex";
+import "eps-profile.flex";
 
 // Fail on malformed physical data. No implicit default car or per-part
 // bounding-box masses. Run overrides leave the stored study untouched.
@@ -289,6 +290,30 @@ fn veh_rotary_steps(v) {
     return 1;
 }
 
+fn veh_read_linkage(a,base) {
+    let arm=a+VA_ROD;let crank=a+VA_CRANK_ARM;
+    if !veh_point(base,"crankMm",a+VA_CRANK) || !veh_point(base,"steeringArmMm",arm) {return 0;}
+    // Original profiles specified one offset for both ends of a parallelogram.
+    if j_get(base,"crankArmMm") {
+        if !veh_point(base,"crankArmMm",crank) {return 0;}
+    }else {m_copy(crank,arm,24);}
+    let tie=a+VA_TIE;
+    m_copy(tie,veh_add(veh_sub(a+VA_LOWER,a+VA_CRANK),veh_sub(arm,crank)),24);
+    store64(a+VA_TIE_LENGTH2,veh_dot(tie,tie));
+    // D · (z × arm) selects the root giving zero steer at trim.
+    // A dead centre at either pin gives undefined motion or zero control.
+    let outer=veh_dif(load64(tie+8),load64(arm),load64(tie),load64(arm+8));
+    let inner=veh_dif(load64(tie+8),load64(crank),load64(tie),load64(crank+8));
+    let eps=cad_f64_frac(1,100000000);
+    if !f64_gt(load64(tie+8),0) || !f64_gt(cad_f64_abs(outer),eps)
+        || !f64_gt(cad_f64_abs(inner),eps) || f64_lt(inner,0)!=f64_lt(outer,0) {
+        return cg_fail("Steering linkage needs an outboard tie end and positive, non-singular gain at trim");
+    }
+    store64(a+VA_REVERSE_ROOT,f64_gt(outer,0));
+    store64(a+VA_STEER_GAIN,f64_div(inner,outer));
+    return 1;
+}
+
 fn veh_read_axle(a,base,params,front) {
     if j_kind(base)!=4 || (params && j_kind(params)!=4) {return cg_fail("Expected front and rear vehicle axle objects");}
     if !veh_options(params,"unsprungKg wheelInertiaKgM2 transverseInertiaKgM2 springNPerMm compressionNsPerM reboundNsPerM damperCurve antiRollNPerMm linkStopNPerMm linkStopNsPerM stabilizer tireNPerMm tireNsPerM slipStiffnessN corneringNPerRad camberNPerRad contactWidthMm trailFraction relaxationMm treadDampingNsPerM bumpGapMm compressionLimitMm extensionLimitMm bumpNPerMm2") {return 0;}
@@ -298,12 +323,11 @@ fn veh_read_axle(a,base,params,front) {
     if !veh_point(base,"wheelMm",a+VA_X) || !veh_point(base,"pivotMm",a+VA_PIVOT)
         || !veh_point(base,"lowerMm",a+VA_LOWER) || !veh_point(base,"topMm",a+VA_TOP) {return 0;}
     if front {
-        if !veh_point(base,"crankMm",a+VA_CRANK) || !veh_point(base,"steeringArmMm",a+VA_ROD) {return 0;}
+        if !veh_read_linkage(a,base) {return 0;}
         if !f64_gt(load64(a+VA_LOWER+8),load64(a+VA_PIVOT+8))
             || !f64_gt(load64(a+VA_LOWER+8),load64(a+VA_CRANK+8))
-            || f64_ne(load64(a+VA_X),load64(a+VA_LOWER)) || f64_ne(load64(a+VA_X),load64(a+VA_TOP))
-            || f64_ne(load64(a+VA_X),load64(a+VA_CRANK)) || f64_ne(load64(a+VA_LOWER+16),load64(a+VA_CRANK+16)) {
-            return cg_fail("Expected a transverse wishbone and parallel steering linkage at trim");
+            || f64_ne(load64(a+VA_X),load64(a+VA_LOWER)) || f64_ne(load64(a+VA_X),load64(a+VA_TOP)) {
+            return cg_fail("Expected a transverse wishbone with inboard steering crank at trim");
         }
     }else {
         if !f64_lt(load64(a+VA_X),load64(a+VA_PIVOT)) || f64_ne(load64(a+VA_LOWER),load64(a+VA_TOP))
@@ -381,9 +405,9 @@ fn veh_read_keys(v,keys) {
     let n=cg_j_count(keys);
     if keys && (j_kind(keys)!=3 || n>256) {return cg_fail("Expected up to 256 vehicle inputs");}
     let row=veh_zero((n+1)*64);store64(v+VE_KEYS,row);store64(v+VE_NKEYS,1);
-    let key=pc_first(keys);let prev=-1;
+    let key=pc_first(keys);let prev=-1;let angle_source=0;
     while key && !cg_error {
-        if !veh_options(key,"timeMs steerDeg driveNm brakeNm postsMm") {return 0;}
+        if !veh_options(key,"timeMs steerDeg handTorqueNm driveNm brakeNm postsMm") {return 0;}
         let ms=veh_size(key,0,"timeMs",-1,0,60000);
         if ms<=prev {return cg_fail("Vehicle inputs need increasing timeMs values starting at or after zero");}
         if ms>0 {
@@ -392,11 +416,18 @@ fn veh_read_keys(v,keys) {
         }
         store64(row,cad_f64_frac(ms,1000));
         if j_get(key,"steerDeg") {
+            angle_source=1;
             let cmd=veh_rad(veh_param(key,0,"steerDeg",-85,85));
             if f64_gt(cad_f64_abs(cmd),load64(v+VE_MAX_STEER)) {return cg_fail("Steering input exceeds the vehicle limit");}
             if !f64_eq(cmd,0) {store64(v+VE_STEER_INPUT,1);}
             store64(row+8,cmd);
         }
+        if j_get(key,"handTorqueNm") {
+            if !load64(v+VE_EPS) {return cg_fail("handTorqueNm requires an installed EPS column in assist or manual mode");}
+            store64(v+VE_TORQUE_INPUT,1);store64(v+VE_STEER_INPUT,1);
+            store64(row+8,veh_param(key,0,"handTorqueNm",-30,30));
+        }
+        if angle_source && load64(v+VE_TORQUE_INPUT) {return cg_fail("Use either handTorqueNm or steerDeg throughout a study");}
         if j_get(key,"driveNm") {
             store64(row+16,veh_param(key,0,"driveNm",-30000,30000));
             if !f64_eq(load64(row+16),0) {store64(v+VE_TRACK,1);}
@@ -488,8 +519,8 @@ fn veh_create(data,study,req) {
     let profile=j_get(data,"vehicleDynamics");
     if !m_eq(j_string(profile,"schema"),"puppycad-vehicle-1") {return cg_fail("Assembly needs a puppycad-vehicle-1 vehicleDynamics profile");}
     if study && j_kind(study)!=4 {return cg_fail("Expected a vehicle study object");}
-    if !veh_options(study,"stepUs speedKmh payloadKg payloadXmm inputs road manualRig splitFriction")
-        || !veh_options(req,"cmd kind study durationMs stepUs sampleMs contactModel includePoses clearancePairs speedKmh payloadKg payloadXmm inputs road sprungMassKg sprungCgMm inertiaKgM2 friction splitFriction rollingResistance dragAreaM2 brakeFrontFraction brakeModel steering front rear") {return 0;}
+    if !veh_options(study,"stepUs speedKmh payloadKg payloadXmm inputs road manualRig splitFriction eps")
+        || !veh_options(req,"cmd kind study course controls durationMs stepUs sampleMs contactModel includePoses steeringSweep clearancePairs speedKmh payloadKg payloadXmm inputs road sprungMassKg sprungCgMm inertiaKgM2 friction splitFriction rollingResistance dragAreaM2 brakeFrontFraction brakeModel steering eps front rear") {return 0;}
     if j_get(req,"includePoses") && j_kind(j_get(req,"includePoses"))!=5 {return cg_fail("Expected boolean includePoses");}
     if j_get(study,"manualRig") && j_kind(j_get(study,"manualRig"))!=5 {return cg_fail("Expected boolean manualRig");}
     let v=veh_zero(VE_BYTES);
@@ -533,6 +564,7 @@ fn veh_create(data,study,req) {
     }
     store64(v+VE_MAX_STEER,veh_rad(veh_param(profile,0,"steerLimitDeg",1,70)));
     if !veh_read_steering(v,j_get(profile,"steering"),j_get(req,"steering")) {return 0;}
+    if !veh_read_eps(v,j_get(profile,"eps"),veh_field(req,study,"eps")) {return 0;}
     if !veh_array(veh_field(req,profile,"sprungCgMm"),"sprungCgMm",v+VE_CG,3,-5000,5000,cad_f64_frac(1,1000))
         || !veh_array(veh_field(req,profile,"inertiaKgM2"),"inertiaKgM2",v+VE_INERTIA,3,1,100000,cad_f64_one()) {return 0;}
     let I=v+VE_INERTIA;
@@ -553,6 +585,11 @@ fn veh_create(data,study,req) {
         axle_index=axle_index+2;
     }
     if !veh_read_keys(v,veh_field(req,study,"inputs")) || !veh_read_road(v,veh_field(req,study,"road")) {return 0;}
+    // A nonzero initial wheel position preloads the steering gear. Start
+    // the torsion bar relaxed instead of twisting it by several revolutions.
+    if load64(v+VE_EPS) && !load64(v+VE_TORQUE_INPUT) {
+        store64(load64(v+VE_STATE)+VS_COLUMN,f64_mul(load64(load64(v+VE_KEYS)+8),f64_from_i64(VEH_COLUMN_RATIO)));
+    }
     if load64(v+VE_NROAD) {store64(v+VE_ROAD_VIEW,0);}
     if !f64_eq(speed,0) || load64(v+VE_NROAD) {store64(v+VE_TRACK,1);}
     store64(v+VE_BASE_MASS,load64(v+VE_MASS));

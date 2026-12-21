@@ -199,6 +199,7 @@ fn puppy_product_button(rgb,w,x,y,left,top,width,label,active) {
     return 0;
 }
 fn puppy_product_bar(rgb,w,x,y) {
+    if veh_driving {return veh_drive_bar(rgb,w,x,y);}
     if veh_view {return veh_view_bar(rgb,w,x,y);}
     if rgb {
         puppy_bar_rect(rgb,w,0,0,w,76,27,40,44);
@@ -230,6 +231,10 @@ fn puppy_product_bar(rgb,w,x,y) {
     if veh_saved_camera && veh_default(puppy_project_ro()) && right>232 {
         if puppy_product_button(rgb,w,x,y,right-110,7,110,"Suspension",1) {return veh_view_enter(puppy_project_ro());}
         right=right-116;
+        if right>194 && veh_drive_available(puppy_project_ro()) {
+            if puppy_product_button(rgb,w,x,y,right-68,7,68,"Drive",1) {return veh_drive_enter(puppy_project_ro());}
+            right=right-74;
+        }
     }
     if rgb && right>160 {puppy_bar_text(rgb,w,128,25,puppy_product_message(right-138),right-10);}
     if !count {
@@ -301,6 +306,7 @@ fn puppy_product_bar(rgb,w,x,y) {
 
 fn puppy_product_event(event) {
     let kind=gui_event_kind(event);
+    if veh_driving && veh_drive_keys_event(puppy_project_ro(),event) {return 1;}
     if veh_view && !puppy_button && puppy_motion_event(event) {return 1;}
     if kind==GUI_KEY_DOWN {
         let key=gui_event_code(event);
@@ -308,6 +314,7 @@ fn puppy_product_event(event) {
         if key==GUI_KEY_ESCAPE && veh_view {return veh_view_leave();}
         if key==GUI_KEY_ESCAPE || key==62 {return puppy_product_leave();}
         if key==22 && veh_saved_camera && !veh_view {return veh_view_enter(puppy_project_ro());}
+        if key==7 && veh_saved_camera && !veh_view {return veh_drive_enter(puppy_project_ro());}
         if key==74 && veh_view {return veh_frame_model();}
         if key==44 {return puppy_product_stop();}
         if key==21 {return puppy_product_reset();}
@@ -358,7 +365,8 @@ fn puppy_product_status() {
     j_add(out,"running",j_new(5,puppy_product_play!=0 || (veh_view && puppy_motion_playing)));
     if veh_view {
         let clip=puppy_motion_active_clip(puppy_project_ro());
-        cg_j_text(out,"study",j_string(clip,"name"));cg_j_text(out,"linkView",veh_focus_name());
+        if veh_driving {cg_j_text(out,"study","Slalom");}
+        else {cg_j_text(out,"study",j_string(clip,"name"));cg_j_text(out,"linkView",veh_focus_name());}
         if veh_preview_scene {j_add(out,"vehicle",veh_sample(load64(veh_preview_scene+VH_SOLVER)));}
         if veh_preview_error {cg_j_text(out,"error",veh_preview_error+24);}
     }

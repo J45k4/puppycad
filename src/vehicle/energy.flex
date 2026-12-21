@@ -11,6 +11,10 @@ fn veh_energy(v,s,terms) {
     if load64(v+VE_GEAR_I) {
         kin=veh_muladd(load64(v+VE_GEAR_I),veh_sq(f64_add(load64(s+VS_ANG+16),load64(s+VS_STEER_RATE))),kin);
         elastic=f64_mul(cad_f64_two(),veh_gear_energy(v,s));
+        if load64(v+VE_EPS) {
+            kin=f64_add(kin,veh_eps_kinetic_twice(v,s));
+            elastic=f64_add(elastic,veh_eps_spring_twice(v,s));
+        }
     }
     let i=0;
     let shell=load64(v+VE_SHELL);
@@ -89,7 +93,7 @@ fn veh_energy_report(v,s) {
     veh_number(p,"stabilizerLossJ",load64(s+VS_BAR_J));
     veh_number(p,"impactLossJ",load64(s+VS_IMPACT_J));
     let k=VS_DRIVE_J;
-    while k<VS_BYTES {
+    while k<=VS_IMPACT_J {
         if k<VS_DAMPER_J {expected=f64_add(expected,load64(s+k));}
         else {expected=f64_sub(expected,load64(s+k));}
         k=k+8;

@@ -36,16 +36,213 @@ joints**. It does not establish that the as-drawn joints can articulate or
 that the car has been physically validated. See the designs repository's
 `opencar/Suspension.md` for current assumptions and hardware issues.
 
+## Driving the slalom
+
+Open the full EV-1 or rolling chassis in View mode. Choose **Drive** or
+press **D**. The car starts at rest. Follow the dashed guide through five
+offset pairs of cones, then brake and hold the whole car inside the green
+box. The clock shows simulation time. The course closes after 60 seconds.
+
+| Action | Controls |
+| --- | --- |
+| Accelerate and brake | Hold **W / S** or **↑ / ↓**. Drag either bar for partial pedal travel. |
+| Steer left and right | Hold **A / D** or **← / →**. Drag the steering slider for an analog command. Release to centre. |
+| Run a fresh demonstration | **G** or **Run demo**. Press any driving key, drag a control or choose **Take wheel** to take over from the current state. |
+| Pause or resume | **Space**. Losing focus pauses and clears held inputs. A driving input resumes manual driving. |
+| Cut electric steering assist | **E** disconnects the motor on an equipped car, even while paused. Use **R** or a new demo to restore power. |
+| Reset to the starting line | **R**. A live drive only runs forward. Reset clears the controls, steering, pedal ramps, course score and solver state. |
+| Change perspective | **C** changes between chase and overhead. Drag to orbit, scroll to zoom and press **Home** to refit. |
+| Return to View mode | **Esc** restores the previous camera and product pose. Driving never writes a motion clip or a mate. |
+
+The wheel shows driver angle. FL and FR show the individual front knuckle
+angles after the steering gear and tie rods respond. The pedal bars show effective travel
+after rate limits and brake priority. The mini-map exaggerates lateral
+distance. The solver advances in 10 ms control intervals, with up to three
+intervals per displayed frame. A slow machine can run below real time.
+The native GL driving view sends solved transforms to the GPU while the
+dynamics stay on the CPU. The normal CPU pose path remains available.
+
+### Driver and scoring
+
+The driver uses **estimated** values. Handwheel to crank ratio is 15:1,
+with a 600°/s handwheel slew limit and a cubic spline between commands.
+With a dynamic column the spline's successive demand increments also
+limit handwheel acceleration to 6,000°/s². This avoids an instantaneous
+reversal of the modeled rim inertia when a key is released.
+The EV-1's ±32° crank range gives ±480° at the wheel. Holding a steering
+key moves the target more slowly as ground speed rises. The compliant gear
+still solves its own motion under tire and linkage loads.
+
+At full travel the rear axle requests up to 1,500 N·m, limited to 75 kW
+using mean rear wheel speed at the start of each control interval. Pedal
+fraction `p` scales available torque by `p (1 + p) / 2`. Full accelerator
+application takes about 0.34 s. Full brake application takes about 0.17 s
+and requests 3,200 N·m of total capacity distributed using the profile's
+front bias. Braking cuts traction first. Releasing the brake with the
+accelerator held ramps drive back in. These are command estimates.
+The model has no ABS, stability control, regeneration or battery limits.
+
+The demo looks ahead along the guide using actual speed, position and
+heading. It converts the desired wheel angle to a crank demand using
+the linkage gain at centre. It reduces speed twice through the gates, accelerates again,
+then estimates the necessary braking from speed and remaining distance.
+Only steering and axle/brake torques enter the dynamics. The sketched
+line imposes no position or speed constraint.
+
+Gate centres alternate between +2.4 and −2.4 m at X = 25, 49, 73, 97
+and 121 m. Cone bases have a 0.20 m radius and 4.2 m centre spacing.
+Scoring checks a yawed 4.06 × 1.90 m EV-1 rectangle against the bases
+and ±6.5 m road edges at every accepted integration step, independent of
+the requested sample interval. The fixed rectangle is an approximation,
+including on other chassis. Cone contact ends the attempt without applying
+an impact force. The rear must clear both cones for gate credit.
+
+The stop box spans X = 147–155 m and Y = ±2.2 m. The entire rectangle
+must remain inside at no more than 0.10 m/s for 500 ms with brake applied.
+With locking brakes all four rotors must also hold. The run ends on the
+first 10 ms control boundary after a terminal event. `course.status` is
+`running`, `finished`, `cone`, `missed`, `offCourse`, `overshoot` or
+`timeout`. A successful analysis can report a failed attempt.
+
+## Electric power steering
+
+In **Suspension**, play **EPS park** and **EPS off** to compare the
+effort needed to follow the same wheel motion with the brakes held.
+**EPS cut** opens the motor circuit 2.3 s into that manoeuvre.
+**EPS effort** instead applies a torque to a free steering wheel. It
+shows how far the driver can turn the wheels with a given effort.
+The slalom uses the angle-following driver. Press **E** during a drive
+to lose assistance. The displayed hand torque tells you what that driver
+would need to supply. The keyboard and gamepad provide no force feedback.
+
+The EV-1 uses a torsion sensor between the rim and lower shaft. A motor
+assists the lower shaft through a worm reducer. The mechanical path to
+the existing 15:1 gear, Ackermann cranks, rods and tires stays engaged.
+For the general architecture see [Bosch column assist](https://www.bosch-mobility.com/en/solutions/steering-systems/electric-power-steering-with-servo-unit-on-the-steering-column/)
+and [an example of EPS dynamics and control](https://www.mdpi.com/1999-4893/12/3/57).
+The EV-1 values below are design estimates. They are not measurements
+or specifications of a production system.
+
+### Installing and running a column
+
+Install `eps` alongside a compliant `steering` model in
+`data.vehicleDynamics`. This complete example uses SI units with the
+suffix exceptions shown. `efficiency` is the reducer's nominal forward
+efficiency. `motorNmPerA` also sets back EMF in V per rad/s.
+
+```json
+{
+  "eps": {
+    "supplyV": 13.5, "reduction": 10, "motorNmPerA": 0.0544,
+    "resistanceOhm": 0.08, "inductanceMh": 0.32,
+    "currentLimitA": 55, "currentLoopMs": 0.8, "efficiency": 0.90,
+    "handwheelInertiaKgM2": 0.026, "outputInertiaKgM2": 0.00012,
+    "rotorInertiaKgM2": 0.00010347,
+    "sensorNmPerRad": 125, "sensorDampingNmsPerRad": 2.4,
+    "returnDampingNmsPerRad": 0.45, "deadbandNm": 0.25,
+    "parkingGain": 4.8, "highSpeedGain": 0.55, "halfGainKmh": 24,
+    "ambientC": 25, "heatCapacityJPerK": 350, "coolingWPerK": 2.4,
+    "derateC": 90, "cutoffC": 130
+  }
+}
+```
+
+An installed column defaults to `assist`. A request's `eps` object
+replaces the study's `eps` override, then inherits any missing physical
+parameters from the installed profile. `"eps":{}` therefore enables the
+standard column on an older study. Use `"mode":"manual"` to open the
+circuit and retain the passive column. `"mode":"bypass"` alone selects
+the legacy gear-only experiment with no dynamic column or EPS readings.
+The older OpenCar suspension and geometry benchmarks explicitly use
+that mode to keep their reference loads reproducible.
+
+```sh
+cad=workdir/flexscript/puppycad
+car=designs/opencar/OpenCar-EV1.pcad.ir
+"$cad" --project "$car" analyze vehicle '{"study":"EPS park","sampleMs":10}' > workdir/park.json
+"$cad" --project "$car" analyze vehicle '{"study":"EPS off","sampleMs":10}' > workdir/off.json
+"$cad" --project "$car" analyze vehicle '{"study":"EPS cut","durationMs":2800,"sampleMs":5}' > workdir/cut.json
+"$cad" --project "$car" analyze vehicle '{"study":"EPS effort","eps":{"mode":"manual"},"sampleMs":10}' > workdir/free.json
+"$cad" --project "$car" analyze vehicle '{"study":"EPS park","eps":{"initialC":116},"sampleMs":10}' > workdir/hot.json
+"$cad" --project "$car" analyze vehicle '{"course":"slalom","eps":{"fault":"sensor","faultMs":4200},"sampleMs":100}' > workdir/fault.json
+```
+
+Use `handTorqueNm` in place of `steerDeg` throughout a non-course run
+to give the rim its own inertia and let it move under the applied torque.
+A zero torque releases the rim. A zero angle holds it centred. In an
+angle study the solver includes rim acceleration, drag and torsion-bar
+reaction in the required hand torque. For either input the measured
+`sensorNm` only includes the elastic bar torque. The bar has a parallel
+damper and an additional mechanical load path beyond 5.5° of relative
+rotation. The travel stops have finite stiffness.
+
+### Assist, motor and thermal model
+
+Let θ be the handwheel angle, φ the lower column angle and N the motor
+reduction. The lower shaft sees the motor's reflected inertia `N² Jrotor`,
+the torque transmitted through the sensor and the geared reaction from
+the steering linkage. Its speed and the rim speed are relative to the
+cabin. The reducer assumes fixed engagement. The model omits backlash,
+tooth deflection, unpowered motor cogging, mounting flex, rotor reaction
+on the body and electrical switching ripple.
+
+- At speed `v` the torque gain is `fast + (park − fast)/(1 + (v/knee)²)`.
+  Boost acts on elastic torque outside a symmetric deadband. A lead term
+  of `1.5 (θ′ − φ′)` and a damping term `−returnDampingNmsPerRad φ′`
+  shape the transient. Divide by `N Kt` to obtain the target current.
+- The model integrates `L di/dt = V − R(T) i − Kt N φ′`. The voltage
+  command compensates back EMF and resistance and closes a first-order
+  current loop within the available supply voltage. Torque before gear
+  losses is `N Kt i`. A smoothed friction torque opposes rotation in
+  either direction. A fixed 95% bridge draws 3 W while enabled and
+  dissipates negative terminal power in a clamp.
+- Winding heat input is `i²R(T)` with `R(T) = R25 [1 + 0.0039 (T − 25)]`.
+  Cooling scales with the difference from ambient. `initialC` defaults
+  to ambient. The current **target** limit falls linearly from `derateC`
+  to zero at `cutoffC` and recovers when the winding cools. Inductance and
+  voltage saturation can make actual current differ from the target.
+- Supply below 9 V, a programmed `power` or `sensor` failure at `faultMs`,
+  or measured current over 110% of the nominal limit opens the circuit
+  until reset. The ideal clamp takes the remaining magnetic energy at
+  the trip tick. Shaft angles and speeds remain continuous. This is a
+  fault-response experiment with ideal detection and disconnection.
+  There is no model of sensor diagnosis, a seized gear or a failed switch.
+
+Read `state.eps` or `samples[].eps` for hand effort, twist, assist torque,
+motor speed, equivalent winding current (`currentA`), DC input (`busA`,
+`busW`), winding temperature, status and limiting flags. Top-level `eps`
+records peaks over accepted steps, any limiting, `tripMs` on disconnection
+and cumulative energy. A sparse trace can miss the peak. The electrical
+balance accounts for bus work, shaft work, reducer friction, magnetic
+storage, copper, bridge and clamp losses. The thermal balance compares
+copper loss with winding storage and cooling. `energy.steeringJ` combines
+driver and assist work. Adding electrical input again would double-count
+assist. Compare `electricalErrorJ`, `thermalErrorJ` and the vehicle's
+`balanceErrorJ`, then repeat with `stepUs:125`. A small residual checks
+the equations and integrator. Real steering effort, stability and failure
+behaviour still need measurements on hardware.
+
 ## Reproducible runs
 
 ```sh
 cad=workdir/flexscript/puppycad
 car=designs/opencar/Rolling-Chassis.pcad.ir
 
+# Five-gate feedback driver from rest to a complete stop
+"$cad" --project "$car" analyze vehicle '{"course":"slalom","sampleMs":100}' > workdir/slalom.json
+
+# Recorded control changes. Steer left, unwind and brake.
+"$cad" --project "$car" analyze vehicle '{
+  "course":"slalom","durationMs":4200,"sampleMs":100,
+  "controls":[{"timeMs":0,"accelerator":0.8,"steering":0.2},
+              {"timeMs":1200,"steering":0},
+              {"timeMs":2000,"accelerator":0,"brake":0.65}]
+}' > workdir/pedals.json
+
 # Time histories including t=0 and the end of the run
 "$cad" --project "$car" analyze vehicle '{"study":"Speed bump","sampleMs":10}' > workdir/bump.json
 
-# Final assembly poses and joint values (23 on the EV-1)
+# Final assembly poses and joint values (23 on a bypassed EV-1)
 "$cad" --simulate "$car" --animation veh-bump --duration 1100 > workdir/pose.json
 
 # Sample selected moving pairs using their triangle meshes
@@ -53,6 +250,8 @@ car=designs/opencar/Rolling-Chassis.pcad.ir
 "$cad" --project "$car" analyze vehicle designs/opencar/Joint-check.json > workdir/joints.json
 
 # Inspect stops, steering under load and braking across a grip boundary
+"$cad" --project "$car" analyze vehicle '{"durationMs":0,"steeringSweep":true}' > workdir/steering.json
+"$cad" --project "$car" analyze vehicle designs/opencar/Ackermann-check.json > workdir/steer-gaps.json
 "$cad" --project "$car" analyze vehicle designs/opencar/Stabilizer-check.json > workdir/bar.json
 "$cad" --project "$car" analyze vehicle designs/opencar/Wishbone-check.json > workdir/arm.json
 "$cad" --project "$car" analyze vehicle '{"study":"Full lock","stepUs":125}' > workdir/lock.json
@@ -84,9 +283,11 @@ are independent of interactive playback, including manual post edits.
 | Field | Meaning |
 | --- | --- |
 | `durationMs`, `stepUs`, `sampleMs` | Run for 0–60,000 ms. Use 125, 250, 500 (default) or 1,000 µs nominal steps. See `requestedStepUs` and effective `stepUs` below. Integer sample intervals, up to 601 samples. Omit sampling or supply 0 for final state only. |
+| `course` | `"slalom"` starts from rest on a flat road. Takes up to 60,000 ms by default. Duration and sample intervals must be multiples of 10 ms. Mutually exclusive with `study`, `inputs`, `speedKmh` and `road`. Omit `controls` to run the demo. |
+| `controls` | Course only. Up to 6,000 records, each with strictly increasing `timeMs` on 10 ms boundaries. `steering` is −1 to +1 (positive left). `accelerator` and `brake` are 0 to 1. Values round to 0.001. The driver holds omitted channels at their previous requests, initially zero. An empty list leaves the car at rest. |
 | `speedKmh` | Initial forward speed, also used to initialize spin. Coasting speed changes under road and drag loads. |
 | `inputs` | Up to 256 strictly increasing `timeMs` keys. Omitted channels retain the last value. Starts from zero unless a key at time zero supplies an initial step. Smooth quintic ramps join successive keys. |
-| Key fields | `steerDeg` commands both front cranks. `driveNm` is total rear axle torque. `brakeNm` sets total brake torque capacity before distribution across axles and wheels. `postsMm` gives four independent vertical road offsets. |
+| Key fields | `steerDeg` sets the nominal crank command, equivalent to 15 times that angle at the handwheel. Alternatively use `handTorqueNm` (−30 to +30 N·m) on a dynamic EPS column. `driveNm` is total rear axle torque. `brakeNm` sets total brake torque capacity before distribution across axles and wheels. `postsMm` gives four independent vertical road offsets. |
 | `road` | Up to 64 raised cosines. Each has `startM` from the initial front axle, `lengthM` over 0.05 m, signed `heightMm` and optional `wheels`, e.g. `["FL","RL"]`. Heights add. Profiles are functions of world X, extruded along Y, with wheel masks independent of lateral displacement. |
 | `payloadKg`, `payloadXmm` | Centreline point mass at the sprung CG height, added after initial trim. Updates CG and pitch/yaw inertia via the parallel axis theorem. |
 | `sprungMassKg`, `sprungCgMm`, `inertiaKgM2` | Nominal sprung body mass, centreline CG and diagonal principal moments about that CG. Changing these recomputes trim. |
@@ -94,6 +295,8 @@ are independent of interactive playback, including manual post edits.
 | `splitFriction` | E.g. `{"left":0.18,"right":0.9,"centerYmm":0,"transitionMm":100}`. Cubic smoothstep across this width in **world Y**. Positive side is left. Supply all four fields. Set to `false` before overriding `friction` on a split study. |
 | `brakeModel` | `"locking"` solves for a static brake reaction at zero bearing speed. `"regularized"` smooths torque near zero. |
 | `steering` | Shared actuator parameters or `{"model":"prescribed"}` to impose the crank position. |
+| `eps` | [Electric column steering](#electric-power-steering) on an equipped vehicle. Use `{"mode":"manual"}` to turn off motor torque while retaining the shaft, sensor, compliance and reflected rotor inertia. |
+| `steeringSweep` | Set to `true` to add steering geometry at nominal ride height and straight-ahead toe through suspension travel. Independent of the selected study and its sampled loads. |
 | `contactModel` | Use `"envelope"` for distributed road contact or `"point"` for a local tangent-plane sensitivity check. |
 | `front`, `rear` | Overrides for the two wheels of that axle, listed below. |
 | `includePoses`, `clearancePairs` | Return final component poses and joint values, or check 1–16 pairs of occurrence IDs or unique names. |
@@ -178,9 +381,15 @@ available travel before using results for a particular car.
   XZ section. The finite-width friction model reports the mean `friction`
   across its sample points, `aligningMomentNm`, `turnRateRadPerSec` and
   `linearTrailMm`. The latter is a linear reference.
-- `steerCommandDeg` is the input, `crankDeg` the actuator output and
-  `steerDeg` the individual knuckle angle. Read `steeringTorqueNm` for
+- `steeringWheelDeg` is the handwheel angle. For angle input, dividing it by 15 gives
+  `steerCommandDeg`. For torque input, read `handTorqueNm` instead. With column assist the gear receives `eps.columnDeg`
+  divided by 15, after sensor twist. `crankDeg` is the
+  actuator output and `steerDeg` the individual knuckle angle. A positive
+  angle turns the car left. Read `steeringTorqueNm` for
   drive torque and `steeringLoadNm` for the reaction demand at the output.
+  At each front wheel, `steerGain` is the local change in knuckle angle
+  per unit of crank angle with the suspension held. `steeringMomentArmMm`
+  is the magnitude of the tie rod's moment arm about the steering axis.
   `steerStopNm` opposes overtravel. `steerOvertravelDeg` is signed.
 - `ballJointTiltDeg` is the angle between the front wishbone socket and
   lower stud axes. The wishbone and yoke each rotate about X. Turning the
@@ -290,11 +499,12 @@ A study is an entry in `data.animations`, for example
 
 - Set `defaultStudy` to a saved name or ID. The viewer's **Suspension**
   entry requires a default. A study may store `stepUs`, `speedKmh`,
-  `payloadKg`, `payloadXmm`, `inputs`, `road`, `splitFriction` and `manualRig`. Set
+  `payloadKg`, `payloadXmm`, `inputs`, `road`, `eps`, `splitFriction` and `manualRig`. Set
   `parameterSource` to explain the data's provenance.
 - Store left-side hardpoints in millimetres. Each axle needs `wheelMm`,
   `pivotMm`, `lowerMm` and `topMm` at nominal trim. The front also uses
-  `crankMm` and `steeringArmMm`. The rear shaft uses the lateral distances
+  `crankMm` and `steeringArmMm`. Specify `crankArmMm` for an independent
+  inner arm. The rear shaft uses the lateral distances
   `cvInnerMm` and `cvOuterMm`. Y is mirrored for right-hand parts. Add
   `barCenterMm`, `barEyeMm` and `linkTopMm` together for a stabilizer.
 - Use `springEndsMm` and `bootEndsMm` for the installed lower and upper
@@ -308,8 +518,24 @@ A study is an entry in `data.animations`, for example
   against the solved rest poses within 0.05 mm. An anchor uses the first
   bound ID of its `role`, its `localMm` point and the axle datum named by
   `point`. A `rightLocalMm` override handles opposite installations.
-  For contact edges, `endpoint` is 0 or 1. Only declared datums are checked. After geometry edits, update
+  The front `innerTieMm` anchor checks the crank pin. For contact edges,
+  `endpoint` is 0 or 1. Only declared datums are checked. After geometry edits, update
   the profile and check all affected hardpoints.
+- On a full vehicle, `bindings.FL.handwheel` can name a single root
+  occurrence, such as `["inst-149"]` on the EV-1. Set its installed
+  origin on the column axis and its local +Z toward the driver. Place
+  the hub, buttons and spokes below that occurrence. Keep the stalks
+  on the fixed column. The overlay rotates the wheel through the
+  driver's input angle. Steering compliance acts downstream. This
+  optional pose adds no independent degree of freedom.
+- For an equipped full assembly, install the three optional roots
+  `bindings.FL.epsInput`, `epsOutput` and `epsRotor` together, one
+  instance ID in each array. Put each origin on its own axis and local
+  +Z along positive rotation. The upper spindle follows the steering
+  wheel, the lower one follows the loaded output and the rotor multiplies
+  output rotation by `reduction`. Fastened children inherit these poses.
+  A bypassed study turns both sides together. A solver-only profile
+  can omit all three geometry roots.
 - A detail assembly supplies `sectionCorner` and `sectionOriginMm` and
   binds that corner's damper. Dynamics still integrate all four wheels.
 - The mechanism overlay leaves the saved mate graph and design history
@@ -332,16 +558,20 @@ Supply the complete nested contact object when replacing the geometry.
 
 ## Equations and limits
 
-The CPU solver uses SI units and 64-bit floats. OpenCar has **19 mechanical
-degrees of freedom** before contact constraints. The six coordinates of the
+The CPU solver uses SI units and 64-bit floats. OpenCar has **20 mechanical
+degrees of freedom** in Drive before contact constraints. The six coordinates of the
 [sprung body](https://www.mathworks.com/help/vdynblks/ref/vehiclebody6dof.html),
 four suspension coordinates and four
 [wheel spins](https://www.mathworks.com/help/vdynblks/ref/combinedslipwheel2dof.html)
 form the base 14. The shared gear adds one and the two ends of each
-torsion bar add four. Tread deflections are separate first-order states,
-two per shear point, for 32 on OpenCar. The model omits frame flex,
+anti-roll bar add four. A compliant column adds one output shaft. Using
+driver torque in place of a prescribed rim angle adds the free rim,
+giving 21. Bypassing the column retains the 19-coordinate test rig.
+The tread has two first-order deflections per shear point, 32 in total
+on OpenCar. Motor current and winding temperature add two first-order
+states on a dynamic column. The model omits frame flex,
 distributed arm inertia, detailed bushing motion, gear backlash, ABS and
-temperature effects. It cannot establish joint strength or fatigue life.
+tire heating. It cannot establish joint strength or fatigue life.
 
 ### Geometry and force balance
 
@@ -371,6 +601,47 @@ damping use shaft speed. Elastomer stop force rises quadratically after
 the gap. Compression, extension and estimated coil bind have a finite
 4 MN/m end penalty with 12 kN·s/m damping on approach. The solver
 flags overtravel even when the penalty arrests it.
+
+### Ackermann steering
+
+The two front cranks rotate together. Each knuckle turns independently
+to keep its own tie rod at the installed length. The EV-1 uses different
+crank and knuckle arms so the inside wheel turns farther in a corner.
+At nominal ride height, 32° left at the cranks gives 32.00° at the left
+wheel and 24.64° at the right. Turning right mirrors the result. A loaded
+study can differ because of tire forces, actuator compliance and bump steer.
+
+In the left-front profile, the inner ball centre is `crankMm + crankArmMm`
+and the outer is `lowerMm + steeringArmMm` at rest. Both arm vectors
+include their vertical offsets. The solver uses the full 3D distance between
+the balls. Omitting `crankArmMm` copies `steeringArmMm` and preserves
+the original parallelogram geometry. At centre, both arms must give a
+finite positive steering gain. In the CAD assembly the corresponding
+planar `four_bar` uses the projected length between the pins at trim.
+
+Run `analyze vehicle '{"durationMs":0,"steeringSweep":true}'` to isolate
+the geometry. The `steeringSweep` object contains
+
+- `atTrim` with 65 evenly spaced crank inputs between the two steering
+  limits. Each row gives the signed wheel angles, moment arms, gains and
+  low-speed reference errors. Positive steering is left. For error, use
+  the magnitude of the outside angle minus its target at the same inside
+  angle. A positive value means the outside wheel steers too far.
+- `bumpSteer` with 13 front-left toe samples at zero crank angle.
+  `ballTravelMm` runs from 60 mm of droop to 60 mm of compression, clipped
+  to the configured limits. This is ball travel, not road height.
+- The maximum absolute errors, shortest moment arm, centre gain, tie
+  length and worst tie closure residual across the relevant samples.
+  These are sampled measurements. They do not bound all possible poses.
+
+The [low-speed Ackermann relation](https://www.mathworks.com/help/vdynblks/ref/steeringsystem.html)
+uses wheelbase `L`, lateral separation `T` and inside angle `i`. The target
+is `atan2(L sin(i), L cos(i) + T sin(i))`. The expression stays finite
+at straight ahead. `idealOuterDeg` uses nominal tire track. For wheels
+whose hubs rotate about offset upright axes, `kingpinIdealOuterDeg`
+uses the pivot spacing at trim. On the EV-1 those separations are
+1,520 mm and 1,432 mm respectively. Neither reference commands the
+knuckles or predicts high-speed tire slip.
 
 ### Steering and anti-roll bars
 
@@ -498,7 +769,7 @@ Validation against a particular car requires independent measurements.
 ## Regression checks
 
 ```sh
-PUPPYCAD_OPENCAR_DIR="$PWD/designs/opencar" ./build.sh test tests/vehicle.flex tests/vehicle_compliance.flex tests/vehicle_opencar.flex tests/window/vehicle.flex tests/window/view_mode.flex -v
+PUPPYCAD_OPENCAR_DIR="$PWD/designs/opencar" ./build.sh test tests/vehicle.flex tests/vehicle_compliance.flex tests/vehicle_opencar.flex tests/vehicle_drive.flex tests/vehicle_steering.flex tests/vehicle_eps.flex tests/window/vehicle.flex tests/window/vehicle_drive.flex tests/window/view_mode.flex -v
 ```
 
 The synthetic fixtures exercise static force balance, a linear quarter-car

@@ -98,8 +98,9 @@ fn tc_args(args,words) {
 fn tc_cmd(words) {return tc_args(ft_vec_push(ft_vec_new(),tc_editor),words);}
 fn tc_project(path,words) {return tc_args(ft_vec_push(tc_cmd("--project"),path),words);}
 
-fn tc_run(args,expected) {
-    let r=ft_proc_run(args,0,60000);
+fn tc_run(args,expected) {return tc_run_with_timeout(args,expected,60000);}
+fn tc_run_with_timeout(args,expected,timeout_ms) {
+    let r=ft_proc_run(args,0,timeout_ms);
     if ft_proc_status(r)!=expected {
         let i=0;
         while i<ft_vec_len(args) {m_print(2,ft_vec_get(args,i));m_print(2," ");i=i+1;}

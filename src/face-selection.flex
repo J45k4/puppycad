@@ -810,7 +810,7 @@ fn puppy_hover_cache_mesh(styles,mesh,isolated) {
     if !total {return 1;}
     // Keep both bounds in sync with the XL assembly budget. Allocate only
     // the vertices and triangles present in the current document.
-    let cap=total;if cap>196608 {cap=196608;}
+    let cap=total;if cap>262144 {cap=262144;}
     let bytes=cap*24;let buf=alloc(bytes);if buf<=0 {return 0;}
     let p=pc_first(vlist);let i=0;let count=0;
     while p && count<cap {
@@ -830,7 +830,7 @@ fn puppy_hover_cache_mesh(styles,mesh,isolated) {
     puppy_hover_vert_corner=cbuf;puppy_hover_vert_corner_bytes=cbytes;
     let total_tris=j_integer(mesh,"triangles");if !total_tris {return 1;}
     // Cover the complete XL mesh, including its last occurrence.
-    let tcap=total_tris;if tcap>393216 {tcap=393216;}
+    let tcap=total_tris;if tcap>524288 {tcap=524288;}
     let tbytes=tcap*72;let tbuf=alloc(tbytes);if tbuf<=0 {return 1;}
     let nbytes=tcap*36;let nbuf=alloc(nbytes);
     if nbuf<=0 {syscall(11,tbuf,tbytes,0,0,0,0);return 1;}

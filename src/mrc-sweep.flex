@@ -39,7 +39,7 @@ fn puppy_sweep_free(anchor) {
     return 0;
 }
 
-fn puppy_sweep_frame(parent,data,mech,asm_id,plan,desc,at,anchor,previous,issues,collisions,totals,cache) {
+fn puppy_sweep_frame(parent,data,mech,asm_id,plan,desc,at,anchor,previous,issues,collisions,totals,cache,driver) {
     let problems=j_array();let hits=j_array();
     let base=load64(totals+16);let owned=cg_array();let bodies=0;let poses=0;
     let label=puppy_path_label(desc,at,at,0);
@@ -63,7 +63,7 @@ fn puppy_sweep_frame(parent,data,mech,asm_id,plan,desc,at,anchor,previous,issues
         store64(totals+8,load64(totals+8)+1);
         if anchor && previous {
             puppy_path_check(plan,load64(previous+16),load64(previous),data,load64(previous+8),poses,
-                desc,load64(previous+40),at,problems,hits,0);
+                desc,load64(previous+40),at,problems,hits,0,driver);
         }
     }
     if trace {puppy_motion_trace(trace,at,stats,hits,problems);}
@@ -160,7 +160,8 @@ fn puppy_sweep_validate_clip(data,clip,enforce) {
         if limited && !puppy_motion_mate_limits(mate,lim) {return m_cat("Invalid limits on ",name);}
         let cp=pc_first(j_get(data,"couplings"));
         while cp {
-            if m_eq(j_string(cp,"type"),"four_bar") && puppy_mrc_coupling_uses_mate(cp,id) {
+            if m_eq(j_string(cp,"type"),"four_bar") && puppy_mrc_coupling_uses_mate(cp,id)
+                && (!m_eq(j_string(cp,"inputMateId"),id) || !puppy_four_bar(cp)) {
                 return m_cat("Cannot bound a closed four-bar trajectory for ",name);
             }
             cp=load64(cp+24);
@@ -236,6 +237,26 @@ fn puppy_sweep_run(source,mech,asm_id,plan,desc,drives,samples,issues,hits,total
     }
     let duration=PATH_ONE;let enforce=1;let edited=0;
     let base=load64(totals+16);let original=load64(base+16);
+    let driver=0;
+    if !clip && cg_count(drives)==1 {driver=load64(cg_at(drives,0));}
+    if !clip && cg_count(drives)>1 {
+        // A reverse-driven output is nonlinear in crank angle. Replacing
+        // time with crank angle is only valid for a single command.
+        let cp=pc_first(j_get(original,"couplings"));
+        while cp {
+            if m_eq(j_string(cp,"type"),"four_bar") {
+                let i=0;
+                while i<cg_count(drives) {
+                    let id=load64(cg_at(drives,i));
+                    if m_eq(id,j_string(cp,"outputMateId")) || m_eq(id,j_string(cp,"couplerMateId")) {
+                        return puppy_path_unverified(plan,issues,"Use crank inputs for simultaneous four-bar drives","","");
+                    }
+                    i=i+1;
+                }
+            }
+            cp=load64(cp+24);
+        }
+    }
     if clip {
         if load64(totals) {enforce=load64(load64(totals)+24);}
         let problem=puppy_sweep_validate_clip(original,clip,enforce);
@@ -282,7 +303,7 @@ fn puppy_sweep_run(source,mech,asm_id,plan,desc,drives,samples,issues,hits,total
                 at=load64(drive+8)+puppy_path_scalar(load64(drive+16)-load64(drive+8),at);
             }else {at=at/100;}
         }
-        previous=puppy_sweep_frame(parent,data,mech,asm_id,plan,desc,at,load64(row+8),previous,issues,hits,totals,cache);
+        previous=puppy_sweep_frame(parent,data,mech,asm_id,plan,desc,at,load64(row+8),previous,issues,hits,totals,cache,driver);
         s=s+1;
     }
     puppy_sweep_free(previous);

@@ -27,15 +27,15 @@ fn veh_front(a,i,q,cmd,g) {
     store64(g+VG_STRUT_C,c);store64(g+VG_STRUT_S,veh_side(i,s));
     store64(g+VG_STROKE,f64_sub(f64_sub(tz,bz),h));
 
-    // Close the steering loop in 3D. A driven inboard crank and a steering
-    // arm share the same neutral offset. In the kingpin's transverse plane
-    // the tie-rod constraint is A*cos(delta)+B*sin(delta)=C. Use the root
-    // continuous with straight ahead. Both rod ends are spherical pivots.
+    // Close each side's four-bar in 3D. The shafts turn together, but
+    // independent crank and knuckle offsets give different road angles.
+    // In the kingpin plane the rigid tie imposes A cos(delta)+B sin(delta)=C.
     let ex=load64(a+VA_ROD);let ey=load64(a+VA_ROD+8);let ez=load64(a+VA_ROD+16);
     let cx=load64(a+VA_CRANK);let cy=load64(a+VA_CRANK+8);let cz=load64(a+VA_CRANK+16);
     let cc=f64_cos(cmd);let sc=veh_side(i,f64_sin(cmd));
-    let ix=f64_add(cx,veh_dif(ex,cc,ey,sc));let iy=f64_add(cy,veh_pair(ex,sc,ey,cc));
-    let iz=f64_add(cz,ez);
+    let ux=load64(a+VA_CRANK_ARM);let uy0=load64(a+VA_CRANK_ARM+8);
+    let ix=f64_add(cx,veh_dif(ux,cc,uy0,sc));let iy=f64_add(cy,veh_pair(ux,sc,uy0,cc));
+    let iz=f64_add(cz,load64(a+VA_CRANK_ARM+16));
     veh_put3(g+VG_INNER,ix,veh_side(i,iy),iz);
     let dx=f64_sub(x,ix);
     dy=f64_sub(f64_sub(y,f64_mul(s,ez)),iy);
@@ -43,15 +43,15 @@ fn veh_front(a,i,q,cmd,g) {
     let transverse=veh_pair(dy,c,dz,s);
     let A=veh_pair(dx,ex,transverse,ey);
     let B=veh_dif(transverse,ex,dx,ey);
-    let L2=f64_add(veh_norm_sq(f64_sub(x,cx),f64_sub(by,cy)),veh_sq(f64_sub(bz,cz)));
+    let L2=load64(a+VA_TIE_LENGTH2);
     let C=f64_mul(cad_f64_half(),f64_sub(f64_sub(L2,veh_norm_sq(ex,ey)),f64_add(veh_norm_sq(dx,dy),veh_sq(dz))));
     let den=veh_norm_sq(A,B);
     if !f64_gt(den,cad_f64_frac(1,1000000000)) {return 0;}
     let disc=f64_sub(den,veh_sq(C));
     if f64_lt(disc,0) {return 0;}
     let root=f64_sqrt(disc);
-    // Standard OpenCar trailing steering arms have B < 0 at trim.
-    if f64_gt(ex,0) {root=cad_f64_neg(root);}
+    // Keep the installed branch, even for an oblique tie rod.
+    if load64(a+VA_REVERSE_ROOT) {root=cad_f64_neg(root);}
     let ca=f64_div(veh_dif(A,C,B,root),den);
     let sa=f64_div(veh_pair(B,C,A,root),den);
     store64(g+VG_STEER_C,ca);store64(g+VG_STEER_S,veh_side(i,sa));
@@ -142,6 +142,8 @@ fn veh_front_jac(a,i,g,qd,sd,vel,bias) {
     let arm=veh_sub(g+VG_OUTER,ball);
     let denom=veh_dot(rod,veh_cross(t,arm));
     if f64_lt(cad_f64_abs(denom),cad_f64_frac(1,100000000)) {return 0;}
+    // Perpendicular lever arm of the tie force about the leaning kingpin.
+    store64(g+VC_STEER_ARM,f64_div(cad_f64_abs(denom),f64_sqrt(load64(a+VA_TIE_LENGTH2))));
     let pivot=veh_add(bq,veh_scale(veh_cross(x_axis,arm),tilt));
     let dq=cad_f64_neg(f64_div(veh_dot(rod,pivot),denom));
     let ds=f64_div(veh_dot(rod,inner),denom);
@@ -166,6 +168,8 @@ fn veh_front_jac(a,i,g,qd,sd,vel,bias) {
     m_copy(bias,veh_add(bacc,veh_add(veh_cross(g+VC_W_BIAS,hub),veh_cross(omega,veh_cross(omega,hub)))),24);
     return 1;
 }
+
+fn veh_steer_angle(g) {return f64_atan2(load64(g+VG_STEER_S),load64(g+VG_STEER_C));}
 
 fn veh_rear_jac(a,g,qd,vel,bias) {
     let one=cad_f64_one();let foot=g+VG_LOWER;

@@ -1,6 +1,8 @@
 import "clearance.flex";
+import "driver.flex";
+import "steering-sweep.flex";
+import "eps-report.flex";
 
-fn veh_number(o,name,x) {return j_add(o,name,puppy_mass_f64_json(x));}
 fn veh_wheel_report(v,i) {
     let a=veh_axle(v,i);let g=veh_corner(v,i);let s=load64(v+VE_STATE);
     let o=j_object();
@@ -78,9 +80,11 @@ fn veh_wheel_report(v,i) {
     veh_number(o,"rollingResistanceNm",load64(g+VC_ROLLING));
     veh_number(o,"jounceAccelMps2",load64(g+VC_QACC));
     veh_number(o,"angleRad",load64(s+VS_ROT+i*8));
-    veh_number(o,"steerDeg",veh_deg(f64_atan2(load64(g+VG_STEER_S),load64(g+VG_STEER_C))));
+    veh_number(o,"steerDeg",veh_deg(veh_steer_angle(g)));
     let camber=0;
     if i<2 {
+        veh_number(o,"steerGain",load64(g+VC_STEER_S));
+        veh_number(o,"steeringMomentArmMm",veh_mm(load64(g+VC_STEER_ARM)));
         let axis=veh_axis(i,g);
         camber=veh_side(i,cad_f64_neg(f64_atan2(load64(axis+16),f64_sqrt(veh_norm_sq(load64(axis),load64(axis+8))))));
     }
@@ -92,10 +96,41 @@ fn veh_wheel_report(v,i) {
     j_add(o,"contact",j_new(5,f64_gt(load64(g+VC_LOAD),0)));
     return o;
 }
+fn veh_drive_report(v,d) {
+    let o=j_object();let mode="manual";
+    if load64(d+VDR_SOURCE)==1 {mode="demo";}
+    if load64(d+VDR_SOURCE)==2 {mode="recorded";}
+    cg_j_text(o,"name","slalom");cg_j_text(o,"driver",mode);cg_j_text(o,"status",veh_course_status(d));
+    cg_j_int(o,"gatesCleared",load64(d+VDR_GATES));cg_j_int(o,"gateCount",VDR_COUNT);
+    cg_j_int(o,"hitCone",load64(d+VDR_HIT));cg_j_int(o,"stoppedMs",load64(d+VDR_STOP_US)/1000);
+    veh_number(o,"minConeClearanceM",load64(d+VDR_GAP));
+    veh_number(o,"distanceM",load64(d+VDR_DISTANCE));
+    veh_number(o,"groundSpeedKmh",f64_mul(load64(d+VDR_SPEED),cad_f64_frac(36,10)));
+    veh_number(o,"steeringWheelDeg",veh_deg(veh_handwheel(v)));
+    veh_number(o,"accelerator",cad_f64_frac(load64(d+VDR_GAS),1000));
+    veh_number(o,"brake",cad_f64_frac(load64(d+VDR_BRAKE),1000));
+    return o;
+}
+fn veh_course_report(v,d) {
+    let o=veh_drive_report(v,d);let gates=cg_json_array();let i=0;
+    while i<VDR_COUNT {
+        let g=j_object();cg_j_int(g,"xMm",veh_gate_x(i));cg_j_int(g,"yMm",veh_gate_y(i));
+        if i<load64(d+VDR_GATES) {cg_j_int(g,"clearedMs",load64(d+VDR_TIMES+i*8));}
+        cg_json_push(gates,g);i=i+1;
+    }
+    j_add(o,"gates",gates);cg_j_int(o,"stopCenterMm",VDR_END);
+    cg_j_int(o,"bodyLengthMm",2*VDR_LENGTH);cg_j_int(o,"bodyWidthMm",2*VDR_WIDTH);
+    veh_number(o,"peakSpeedKmh",f64_mul(load64(v+VE_MAX_BODY_SPEED),cad_f64_frac(36,10)));
+    veh_number(o,"peakAccelerationMps2",load64(d+VDR_PEAK_ACCEL));
+    veh_number(o,"peakDecelerationMps2",load64(d+VDR_PEAK_DECEL));
+    veh_number(o,"peakLateralMps2",load64(d+VDR_PEAK_LAT));
+    return o;
+}
 fn veh_sample(v) {
     let o=j_object();let s=load64(v+VE_STATE);
     let input=load64(v+VE_INPUT);
     cg_j_int(o,"timeMs",load64(v+VE_TIME_US)/1000);
+    if load64(v+VE_DRIVER) {j_add(o,"course",veh_drive_report(v,load64(v+VE_DRIVER)));}
     veh_number(o,"xM",load64(s+VS_POS));veh_number(o,"yM",load64(s+VS_POS+8));
     veh_number(o,"heaveMm",veh_mm(load64(s+VS_POS+16)));
     veh_number(o,"rollDeg",veh_deg(load64(s+VS_EULER)));
@@ -108,7 +143,10 @@ fn veh_sample(v) {
     veh_number(o,"verticalMps",load64(s+VS_VEL+16));
     veh_number(o,"longitudinalMps2",load64(acc));veh_number(o,"lateralMps2",load64(acc+8));
     veh_number(o,"verticalMps2",load64(v+VE_ACCEL+16));
-    veh_number(o,"steerCommandDeg",veh_deg(load64(input)));
+    if load64(v+VE_TORQUE_INPUT) {veh_number(o,"handTorqueNm",load64(input));}
+    else {veh_number(o,"steerCommandDeg",veh_deg(load64(input)));}
+    veh_number(o,"steeringWheelDeg",veh_deg(veh_handwheel(v)));
+    if load64(v+VE_EPS) {j_add(o,"eps",veh_eps_sample(v,s));}
     let crank=veh_crank(v,s);
     veh_number(o,"crankDeg",veh_deg(load64(crank)));
     veh_number(o,"crankRateDegPerSec",veh_deg(load64(crank+8)));
@@ -167,6 +205,7 @@ fn veh_results(v) {
     cg_j_int(o,"stepUs",load64(v+VE_STEP_US));
     let dof=14;let steer="prescribed";
     if load64(v+VE_GEAR_I) {dof=dof+1;steer="compliant";}
+    if load64(v+VE_EPS) {dof=dof+1+load64(v+VE_TORQUE_INPUT);}
     if load64(veh_axle(v,0)+VA_LEVER_I) {dof=dof+2;}
     if load64(veh_axle(v,2)+VA_LEVER_I) {dof=dof+2;}
     let brake="regularized";if load64(v+VE_LOCKING) {brake="locking";}
@@ -181,6 +220,7 @@ fn veh_results(v) {
     cg_j_text(o,"parameterSource",j_string(profile,"parameterSource"));
     let total=load64(v+VE_MASS);let i=0;let corners=j_object();let count=0;
     let warnings=j_array();
+    if load64(v+VE_EPS) {j_add(o,"eps",veh_eps_report(v,warnings));}
     while i<4 {
         let a=veh_axle(v,i);let g=veh_corner(v,i);let p=j_object();
         total=f64_add(total,load64(a+VA_MASS));
@@ -369,6 +409,8 @@ fn veh_pose_report(v,rows,result) {
         if load64(veh_axle(v,i)+VA_LEVER_I) {veh_joint(joints,i,"stabilizerLever",load64(s+VS_BAR+i*8),1);}
         i=i+1;
     }
+    if load64(v+VE_EPS) {veh_joint(joints,-1,"assistedColumn",load64(s+VS_COLUMN),1);}
+    if load64(v+VE_TORQUE_INPUT) {veh_joint(joints,-1,"handwheel",load64(s+VS_HAND),1);}
     j_add(result,"joints",joints);return 1;
 }
 
@@ -377,14 +419,27 @@ fn veh_run(project,req,clip,ms) {
     if !project || cad_project_is_studio(project) || !m_eq(j_string(cad_project_item(project),"type"),"assembly") {
         return puppy_live_err("Vehicle dynamics requires an assembly");
     }
-    cg_begin();
+    // Resolving every installed hardpoint uses the same pose graph as
+    // the other assembly reports, including the selected mesh budget.
+    puppy_assembly_report_begin(cad_project_item(project));
     let data=j_get(cad_project_item(project),"data");
+    let sweep=j_get(req,"steeringSweep");
+    if sweep && j_kind(sweep)!=5 {return puppy_live_err("steeringSweep must be a boolean");}
+    let course=j_get(req,"course");let controls=j_get(req,"controls");
+    if controls && !course {return puppy_live_err("controls require a course");}
+    if course {
+        if !m_eq(j_string(req,"course"),"slalom") {return puppy_live_err("Unknown vehicle course, expected slalom");}
+        if clip || j_get(req,"study") || j_get(req,"inputs") || j_get(req,"road") || j_get(req,"speedKmh") {
+            return puppy_live_err("A course starts from rest on a flat road and uses controls instead of a study or inputs");
+        }
+    }
     if j_get(req,"study") {
         let name=j_string(req,"study");clip=puppy_motion_find_clip(data,name);
         if !m_len(name) || !veh_is_clip(clip) {return puppy_live_err("Unknown vehicle study");}
     }
     if ms<0 {
         let dur=1000;
+        if course {dur=60000;}
         if clip {
             dur=veh_size(clip,0,"durationMs",-1,1,60000);
             if dur<1 {return puppy_live_err("Vehicle study must last 1..60000 ms");}
@@ -394,11 +449,18 @@ fn veh_run(project,req,clip,ms) {
     let interval=veh_size(req,0,"sampleMs",0,0,60000);
     if cg_error {return puppy_live_err(cg_error);}
     if ms<0 || ms>60000 {return puppy_live_err("Expected vehicle duration in 0..60000 ms");}
+    if course && (ms%VDR_PERIOD || interval%VDR_PERIOD) {return puppy_live_err("Course durationMs and sampleMs must be multiples of 10 ms");}
     if interval && ms>interval*600 {return puppy_live_err("At most 601 vehicle samples per request, increase sampleMs");}
     let v=veh_create(data,j_get(clip,"vehicle"),req);
     if !v {return puppy_live_err(cg_error);}
     let rows=pc_assembly_poses(data);
     if !veh_bind(v,data,rows) {return puppy_live_err(cg_error);}
+    let driver=0;
+    if course {
+        let source=1;if controls {source=2;}
+        driver=veh_drive_new(v,source,controls);
+        if !driver {return puppy_live_err(cg_error);}
+    }
     let pairs=0;let bodies=0;
     if j_get(req,"clearancePairs") {
         pairs=veh_pairs(v,rows,j_get(req,"clearancePairs"));if !pairs {return puppy_live_err(cg_error);}
@@ -408,7 +470,10 @@ fn veh_run(project,req,clip,ms) {
     let samples=cg_json_array();let t=0;if !interval {t=ms;}
     let done=0;
     while !done {
-        if !veh_advance(v,t) || (pairs && !veh_pair_sample(v,pairs,t)) {
+        let advanced=0;
+        if driver {advanced=veh_drive_advance(v,t);}
+        else {advanced=veh_advance(v,t);}
+        if !advanced || (pairs && !veh_pair_sample(v,pairs,load64(v+VE_TIME_US)/1000)) {
             puppy_mrc_free_bodies(bodies);return puppy_live_err(cg_error);
         }
         if interval {
@@ -416,10 +481,13 @@ fn veh_run(project,req,clip,ms) {
             if pairs {veh_pair_state(state,pairs);}
             cg_json_push(samples,state);
         }
-        done=t==ms;t=t+interval;if t>ms {t=ms;}
+        done=t==ms || (driver && load64(driver+VDR_STATUS));
+        t=t+interval;if t>ms {t=ms;}
     }
     puppy_mrc_free_bodies(bodies);
     let result=veh_results(v);
+    if j_value(sweep) && !veh_steering_sweep(v,result) {return puppy_live_err(cg_error);}
+    if driver {j_add(result,"course",veh_course_report(v,driver));}
     if pairs {
         veh_pair_state(j_get(result,"state"),pairs);
         veh_pair_report(result,pairs);

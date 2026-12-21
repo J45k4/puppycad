@@ -1,10 +1,9 @@
-import "swept-bounds.flex";
+import "swept-bars.flex";
 // Sweep rigid triangle meshes along a chain of joint motions. Fractions use
 // 1e8 units per interval, angles use microdegrees and coordinates use nm.
 // A segment is split at every keyframe, so each input is monotone. Each step
 // stores the next (parent) step, a displacement or a pivot, its world axis,
 // a signed rotation and the easing interval. Shared tails are rigid motion.
-global PATH_ONE=100000000;
 global PATH_TOL=50000;
 global PATH_MAX_PROBES=8192;
 
@@ -15,12 +14,9 @@ fn puppy_path_op(parent,vec,axis,angle,easing) {
     return op;
 }
 
-fn puppy_path_scalar(delta,u) {
-    return delta/PATH_ONE*u+(delta%PATH_ONE)*u/PATH_ONE;
-}
-
 fn puppy_path_ease(u,curve) {
     if !curve || !u || u==PATH_ONE {return u;}
+    if load64(curve+16) {return puppy_path_bar_ease(puppy_path_ease(u,load64(curve)),load64(curve+16));}
     // Normalized change of s(x) = 3x^2 - 2x^3 on [a,b]. Factoring
     // out (b-a) also handles very short subintervals near a flat endpoint.
     let a=load64(curve);let b=load64(curve+8);let x=a+puppy_path_scalar(b-a,u);
@@ -89,7 +85,8 @@ fn puppy_path_body(body,chain) {
     let op=chain;let speed=0;let shift=0;
     while op {
         let v=load64(op+8);let axis=load64(op+16);
-        let factor=1;if load64(op+32) {factor=2;}
+        let factor=1;let curve=load64(op+32);
+        if curve {factor=2;if load64(curve+16) {factor=load64(curve+8);}}
         let length=0;let k=0;
         if !axis {
             length=puppy_path_length(load64(v),load64(v+8),load64(v+16));
@@ -175,7 +172,8 @@ fn puppy_path_same(a,b) {
     while p!=q {
         if !p || !q || load64(p+24)!=load64(q+24) {return 0;}
         let u=load64(p+32);let v=load64(q+32);
-        if u!=v && (!u || !v || load64(u)!=load64(v) || load64(u+8)!=load64(v+8)) {return 0;}
+        if u!=v && (!u || !v || load64(u+16) || load64(v+16)
+            || load64(u)!=load64(v) || load64(u+8)!=load64(v+8)) {return 0;}
         let offset=8;
         while offset<=16 {
             let x=load64(p+offset);let y=load64(q+offset);
@@ -469,8 +467,7 @@ fn puppy_path_midpoint(a,b,lo,hi,limit,evidence,safe_out) {
     return 2;
 }
 
-fn puppy_path_search(a,b,lo,hi,limit,evidence) {
-    if !load64(a+8) && load64(b+8) {return puppy_path_search(b,a,lo,hi,limit,evidence);}
+fn puppy_path_probe(a,b,lo,hi,limit,evidence) {
     if load64(evidence+16)>=PATH_MAX_PROBES || hi-lo<2 {return -1;}
     let safe_ptr=m_take(8);store64(safe_ptr,0);
     let mark=m_mark();
@@ -481,11 +478,38 @@ fn puppy_path_search(a,b,lo,hi,limit,evidence) {
     let mid=(lo+hi)/2;
     let left_hi=mid-safe;let right_lo=mid+safe;
     if left_hi>lo {
-        result=puppy_path_search(a,b,lo,left_hi,limit,evidence);
+        result=puppy_path_probe(a,b,lo,left_hi,limit,evidence);
         if result {return result;}
     }
     if right_lo<hi {
-        return puppy_path_search(a,b,right_lo,hi,limit,evidence);
+        return puppy_path_probe(a,b,right_lo,hi,limit,evidence);
+    }
+    return 0;
+}
+
+// Two geared shafts can turn many revolutions between keyframes. A single
+// probe budget for that entire move can run out even with well separated
+// flanks. Partition the original time domain, preserving the easing, the
+// unwrapped angles and the absolute witness time. Bound total work and
+// propagate the first collision or inconclusive span without skipping it.
+fn puppy_path_search(a,b,lo,hi,limit,evidence) {
+    let p=load64(a+8);let q=load64(b+8);
+    if !p && q {return puppy_path_probe(b,a,lo,hi,limit,evidence);}
+    if !p || !q || load64(p) || load64(q) || !load64(p+16) || !load64(q+16) {
+        return puppy_path_probe(a,b,lo,hi,limit,evidence);
+    }
+    let angle=cg_abs(load64(p+24));let other=cg_abs(load64(q+24));
+    if other>angle {angle=other;}
+    let spans=puppy_limit(1+(angle-1)/1440000000,1,8);
+    if spans==1 {return puppy_path_probe(a,b,lo,hi,limit,evidence);}
+    let start=lo;let i=1;let total=load64(evidence+16);
+    while i<=spans {
+        let end=lo+(hi-lo)*i/spans;
+        store64(evidence+16,0);
+        let result=puppy_path_probe(a,b,start,end,limit,evidence);
+        total=total+load64(evidence+16);store64(evidence+16,total);
+        if result {return result;}
+        start=end;i=i+1;
     }
     return 0;
 }
@@ -522,14 +546,19 @@ fn puppy_path_distance(m) {
 
 // A geared follower inherits the driver's time curve, even across a train
 // of gears. When both are keyed, equal endpoint angles alone are insufficient.
-fn puppy_path_drive_curve(data,id,track,clip,from,to) {
+fn puppy_path_drive_curve(data,right,id,track,clip,from,to) {
     let curve=puppy_path_curve(track,from,to);
+    let follower=0;let driven=id;
     let couplings=j_get(data,"couplings");let remaining=cg_j_count(couplings);
     while remaining>=0 {
         let cp=pc_first(couplings);let parent=0;
         while cp {
-            if m_eq(j_string(cp,"type"),"four_bar") && puppy_mrc_coupling_uses_mate(cp,id) {
-                return cg_fail("Cannot bound a closed four-bar trajectory");
+            if m_eq(j_string(cp,"type"),"four_bar") && puppy_mrc_coupling_uses_mate(cp,id)
+                && !m_eq(j_string(cp,"inputMateId"),id) {
+                if parent || follower || track || !m_eq(id,driven) {
+                    return cg_fail("Cannot bound a chained or independently keyed four-bar follower");
+                }
+                follower=cp;parent=j_string(cp,"inputMateId");
             }
             if m_eq(j_string(cp,"type"),"gear") && m_eq(j_string(cp,"slaveMateId"),id) {
                 if parent {return cg_fail("Multiple drivers for the same gear");}
@@ -537,7 +566,10 @@ fn puppy_path_drive_curve(data,id,track,clip,from,to) {
             }
             cp=load64(cp+24);
         }
-        if !parent || !clip {return curve;}
+        if !parent {
+            if follower {return puppy_path_bar_curve(data,right,follower,driven,curve);}
+            return curve;
+        }
         id=parent;remaining=remaining-1;
         let driver=puppy_path_track(clip,pc_find(j_get(data,"mates"),id));
         if driver {
@@ -560,8 +592,23 @@ fn puppy_path_joint_step(left,right,m0,m1,poses,clip,from,to) {
     }else {distance=puppy_path_distance(m1)-puppy_path_distance(m0);}
     let key=pc_first(j_get(track,"keyframes"));
     let positional=j_get(key,"position") || j_get(key,"rotation");
-    if !angle && !distance && !positional {return 0;}
-    let curve=puppy_path_drive_curve(left,id,track,clip,from,to);
+    if !angle && !distance && !positional {
+        // A rocker can reverse and finish at the same angle. Do not lose
+        // such a motion by treating equal endpoints as a stationary part.
+        let cp=pc_first(j_get(left,"couplings"));
+        while cp {
+            if m_eq(j_string(cp,"type"),"four_bar") && (m_eq(j_string(cp,"outputMateId"),id)
+                || m_eq(j_string(cp,"couplerMateId"),id)) {
+                let input=j_string(cp,"inputMateId");
+                if puppy_couplings_get_deg_nm(left,input)!=puppy_couplings_get_deg_nm(right,input) {
+                    return cg_fail("Cannot bound a four-bar follower with coincident endpoints");
+                }
+            }
+            cp=load64(cp+24);
+        }
+        return 0;
+    }
+    let curve=puppy_path_drive_curve(left,right,id,track,clip,from,to);
     if cg_error {return 0;}
     let ref=j_get(m0,"a");let owner=j_string(ref,"instanceId");let parent=ca_identity();
     if m_len(owner) {
@@ -620,7 +667,7 @@ fn puppy_path_pose_matches(start,finish,chain) {
 // Construct a linked motion chain for every occurrence. The underlying
 // solver supplies both anchors. A reversed, cyclic or otherwise unsupported
 // mechanism must not silently pass as a straight chord between its anchors.
-fn puppy_path_build(bodies,left,right,p0,p1,clip,from,to) {
+fn puppy_path_build(bodies,left,right,p0,p1,clip,from,to,driver,interval) {
     let n=cg_count(bodies);let parents=m_take(n*8);let changes=m_take(n*8);
     let i=0;
     while i<n {store64(parents+i*8,-1);store64(changes+i*8,0);i=i+1;}
@@ -632,6 +679,10 @@ fn puppy_path_build(bodies,left,right,p0,p1,clip,from,to) {
             let par=puppy_geo_index(bodies,j_string(j_get(a,"a"),"instanceId"));
             let step=puppy_path_joint_step(left,right,a,b,p0,clip,from,to);
             if cg_error {return 0;}
+            // A sweep commanded from the output rocker traverses the same
+            // locus as an input sweep, at a different rate. Report the
+            // actual commanded angle at a collision, including back-drive.
+            if driver && step && m_eq(j_string(a,"id"),driver) {store64(interval+16,load64(step+32));}
             if step || !load64(changes+child*8) {
                 store64(parents+child*8,par);store64(changes+child*8,step);
             }
@@ -673,12 +724,16 @@ fn puppy_path_build(bodies,left,right,p0,p1,clip,from,to) {
     return paths;
 }
 
-// A descriptor names the command and its unit. Fractions always refer to
-// this interval, including when a clip has several keyframe intervals.
+// Interval descriptors hold the command's response curve in their third
+// slot. Clip times and single-frame labels are already in command units.
+fn puppy_path_value(desc,from,to,u) {
+    if m_eq(load64(desc+8),"ms") {return from*1000000+puppy_path_scalar((to-from)*1000000,u);}
+    return from+puppy_path_scalar(to-from,puppy_path_ease(u,load64(desc+16)));
+}
+
 fn puppy_path_label(desc,from,to,u) {
-    let v=from+puppy_path_scalar(to-from,u);
-    let at=j_encode(cg_json_number(v));
-    if m_eq(load64(desc+8),"ms") {at=m_cat(j_encode(cg_json_number(from*1000000+puppy_path_scalar((to-from)*1000000,u))),"ms");}
+    let at=j_encode(cg_json_number(puppy_path_value(desc,from,to,u)));
+    if m_eq(load64(desc+8),"ms") {at=m_cat(at,"ms");}
     return m_cat(load64(desc),m_cat("@",at));
 }
 
@@ -739,8 +794,7 @@ fn puppy_path_check_pair(plan,world_a,world_b,key,desc,from,to,issues,hits) {
         issue=puppy_geo_gap_issue(load64(a),load64(b),label,issues,load64(evidence+8),minimum,stack);
         store8(key,load8(key)|GEO_SMALL_GAP);
     }
-    let field=load64(desc+8);let value=from+puppy_path_scalar(to-from,u);
-    if m_eq(field,"ms") {value=from*1000000+puppy_path_scalar((to-from)*1000000,u);}
+    let field=load64(desc+8);let value=puppy_path_value(desc,from,to,u);
     j_add(issue,"betweenSamples",j_new(5,1));j_add(issue,field,cg_json_number(value));
     if collision {
         let row=load64(hits+40);
@@ -749,9 +803,10 @@ fn puppy_path_check_pair(plan,world_a,world_b,key,desc,from,to,issues,hits) {
     return issue;
 }
 
-fn puppy_path_check(plan,bodies,left,right,p0,p1,desc,from,to,issues,hits,product) {
+fn puppy_path_check(plan,bodies,left,right,p0,p1,command,from,to,issues,hits,product,driver) {
     cg_begin();
-    let paths=puppy_path_build(bodies,left,right,p0,p1,load64(desc+16),from,to);
+    let desc=cg_v(load64(command),load64(command+8),0);
+    let paths=puppy_path_build(bodies,left,right,p0,p1,load64(command+16),from,to,driver,desc);
     if !paths || cg_error {
         let reason=cg_error;if !reason {reason="Cannot bound motion";}
         cg_begin();

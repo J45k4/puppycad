@@ -9,6 +9,25 @@ fn board_project() {
     return doc;
 }
 
+fn test_wire_pins_keeps_sheets_separate() {
+    let doc=board_project();
+    let detail=tc_json("{\"id\":\"detail\",\"name\":\"Detail\",\"mode\":\"editable\",\"placements\":[],\"connections\":[]}");
+    j_add(tc_get(doc,"electrical/sheets"),0,detail);
+    let path=tc_convert("--pack",tc_write(tc_path("sheets.json"),j_encode(doc)),tc_path("sheets.pcad"));
+    let ops=tc_json("[{\"op\":\"add_component\",\"reference\":\"R2\",\"pin_count\":2},{\"op\":\"add_component\",\"reference\":\"R3\",\"pin_count\":2},{\"op\":\"place_symbol\",\"sheet\":\"detail\",\"component\":\"R2\",\"x\":260,\"y\":180}]");
+    let wire="{\"op\":\"wire_pins\",\"sheet\":\"detail\",\"fromComponent\":\"R2\",\"fromPin\":\"1\",\"toComponent\":\"R3\",\"toPin\":\"2\"}";
+    j_add(ops,0,tc_json(wire));j_add(ops,0,tc_json(wire));
+    tc_run(ft_vec_push(tc_project(path,"apply"),j_encode(ops)),0);
+    let saved=tc_document(path);
+    tc_expect(tc_get(saved,"electrical/sheets/0"),tc_get(doc,"electrical/sheets/0"),"main sheet unchanged");
+    let sheet=tc_get(saved,"electrical/sheets/1");
+    ft_eq(cg_j_count(j_get(sheet,"placements")),2,"only the wire endpoints belong on the detail sheet");
+    tc_fields(tc_get(sheet,"placements/0"),"{\"x\":260,\"y\":180}");
+    ft_eq(cg_j_count(j_get(sheet,"connections")),1,"rewiring adds no duplicate link");
+    ft_str_eq(j_string(tc_get(sheet,"connections/0/ends/1"),"symbol_id"),j_string(tc_get(sheet,"placements/1"),"id"),"missing endpoint placed");
+    return 0;
+}
+
 fn test_board_netlist_exports() {
     let doc=board_project();let src=tc_write(tc_path("netlist.json"),j_encode(doc));
     let binary=tc_convert("--pack",src,tc_path("netlist.pcad"));

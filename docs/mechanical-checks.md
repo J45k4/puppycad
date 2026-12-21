@@ -259,6 +259,19 @@ parent parts, gear ratios and linear or smooth keyframe timing. For example,
 a sliding pane follows the rotating door. A full-turn wheel is checked even
 when its start and end poses coincide.
 
+For a planar `four_bar` the search solves the moving pins at intermediate
+crank angles. It checks that the selected branch stays closed and that the
+rocker and input-relative coupler move monotonically. A single rotation
+requirement can also drive the output rocker. In this case collision
+evidence reports the angle of that rocker. For animations or simultaneous
+drives, command the input crank or its driving gear. Leave the followers
+unkeyed. This covers OpenCar's two synchronized cranks and tie rods.
+
+The conservative bounds can reject real mechanisms. A toggle, reversal,
+angle wrap, unsupported follower chain or insufficient bound produces
+`sweep_unverified`. A smaller monotone sector can be useful for diagnosis.
+Clear endpoints alone cannot prove the path between them.
+
 - `sweepSamples` counts solved nominal poses including extra keys.
   `sweepIntervals` counts paths between anchors. `sweepProbes` counts
   additional adaptive probes, which can be different for every pair.
@@ -280,9 +293,14 @@ The search prunes intervals using mesh distance and upper bounds on vertex
 travel. It subdivides uncertain intervals down to 0.025 mm of remaining
 relative travel for overlap and 0.0005 mm for clearance. The collision
 test uses a 0.05 mm overlap tolerance. A pair has a budget of 8,192
-adaptive probes per interval. Accuracy also depends on the tessellation
+adaptive probes per interval. For two independent single-axis spins
+where either shaft travels more than four turns, the checker divides
+the original time interval into up to eight equal spans, one per four
+turns rounded up. Each span gets the same budget. The checker preserves
+the original easing and witness time and counts probes across all spans.
+A failed or unresolved span still fails the check. Accuracy also depends on the tessellation
 and pose solver. Small features and near-threshold events can be missed.
 This is a numerical check of the specified trajectories. It does not
 explore every combination of joint positions. Cable reach and bend checks
-still use solved poses. Closed four-bar trajectories and physics simulations
-need separate verification. No result validates physical safety.
+still use solved poses. Physics simulations need separate verification.
+No result validates physical safety.

@@ -1,7 +1,7 @@
 // Native assembly Motion & Animation system: keyframe clips, joint limits,
 // live timeline playback/scrubbing, and full-motion collision sweeps.
 
-import "vehicle/dashboard.flex";
+import "vehicle/drive-panel.flex";
 
 global puppy_motion_open=0;
 global puppy_motion_playing=0;
@@ -44,6 +44,7 @@ global puppy_motion_fast_sim=0;
 global puppy_motion_fast_sim_clip_idx=-1;
 
 fn puppy_motion_fast_clear() {
+    veh_drive_gpu_close();
     veh_preview_close();
     if puppy_motion_fast_sim {puppy_phys_close(puppy_motion_fast_sim);puppy_motion_fast_sim=0;}
     puppy_motion_fast_sim_clip_idx=-1;
@@ -84,6 +85,7 @@ fn puppy_motion_panel_rect(out) {
     let pw=w-lx;let ph=216;
     if h<420 {ph=puppy_limit(h-200,130,216);}
     if veh_view {ph=puppy_limit(h-80,130,216);}
+    if veh_driving {ph=140;}
     store64(out,lx);store64(out+8,h-ph);store64(out+16,pw);store64(out+24,ph);
     return (pw>320 || (veh_view && pw>=320)) && ph>=130;
 }
@@ -581,6 +583,7 @@ fn puppy_motion_upload_motion(project,new_poses,v,maps) {
 }
 
 fn puppy_motion_apply_preview(project) {
+    if veh_driving {return veh_drive_preview(project);}
     let clip=puppy_motion_active_clip(project);
     if !clip {return 0;}
     let dur=puppy_motion_num_ms(clip,"durationMs");
@@ -1108,6 +1111,10 @@ fn puppy_motion_panel_draw(pw_px,ph_px) {
     let px=load64(r);let py=load64(r+8);let pw=load64(r+16);let ph=load64(r+24);
     let window=load64(puppy_device);let w=gui_width(window);let h=gui_height(window);
     let rgb=puppy_ui_framebuffer(pw*ph*4);if !rgb {return 0;}
+    if veh_driving {
+        veh_drive_panel(rgb,pw,ph);
+        return puppy_motion_blit(rgb,pw,ph,px,py,pw_px,ph_px,w,h);
+    }
 
     let data=j_get(cad_project_item(project),"data");
     let clip=puppy_motion_active_clip(project);
@@ -1412,6 +1419,7 @@ fn puppy_motion_event(event) {
     let r=m_take(32);if !puppy_motion_panel_rect(r) {return 0;}
     let px=load64(r);let py=load64(r+8);let pw=load64(r+16);let ph=load64(r+24);
 
+    if veh_driving {return veh_drive_pointer(event,r);}
     if veh_is_clip(puppy_motion_active_clip(project)) {return veh_panel_event(project,event,r);}
     if puppy_motion_scrubbing {
         if kind==GUI_MOUSE_MOVE {
@@ -1534,6 +1542,7 @@ fn puppy_motion_event(event) {
 fn puppy_motion_tick() {
     if !puppy_motion_open || !puppy_motion_playing {return 0;}
     let project=puppy_project_ro();
+    if veh_driving {return veh_drive_tick(project);}
     if !puppy_motion_available(project) {puppy_motion_playing=0;return 0;}
     let clip=puppy_motion_active_clip(project);
     if !clip {puppy_motion_playing=0;return 0;}

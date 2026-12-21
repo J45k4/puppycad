@@ -73,14 +73,14 @@
     {
       "id": "steering.left", "type": "rotation",
       "drive": "SteeringKnuckle_Left", "target": "Tire_FrontLeft",
-      "axis": "Z", "pivotMm": [1310, 716, 225], "rangeDeg": [-32, 32], "maxStepDeg": 4,
+      "axis": "Z", "pivotMm": [1310, 716, 225], "rangeDeg": [-24.63681, 32], "maxStepDeg": 4,
       "movesWith": ["SteeringKnuckle_Left", "Rim_FrontLeft", "Hub_FrontLeft", "FrontCaliper_Left"],
       "stationary": ["CabinFloorDeck", "Tire_RearLeft", "Tire_RearRight"]
     },
     {
       "id": "steering.right", "type": "rotation",
-      "drive": "SteeringKnuckle_Left", "target": "Tire_FrontRight",
-      "axis": "Z", "pivotMm": [1310, -716, 225], "rangeDeg": [-32, 32], "maxStepDeg": 4,
+      "drive": "SteeringKnuckle_Right", "target": "Tire_FrontRight",
+      "axis": "Z", "pivotMm": [1310, -716, 225], "rangeDeg": [-32, 24.63681], "maxStepDeg": 4,
       "movesWith": ["SteeringKnuckle_Right", "Rim_FrontRight", "Hub_FrontRight", "FrontCaliper_Right"],
       "stationary": ["CabinFloorDeck", "Tire_RearLeft", "Tire_RearRight"]
     },

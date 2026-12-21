@@ -22,6 +22,15 @@ fn veh_locate(pose,from,q) {
 fn veh_turn(roll,pitch,yaw,pivot) {return veh_map(veh_rotation(roll,pitch,yaw),pivot,pivot);}
 fn veh_translation(p) {let pose=ca_identity();m_copy(pose+72,veh_nm3(p),24);return pose;}
 
+// Rotate the full spoke and rim assembly about the installed column,
+// independently of the crank lag. Keep the hub at its exact rest datum.
+fn veh_handwheel_map(frame,angle) {
+    if !angle {return ca_identity();}
+    let spin=veh_turn(0,0,angle,veh_xyz(0,0,0));
+    let delta=ca_product(ca_product(frame,spin),ca_inverse(frame));
+    return veh_locate(delta,veh_point_m(frame+72),frame+72);
+}
+
 fn veh_axial(upper,top,height,stroke) {
     let R=veh_rotation(0,0,0);
     store64(R+64,cad_f64_max(cad_f64_frac(1,100),veh_one_minus(f64_div(stroke,height))));
@@ -31,7 +40,7 @@ fn veh_axial(upper,top,height,stroke) {
 fn veh_map_front(v,a,i,g,table,arm,lean) {
     let pivot=veh_mirror(i,a+VA_PIVOT);let ball=veh_mirror(i,a+VA_LOWER);
     let cmd=load64(veh_crank(v,load64(v+VE_STATE)));
-    let steer=f64_atan2(load64(g+VG_STEER_S),load64(g+VG_STEER_C));
+    let steer=veh_steer_angle(g);
     store64(table+VR_ARM*8,veh_turn(arm,0,0,pivot));
     let lower=veh_map(veh_rotation(lean,0,0),ball,g+VG_LOWER);
     store64(table+VR_LOWER*8,lower);
@@ -40,8 +49,19 @@ fn veh_map_front(v,a,i,g,table,arm,lean) {
     let angle=load64(load64(v+VE_STATE)+VS_ROT+i*8);
     store64(table+VR_WHEEL*8,ca_product(upright,veh_turn(0,angle,0,veh_mirror(i,a+VA_X))));
     store64(table+VR_CRANK*8,veh_turn(0,0,cmd,veh_mirror(i,a+VA_CRANK)));
-    let inner=veh_mirror(i,veh_add(a+VA_CRANK,a+VA_ROD));
-    let axis=veh_mirror(i,veh_sub(a+VA_LOWER,a+VA_CRANK));
+    if !i && load64(v+VE_HANDWHEEL) {
+        store64(table+VR_HANDWHEEL*8,veh_handwheel_map(load64(v+VE_HANDWHEEL),veh_handwheel(v)));
+    }
+    if !i && load64(v+VE_EPS_COLUMN) {
+        let hand=veh_handwheel(v);let shaft=hand;
+        if load64(v+VE_EPS) {shaft=load64(load64(v+VE_STATE)+VS_COLUMN);}
+        let rotor=f64_mul(load64(v+VE_EPS_RATIO),shaft);
+        store64(table+VR_EPS_INPUT*8,veh_handwheel_map(load64(v+VE_EPS_INPUT),hand));
+        store64(table+VR_EPS_COLUMN*8,veh_handwheel_map(load64(v+VE_EPS_COLUMN),shaft));
+        store64(table+VR_EPS_ROTOR*8,veh_handwheel_map(load64(v+VE_EPS_ROTOR),rotor));
+    }
+    let inner=veh_mirror(i,veh_add(a+VA_CRANK,a+VA_CRANK_ARM));
+    let axis=veh_mirror(i,a+VA_TIE);
     let R=veh_align(axis,veh_sub(g+VG_OUTER,g+VG_INNER));if !R {return 0;}
     store64(table+VR_TIE*8,veh_map(R,inner,g+VG_INNER));
     return 1;

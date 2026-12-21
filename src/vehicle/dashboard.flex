@@ -1,4 +1,4 @@
-import "platforms.flex";
+import "course-mesh.flex";
 
 fn veh_label(rgb,w,h,x,y,text,right,tone) {
     return puppy_ui_tinted_text(rgb,w,h,x,y,text,right,puppy_toolbar_font,tone);
@@ -84,7 +84,7 @@ fn veh_card(project,rgb,w,h,x,span,i,mx,my) {
         let end=right;if manual {end=right-105;if short {end=right-64;}}
         if end-left>=65 {veh_label(rgb,w,h,left,167,road,end,206);}
         if !manual && span>=283 {
-            let text=m_cat("Steer  ",m_cat(veh_format(veh_deg(f64_atan2(load64(g+VG_STEER_S),load64(g+VG_STEER_C))),2),"°"));
+            let text=m_cat("Steer  ",m_cat(veh_format(veh_deg(veh_steer_angle(g)),2),"°"));
             if i>=2 {text=m_cat("Arm  ",m_cat(veh_format(veh_deg(f64_atan2(load64(g+VG_ARM_S),load64(g+VG_ARM_C))),2),"°"));}
             if i>=2 && load64(a+VA_LEVER_I) {text=m_cat("Bar  ",m_cat(veh_format(veh_deg(load64(g+VC_BAR_ANGLE)),2),"°"));}
             if load64(v+VE_MU_WIDTH) || (!load64(v+VE_STEER_INPUT) && f64_gt(load64(g+VC_BRAKE_CAP),0)) {
@@ -200,7 +200,44 @@ fn veh_timeline_events(rgb,w,h,duration) {
     }
     return 1;
 }
+fn veh_eps_strip(rgb,w,h,x,y,end,v) {
+    let s=load64(v+VE_STATE);let status=load64(v+VE_EPS_STATUS);
+    if x+70>end {return x;}
+    if status {
+        let label="EPS off";
+        if status==EP_POWER {label="EPS cut";}
+        if status==EP_SENSOR {label="Sensor";}
+        if status==EP_LOW {label="Low V";}
+        if status==EP_OVERCURRENT {label="Trip";}
+        puppy_ui_text_rgb(rgb,w,h,x,y,label,end,puppy_toolbar_font,255,170,102);
+    }else if load64(v+VE_EPS_FLAGS)&4 {
+        puppy_ui_text_rgb(rgb,w,h,x,y,"EPS hot",end,puppy_toolbar_font,255,170,102);
+    }else {puppy_ui_text_rgb(rgb,w,h,x,y,"EPS on",end,puppy_toolbar_font,142,221,202);}
+    x=x+72;
+    if x+136<=end {
+        veh_label(rgb,w,h,x,y,m_cat("Driver  ",m_cat(veh_format(load64(v+VE_EPS_HAND),1)," N·m")),end,236);
+        x=x+138;
+    }
+    if x+134<=end {
+        veh_label(rgb,w,h,x,y,m_cat("Assist  ",m_cat(veh_format(load64(v+VE_EPS_ASSIST),1)," N·m")),end,236);
+        x=x+136;
+    }
+    if x+113<=end {
+        veh_label(rgb,w,h,x,y,m_cat("Motor  ",m_cat(veh_format(load64(s+VS_CURRENT),1)," A")),end,209);
+        x=x+117;
+    }
+    if x+93<=end {
+        veh_label(rgb,w,h,x,y,m_cat("Bus  ",m_cat(veh_format(load64(v+VE_EPS_BUS_W),0)," W")),end,209);
+        x=x+99;
+    }
+    if x+86<=end {
+        veh_label(rgb,w,h,x,y,m_cat(veh_format(load64(s+VS_WINDING),1)," °C"),end,209);
+        x=x+91;
+    }
+    return x;
+}
 fn veh_panel_steer(rgb,w,h,x,v,s) {
+    if load64(v+VE_EPS) {return veh_eps_strip(rgb,w,h,x,26,w-37,v);}
     let target=veh_deg(load64(load64(v+VE_INPUT)));
     let angle=veh_deg(load64(veh_crank(v,s)));
     let demand=m_cat("Input  ",m_cat(veh_format(target,1),"°"));
@@ -212,6 +249,13 @@ fn veh_panel_steer(rgb,w,h,x,v,s) {
         x=x+224;
         if x+147<w {
             veh_label(rgb,w,h,x,26,torque,x+100,212);x=x+105;
+        }
+        if x+230<w {
+            let left=veh_deg(veh_steer_angle(veh_corner(v,0)));
+            let right=veh_deg(veh_steer_angle(veh_corner(v,1)));
+            let fl=m_cat("FL ",m_cat(veh_format(left,1),"°"));
+            let fr=m_cat("FR ",m_cat(veh_format(right,1),"°"));
+            veh_label(rgb,w,h,x,26,m_cat(fl,m_cat("    ",fr)),x+185,223);x=x+190;
         }
     }
     return x;

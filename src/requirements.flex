@@ -768,7 +768,7 @@ fn puppy_req_motion(project,original,bodies,initial,cache,rule,result) {
                         if ok && k==count {
                             let name=j_string(mate,"name");if !m_len(name) {name=mid;}
                             let unit="angleDeg";if slide {unit="distanceMm";}
-                            let hit=puppy_path_check(plan,bodies,original,data,initial,poses,cg_v(name,unit,0),home,end,j_array(),j_array(),1);
+                            let hit=puppy_path_check(plan,bodies,original,data,initial,poses,cg_v(name,unit,0),home,end,j_array(),j_array(),1,mid);
                             if hit {
                                 cg_j_text(result,"instanceA",j_string(hit,"instanceA"));cg_j_text(result,"instanceB",j_string(hit,"instanceB"));
                                 if j_get(hit,unit) {value=cg_number(j_get(hit,unit));}

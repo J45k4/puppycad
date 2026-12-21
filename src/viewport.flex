@@ -541,11 +541,19 @@ fn puppy_draw_frame(do_swap) {
     }
     puppy_pcb3d_cam_leave();
     if !puppy_sync_view(w,h) {return 0;}
+    if veh_drive_state() && !puppy_is_ortho() {
+        // The studio's 1 mm near plane loses depth precision at the next
+        // gate. Keep the striping separated from the asphalt at distance.
+        if !render_view_from_orbit(puppy_view,render_view_eye(puppy_view),render_orbit_center(puppy_orbit),
+            render_orbit_basis(puppy_orbit),render_orbit_pan(puppy_orbit),w,h,render_orbit_focal(puppy_orbit),
+            80,puppy_distance()+puppy_radius_mm()*3+10,puppy_distance(),0) {return 0;}
+    }
     let camera=render_view_matrix(puppy_view);
     let eye=render_view_eye(puppy_view);
     let distance=puppy_distance();
     if !render_begin(puppy_device,0,w,h) {return 0;}
-    if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
+    if veh_drive_state() {render_clear_color(puppy_device,183,211,228,255);}
+    else if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
     else {render_clear_color(puppy_device,20,29,33,255);}
     if puppy_extrusion_view_active {
         return puppy_bind_camera(0,0) && puppy_extrusion_view_draw()

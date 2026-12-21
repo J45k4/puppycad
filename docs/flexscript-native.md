@@ -24,7 +24,7 @@ part and receive distinct instance IDs. Undo removes one insertion at a time.
 
 A detailed v4 assembly can set `data.meshBudget` to `"large"` for up to
 100,000 triangles (131,072 with smooth circles) and 65,536 vertices, or
-`"xl"` for up to 393,216 triangles and 196,608 vertices. These are geometry
+`"xl"` for up to 524,288 triangles and 262,144 vertices. These are geometry
 budgets. If extra viewport circle segments exceed a triangle or vertex
 limit, the editor retries the assembly using its authored segments. A model
 that still exceeds the limit follows the usual read-only recovery path.
@@ -955,6 +955,12 @@ traces above the wheel readouts. To check moving parts use the
 `clearancePairs` study option. The ordinary keyframe sweep cannot infer
 these poses from mate keyframes.
 
+The [electric steering studies](vehicle-dynamics.md#electric-power-steering)
+compare assisted and manual operation, loss of power and a free wheel
+driven by hand torque. In **Drive**, **E** opens the motor circuit until
+reset. A capture HUD can read numeric channels such as `eps.driverTorqueNm`
+and `eps.busW` alongside corner loads and steering angles.
+
 Other clips with `"mode": "physics"` (or `--physics` passed to `--render` / `--live record`, and headless `puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]`) compile the assembly into Flexscript's general 3D rigid-body physics engine (`libs/physics/api.flex`): `fasten` groups become compound rigid bodies with volume/density inertia, revolute rotors become exact analytic cylinders, `revolute`/`prismatic`/`cylindrical`/`planar`/`ball` mates become 6-DOF joints with velocity motors (`velocityDegPerSec`/`velocityRadPerSec`/`rpm`) or PD servos, and `gear` couplings become physical 1-DOF ratio couplers. Setting `"freeBase": true` releases the world-pinned base onto the floor (`floorZ`, gravity `-9.81 m/s²`, Coulomb tire/ground friction) so motors and steering drive the mechanism physically. Interactive **Motion** dock playback (`Play` and timeline scrubbing) streams rigid-body transforms directly to the GPU vertex buffer at up to 60 FPS for both kinematic and `"mode": "physics"` clips without rebuilding part CSG each frame.
 
 ### MCP Server (`puppycad --mcp`)
@@ -1230,6 +1236,8 @@ Studio/Biscuit schema-v1 documents:
 
 ### Circuit / Schematic Editor
 
+In a project with several schematic sheets, expand **Electrical → Schematics** and select a sheet to edit it. Each sheet has its own symbol positions and wires. The sheets share component identities and nets. **Wire** and `wire_pins` add only missing endpoints to the chosen sheet. On a single sheet, wiring still brings in all missing components. **Auto-Layout** rebuilds the selected sheet from the entire netlist.
+
 Under **Electrical → Circuit** (or **Schematics**) in the Design tree—or via the top **Circuit** pill and the **Circuit** button inside the PCB editor—PuppyCAD opens the unified pan/zoom 2D schematic canvas backed by `project.electrical.sheets` (with a live preview layout from `electrical.components`/`nets` before a sheet is saved):
 
 - **Auto-generation (`Auto-Layout` / `generate_schematic`)**: Classifies parts into power/connector, IC, and passive/load columns, infers IEEE symbols (`resistor`, `capacitor`, `diode`, `led`, `inductor`, `voltage`, `connector`, `ic`) from designators, converts power rails (`VCC`, `5V`, `GND`, etc.) into clean supply/ground rail flags, and routes orthogonal signal wires across `electrical.nets`.
@@ -1296,7 +1304,7 @@ PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check e
 
 ### Scale, STEP Uncapping, 3D Pipe Sweeps & Standard Hardware
 - **Scale & STEP Limits**:
-  - `meshBudget` supports `"default"`, `"large"` (`100,000` tris / `65,536` verts / `40M` work, or `131,072` tris in smooth-circle render mode), and `"xl"` (`393,216` tris / `196,608` verts / `100M` work) via `set_mesh_budget`.
+  - `meshBudget` supports `"default"`, `"large"` (`100,000` tris / `65,536` verts / `40M` work, or `131,072` tris in smooth-circle render mode), and `"xl"` (`524,288` tris / `262,144` verts / `100M` work) via `set_mesh_budget`.
   - **Adaptive Circle Render Tessellation (`pc_circle_smooth_render`)**: Enabled in PuppyCAD's GUI and `--render` paths so `circle` primitives render smoothly (`16..48` segments scaled by radius, while keeping `polygon` shapes, edge-referenced chamfers/fillets, and CLI `--export` exact).
   - STEP export and import (`import_step`) support payloads up to `64 MiB` and `256` assembly occurrences.
 - **3D `pipeSweep` (`add_pipe_sweep`)**:

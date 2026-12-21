@@ -1,4 +1,5 @@
 import "stabilizer.flex";
+import "drive-input.flex";
 
 global VEH_END_RATE=4000000;
 global VEH_END_DAMPING=12000;
@@ -14,6 +15,7 @@ fn veh_ramp(t,dt,out) {
     return veh_put3(out,f64_mul(cad_f64_pow3(u),poly),f64_div(grad,dt),f64_div(curve,veh_sq(dt)));
 }
 fn veh_inputs(v,t,out) {
+    if load64(v+VE_DRIVER) {return veh_drive_input(load64(v+VE_DRIVER),t,out);}
     let a=load64(v+VE_KEYS);let n=load64(v+VE_NKEYS);
     while n>1 && f64_ge(t,load64(a+64)) {a=a+64;n=n-1;}
     let b=a;let mix=0;let rate=0;let accel=0;

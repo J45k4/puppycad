@@ -274,6 +274,66 @@ fn test_clip_cannot_silently_discard_geared_commands() {
     return 0;
 }
 
+fn test_four_bar_sweep_reconstructs_output_at_collision() {
+    // At 16 degrees on the input, the output lies at 14.769906 degrees.
+    // These 2 mm targets miss one another at both ends and also at the
+    // midpoint of a *linear* 0..32 degree output interpolation.
+    let doc=geo_fixture();let data=tc_data(doc);
+    tc_set(doc,"mechanical/rules/minClearanceMm",j_number(0));
+    tc_update(tc_get(doc,"items/1/data/cad/nodes/4"),"{\"p0\":{\"x\":-1,\"y\":-1},\"p1\":{\"x\":1,\"y\":1}}");
+    tc_update(tc_row(data,"mates",0),"{\"type\":\"revolute\",\"limits\":[0,32]}");
+    tc_update(tc_row(data,"mates",1),"{\"type\":\"revolute\",\"name\":\"Rocker\",\"limits\":[0,32]}");
+    tc_set(data,"connectors/2/position",tc_json("{\"x\":0,\"y\":0,\"z\":6}"));
+    tc_set(data,"connectors/3/position",tc_json("{\"x\":0,\"y\":-250,\"z\":0}"));
+    j_add(j_get(data,"instances"),0,tc_json("{\"name\":\"Post\",\"id\":\"post\",\"partId\":\"part-arm\"}"));
+    ground_link(data,"post","{\"x\":-64,\"y\":242,\"z\":6}");
+    tc_set(data,"couplings",tc_json("[{\"type\":\"four_bar\",\"inputMateId\":\"ground-slide\",\"outputMateId\":\"ground-stop\",\"groundA\":[0,315.5],\"groundB\":[0,716],\"rInput\":96,\"rOutput\":117.248772,\"rCoupler\":356.633299,\"inputZeroDeg\":180,\"outputZeroDeg\":-157.911056,\"branch\":1}]"));
+    tc_set(data,"animations",tc_json("[{\"name\":\"Steer\",\"id\":\"turn\",\"durationMs\":1000,\"tracks\":[{\"mateId\":\"ground-slide\",\"easing\":\"smooth\",\"keyframes\":[{\"t\":0,\"angle\":0},{\"t\":1000,\"angle\":32}]}]}]"));
+    let opts="--animation Steer --samples 2";
+    let report=geo_report(doc,opts);
+    tc_fields(report,"{\"sweepSamples\":2,\"sweepIntervals\":1,\"sweepComplete\":true,\"collisionCount\":1}");
+    tc_fields(geo_issue(report,"mesh_collision"),"{\"betweenSamples\":true,\"ms\":500}");
+    let rule=tc_json("{\"id\":\"output\",\"type\":\"rotation\",\"drive\":\"Stop\",\"target\":\"Stop\",\"axis\":\"Z\",\"pivotMm\":[0,0,6],\"rangeDeg\":[0,32],\"maxStepDeg\":32}");
+    let result=geo_rule(doc,rule,1);
+    tc_fields(result,"{\"code\":\"collision\"}");
+    tc_near(j_get(result,"failedAtDeg"),14769906,4,"collision evidence is the back-driven angle");
+    tc_set(data,"connectors/4/position/x",j_number(200));
+    tc_fields(geo_report(doc,opts),"{\"status\":\"passed\",\"sweepComplete\":true}");
+    // An independently keyed follower or unsupported coupler convention
+    // cannot be certified just because its endpoints are clear.
+    tc_set(data,"animations/0/tracks/0/mateId",j_text("ground-stop"));
+    tc_issue(geo_report(doc,opts),"sweep_unverified",1);
+    tc_set(data,"animations/0/tracks/0/mateId",j_text("ground-slide"));
+    tc_set(data,"couplings/0/couplerRelativeToInput",j_new(5,0));
+    tc_issue(geo_report(doc,opts),"sweep_unverified",1);
+    return 0;
+}
+
+fn test_four_bar_rejects_disconnected_or_reversing_travel() {
+    let doc=geo_stop(geo_fixture(),0,30);let data=tc_data(doc);
+    tc_update(tc_row(data,"mates",0),"{\"type\":\"revolute\",\"limits\":[0,32]}");
+    tc_update(tc_row(data,"mates",1),"{\"type\":\"revolute\",\"limits\":[-180,180]}");
+    tc_set(data,"animations",tc_json("[{\"name\":\"Steer\",\"id\":\"turn\",\"durationMs\":1000,\"tracks\":[{\"mateId\":\"ground-slide\",\"easing\":\"linear\",\"keyframes\":[{\"t\":0,\"angle\":0},{\"t\":1000,\"angle\":32}]}]}]"));
+    let opts="--animation Steer --samples 2";
+    // At -10 and +22 degrees the two pin circles intersect. At 0 their
+    // centres are 150 mm apart, less than the 150.5 mm radius difference.
+    tc_set(data,"couplings",tc_json("[{\"type\":\"four_bar\",\"inputMateId\":\"ground-slide\",\"outputMateId\":\"ground-stop\",\"groundA\":[0,0],\"groundB\":[200,0],\"rInput\":50,\"rOutput\":50,\"rCoupler\":200.5,\"inputZeroDeg\":-10,\"branch\":1}]"));
+    let report=geo_report(doc,opts);
+    tc_fields(report,"{\"sweepSamples\":2,\"sweepComplete\":false}");
+    tc_issue(report,"sweep_unverified",1);
+    // Equal radius difference gives a toggle exactly between the anchors.
+    tc_set(data,"couplings/0/rCoupler",j_number(200));
+    tc_issue(geo_report(doc,opts),"sweep_unverified",1);
+    // This linkage closes throughout, but the rocker reverses when the
+    // crank and tie align at acos((225²+200²-85²)/(2*225*200)).
+    tc_update(tc_row(data,"couplings",0),"{\"rInput\":25,\"rOutput\":85,\"inputZeroDeg\":6}");
+    tc_issue(geo_report(doc,opts),"sweep_unverified",1);
+    // A monotone sector of the same mechanism can be bounded.
+    tc_set(data,"couplings/0/inputZeroDeg",j_number(65));
+    tc_fields(geo_report(doc,opts),"{\"status\":\"passed\",\"sweepComplete\":true}");
+    return 0;
+}
+
 fn test_drive_coverage_and_strict_requirements() {
     let doc=geo_stop(geo_fixture(),30,6);
     let report=geo_report(doc,"");tc_fields(report,"{\"status\":\"passed\",\"cableConnections\":0}");
@@ -659,5 +719,26 @@ fn test_nested_and_multi_shell_containment_detected() {
     // Moving inner outside clears the collision.
     geo_stop(doc,0,10);
     tc_fields(geo_report(doc,""),"{\"status\":\"passed\",\"collisionCount\":0}");
+    return 0;
+}
+
+// The fast shaft makes eight turns while the other moves through 90°.
+// Even at its maximum radius the fast bar cannot reach the other in the
+// first half. An impact during a later turn must keep its original time.
+fn test_multi_turn_geared_sweep_preserves_late_witness() {
+    let doc=geo_stop(geo_fixture(),40,0);let data=tc_data(doc);
+    tc_set(doc,"mechanical/rules/minClearanceMm",j_number(0));
+    tc_update(tc_row(data,"mates",0),"{\"type\":\"revolute\",\"limits\":[0,90]}");
+    tc_update(tc_row(data,"mates",1),"{\"type\":\"revolute\",\"limits\":[0,2880]}");
+    tc_set(data,"couplings",tc_json("[{\"type\":\"gear\",\"masterMateId\":\"ground-slide\",\"slaveMateId\":\"ground-stop\",\"ratio\":32}]"));
+    tc_set(data,"animations",tc_json("[{\"name\":\"Reduction\",\"id\":\"reduction\",\"durationMs\":1000,\"tracks\":[{\"mateId\":\"ground-slide\",\"easing\":\"smooth\",\"keyframes\":[{\"t\":0,\"angle\":0},{\"t\":1000,\"angle\":90}]}]}]"));
+    let opts="--animation Reduction --samples 2";
+    let r=geo_report(doc,opts);
+    tc_fields(r,"{\"sweepSamples\":2,\"sweepIntervals\":1,\"sweepComplete\":true,\"collisionCount\":1}");
+    let hit=geo_issue(r,"mesh_collision");
+    tc_fields(hit,"{\"betweenSamples\":true}");
+    ft_gt(tc_num(j_get(hit,"ms")),500000000,"second half of the same continuous interval");
+    geo_stop(doc,42,0);
+    tc_fields(geo_report(doc,opts),"{\"sweepComplete\":true,\"collisionCount\":0,\"status\":\"passed\"}");
     return 0;
 }
