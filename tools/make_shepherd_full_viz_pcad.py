@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build Shepherd-150-Full-Viz.pcad combining the GPU-internal robot with the 28 mm rearward-knee Deep-Concept legs and limit-compliant AssToGrass, Walk (retargeted), Service, GPUExchange, and HeadSweep clips."""
 
+import argparse
 import copy
 import json
 import math
@@ -13,6 +14,7 @@ import numpy as np
 
 PUPPYCAD_BIN = pathlib.Path("workdir/flexscript/puppycad")
 BASE_PCAD = pathlib.Path("workdir/shepherd-150/puppycad-web/projects/Shepherd-150-GPU-internal.pcad")
+BASE_PCAD_IR = pathlib.Path("/home/teppo/Work/my/designs/shepherd/electronics/gpu/internal/Shepherd-150-GPU-internal.pcad.ir")
 DEEP_CONCEPT_IR = pathlib.Path("/home/teppo/Work/my/designs/shepherd/r34/wide-squat/Shepherd-150-Deep-Concept.pcad.ir")
 A1_IR = pathlib.Path("/home/teppo/Work/my/designs/shepherd/electronics/a1/Shepherd-150-A1.pcad.ir")
 POWER_DETAIL_IR = pathlib.Path("/home/teppo/Work/my/designs/shepherd/electronics/power/integrated/Shepherd-150-Power.pcad.ir")
@@ -1283,11 +1285,18 @@ def build_hand_demo_clip(hand_doc: dict, hand_mate_maps: dict[str, dict[str, str
 
 
 def main() -> int:
-    for p in (PUPPYCAD_BIN, BASE_PCAD, DEEP_CONCEPT_IR, A1_IR, POWER_DETAIL_IR, HAND_OPT12_IR):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--ir-out", type=pathlib.Path, default=None, help="Export canonical text IR instead of OUT_PCAD")
+    ap.add_argument("--asm-name", default="Shepherd-150-Full-Viz", help="Root assembly display name")
+    ap.add_argument("--requirements-out", type=pathlib.Path, default=None, help="Optional present-rule requirements JSON path")
+    args = ap.parse_args()
+
+    base_src = BASE_PCAD if BASE_PCAD.is_file() else BASE_PCAD_IR
+    for p in (PUPPYCAD_BIN, base_src, DEEP_CONCEPT_IR, A1_IR, POWER_DETAIL_IR, HAND_OPT12_IR):
         if not p.is_file():
             sys.exit(f"Missing required file: {p}")
 
-    base_doc = dump_pcad(BASE_PCAD)
+    base_doc = dump_pcad(base_src)
     deep_doc = dump_pcad(DEEP_CONCEPT_IR)
     a1_doc = dump_pcad(A1_IR)
     power_detail_doc = dump_pcad(POWER_DETAIL_IR)
@@ -1357,18 +1366,41 @@ def main() -> int:
         validate_clip_limits(bd, clip)
 
     bd["animations"] = ordered
-    base_doc["items"][0]["name"] = "Shepherd-150-Full-Viz"
+    base_doc["items"][0]["name"] = args.asm_name
+    bd["name"] = args.asm_name
 
-    OUT_PCAD.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
         json.dump(base_doc, tf, separators=(",", ":"))
         tmp_json = pathlib.Path(tf.name)
     try:
-        subprocess.run([str(PUPPYCAD_BIN), "--pack", str(tmp_json), str(OUT_PCAD)], check=True)
+        if args.ir_out is not None:
+            args.ir_out.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run([str(PUPPYCAD_BIN), "--ir", str(tmp_json), str(args.ir_out)], check=True)
+            out_path = args.ir_out
+        else:
+            OUT_PCAD.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run([str(PUPPYCAD_BIN), "--pack", str(tmp_json), str(OUT_PCAD)], check=True)
+            out_path = OUT_PCAD
     finally:
         tmp_json.unlink(missing_ok=True)
 
-    print(f"Wrote {OUT_PCAD} ({OUT_PCAD.stat().st_size:,} bytes)")
+    if args.requirements_out is not None:
+        args.requirements_out.parent.mkdir(parents=True, exist_ok=True)
+        req = {
+            "version": 1,
+            "assembly": args.asm_name,
+            "rules": [
+                {
+                    "id": "installed",
+                    "type": "present",
+                    "instances": [inst["id"] for inst in bd["instances"]],
+                }
+            ],
+        }
+        args.requirements_out.write_text(json.dumps(req, indent=2) + "\n", encoding="utf-8")
+        print(f"Wrote {args.requirements_out} ({len(bd['instances'])} instances)")
+
+    print(f"Wrote {out_path} ({out_path.stat().st_size:,} bytes)")
     print(f"  instances={len(bd['instances'])} boards={len(base_doc['electrical']['boards'])}")
     print(f"  AssToGrass deepest_t={deep160_t}ms")
     for clip in ordered:
