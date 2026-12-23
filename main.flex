@@ -131,15 +131,21 @@ fn puppy_measure_flags(args,argc,argv,start) {
 
 fn puppy_live_cli(argc,argv) {
     cg_begin();
-    let idx=2;let sock="";let srv="";let proj="";let auth="";let parsing=1;
+    let idx=2;let sock="";let srv="";let proj="";let auth="";let tok="";let parsing=1;
     while parsing && idx+1<argc {
         let f=load64(argv+idx*8);
         if m_eq(f,"--socket") {sock=load64(argv+(idx+1)*8);idx=idx+2;}
         else if m_eq(f,"--server") {srv=load64(argv+(idx+1)*8);idx=idx+2;}
         else if m_eq(f,"--project") {proj=load64(argv+(idx+1)*8);idx=idx+2;}
         else if m_eq(f,"--author") {auth=load64(argv+(idx+1)*8);idx=idx+2;}
+        else if m_eq(f,"--token") {tok=load64(argv+(idx+1)*8);idx=idx+2;}
         else {parsing=0;}
     }
+    if !m_len(tok) {
+        let etok=puppy_getenv("PUPPYCAD_TOKEN");
+        if etok {tok=etok;}
+    }
+    if m_len(tok) {puppy_remote_token=puppy_remote_persist_str(tok);}
     if idx>=argc {
         return puppy_error("Usage: puppycad --live [--socket PATH] status|inspect|query|check-requirements RULES.json|measure [A] [B]|camera JSON_OR_FILE|save|undo|redo|view PRESET|screenshot OUT.png [VIEW] [--clean|--studio|--grid|--planes|--no-planes|--dims]|record OUT [--animation NAME] [--frames N] [--fps N]|apply JSON_OR_FILE|set-doc JSON_OR_FILE|rpc JSON_OR_FILE");
     }
@@ -612,7 +618,7 @@ fn puppy_project_cli(argc,argv) {
 }
 
 fn puppy_cli_usage() {
-    return "Usage: puppycad FILE.pcad | FILE.pcad.ir | FILE.json | FILE.step\n       puppycad --view-mode FILE.pcad\n       puppycad --project FILE status|inspect|query|analyze KIND [SPEC]|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS] [--cg-overlay|--audit-overlay|--stress-overlay]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --validate-requirements RULES.json\n       puppycad --live [--socket PATH] status|inspect|query|check-requirements RULES.json|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--requirements RULES.json] [--socket PATH | --server URL --project SLUG]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --ir INPUT [OUTPUT.pcad.ir]\n       puppycad --pack INPUT.json|INPUT.pcad.ir OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json|OUTPUT.pcad.ir\n       puppycad --inspect FILE | --dump FILE\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]";
+    return "Usage: puppycad FILE.pcad | FILE.pcad.ir | FILE.json | FILE.step\n       puppycad --view-mode FILE.pcad\n       puppycad --project FILE status|inspect|query|analyze KIND [SPEC]|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS] [--cg-overlay|--audit-overlay|--stress-overlay]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --validate-requirements RULES.json\n       puppycad --live [--socket PATH] [--server URL --project SLUG --token TOKEN] status|inspect|query|check-requirements RULES.json|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--requirements RULES.json] [--socket PATH | --server URL --project SLUG --token TOKEN]\n       puppycad --mcp-exec --project FILE --sandbox-dir DIR\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --ir INPUT [OUTPUT.pcad.ir]\n       puppycad --pack INPUT.json|INPUT.pcad.ir OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json|OUTPUT.pcad.ir\n       puppycad --inspect FILE | --dump FILE\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]";
 }
 
 fn main(argc,argv) {
@@ -628,6 +634,7 @@ fn main(argc,argv) {
     }
     if argc>=2 && m_eq(load64(argv+8),"--live") {return puppy_live_cli(argc,argv);}
     if argc>=2 && m_eq(load64(argv+8),"--mcp") {return puppy_mcp_cli(argc,argv);}
+    if argc>=2 && m_eq(load64(argv+8),"--mcp-exec") {return puppy_mcp_exec_cli(argc,argv);}
     if argc>=2 && m_eq(load64(argv+8),"--project") {return puppy_project_cli(argc,argv);}
     if argc>=2 && m_eq(load64(argv+8),"--view-mode") {
         if argc!=3 {return puppy_error("Usage: puppycad --view-mode FILE.pcad");}

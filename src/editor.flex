@@ -914,6 +914,114 @@ fn puppy_editor_init(path,source,project,report) {
     return 1;
 }
 
+fn puppy_embed_clear_pick() {
+    puppy_first=0;puppy_last=0;
+    puppy_pcb3d_sel_clear();
+    if puppy_embed_picked_name {puppy_drop(puppy_embed_picked_name);puppy_embed_picked_name=0;}
+    return 1;
+}
+
+fn puppy_embed_pick_at(x,y) {
+    puppy_embed_clear_pick();
+    let ray=puppy_ray(x,y);
+    if !ray || puppy_empty {cg_error=0;return 1;}
+    let project=puppy_project_ro();
+    let parts=0;if puppy_catalog {parts=j_parse(puppy_catalog+24);}
+    let hit=puppy_surface_pick_hit(project,ray,parts);
+    cg_error=0;
+    if puppy_pcb3d_scene_count>0 {
+        let max_t=0x3fffffffffffffff;let can_pcb=1;
+        if hit {
+            let pt=load64(hit);let orig=load64(ray);let dir=load64(ray+8);
+            let ax=0;if cg_abs(load64(dir+8))>cg_abs(load64(dir+ax)) {ax=8;}
+            if cg_abs(load64(dir+16))>cg_abs(load64(dir+ax)) {ax=16;}
+            let d_ax=load64(dir+ax);
+            if cg_abs(d_ax)>=100 {
+                max_t=((load64(pt+ax)-load64(orig+ax))*1000)/d_ax+1500;
+                if max_t<0 {can_pcb=0;}
+            }
+        }
+        let hk_p=m_take(8);let cid_p=m_take(8);let lbl_p=m_take(8);let t_p=m_take(8);
+        if can_pcb && puppy_pcb3d_pick_hover_ray_max(1,ray,max_t,hk_p,cid_p,lbl_p,t_p) {
+            puppy_pcb3d_sel_set(load64(hk_p),load64(cid_p));
+            let lbl=load64(lbl_p);
+            if lbl && m_len(lbl) {puppy_embed_picked_name=puppy_snapshot(lbl);}
+            return 1;
+        }
+    }
+    if hit && parts {
+        let body=load64(hit+16);
+        let entry=pc_find(parts,load64(body));
+        if entry {
+            puppy_first=j_integer(entry,"first");
+            puppy_last=puppy_first+j_integer(entry,"count");
+            let nm=j_string(entry,"name");
+            if !m_len(nm) {nm=load64(body+8);}
+            if nm && m_len(nm) {puppy_embed_picked_name=puppy_snapshot(nm);}
+        }
+    }
+    return 1;
+}
+
+fn puppy_embed_event(event) {
+    let kind=gui_event_kind(event);
+    if kind==GUI_RESIZE || kind==GUI_EXPOSE {return 1;}
+    if kind==GUI_FOCUS && !gui_event_code(event) {
+        if puppy_button {puppy_view_end(0);}
+        return 1;
+    }
+    if kind==GUI_WHEEL && !puppy_button {
+        puppy_zoom_wheel(gui_event_dy(event));
+        return 1;
+    }
+    if kind==GUI_KEY_DOWN {
+        let key=gui_event_code(event);let mods=gui_event_modifiers(event);
+        if mods&0x3c0 {return 0;}
+        if key==GUI_KEY_LEFT {return puppy_camera_rotate(-8000,0);}
+        if key==GUI_KEY_RIGHT {return puppy_camera_rotate(8000,0);}
+        if key==GUI_KEY_UP_ARROW {return puppy_camera_rotate(0,8000);}
+        if key==GUI_KEY_DOWN_ARROW {return puppy_camera_rotate(0,-8000);}
+        if key==46 {puppy_zoom_wheel(1);return 1;}
+        if key==45 {puppy_zoom_wheel(-1);return 1;}
+        if key==74 || key==9 || key==39 {puppy_fit();return 1;}
+        if key==18 {render_orbit_set_ortho(puppy_orbit,!puppy_is_ortho());return 1;}
+        if key==44 && puppy_motion_open {
+            puppy_motion_playing=!puppy_motion_playing;
+            puppy_motion_last_tick=gui_ticks();
+            return 1;
+        }
+        if key==GUI_KEY_ESCAPE {return puppy_embed_clear_pick();}
+        if key>=30 && key<=35 {puppy_standard_view(key-30);render_orbit_fit(puppy_orbit);return 1;}
+        return 0;
+    }
+    if kind==GUI_MOUSE_MOVE {
+        puppy_pointer_x=gui_event_x(event);puppy_pointer_y=gui_event_y(event);
+        if puppy_button {puppy_view_move(puppy_pointer_x,puppy_pointer_y);return 1;}
+        return 0;
+    }
+    if kind==GUI_MOUSE_DOWN {
+        let x=gui_event_x(event);let y=gui_event_y(event);let btn=gui_event_button(event);
+        puppy_pointer_x=x;puppy_pointer_y=y;
+        if puppy_button {return 0;}
+        if btn==2 || btn==3 || (btn==1 && (gui_event_modifiers(event)&3)) {return puppy_view_down(2,x,y);}
+        if btn==1 {return puppy_view_down(3,x,y);}
+        return 0;
+    }
+    if kind==GUI_MOUSE_UP {
+        let x=gui_event_x(event);let y=gui_event_y(event);let btn=gui_event_button(event);
+        puppy_pointer_x=x;puppy_pointer_y=y;
+        if puppy_button {
+            let was_moved=puppy_moved;let was_orbit=(puppy_button==3);
+            if was_moved {puppy_view_move(x,y);}
+            puppy_view_end(0);
+            if btn==1 && was_orbit && !was_moved {puppy_embed_pick_at(x,y);}
+            return 1;
+        }
+        return 0;
+    }
+    return 0;
+}
+
 fn puppy_editor_step() {
     if !puppy_ed_running {return 0;}
     let event=puppy_ed_event;let running=puppy_ed_running;let dirty=puppy_ed_dirty;
@@ -936,7 +1044,7 @@ fn puppy_editor_step() {
                 else if puppy_sch_open && (puppy_sch_panning || puppy_sch_dragging || puppy_sch_box_active) {drag_move_kind=4;}
                 else {drag_move_kind=1;}
                 dirty=1;
-            }else if kind==GUI_MOUSE_MOVE && !puppy_product_view && !puppy_reader_report && !puppy_panel_resize_mode && !puppy_sec3d_drag_mode
+            }else if kind==GUI_MOUSE_MOVE && !puppy_embed_mode && !puppy_product_view && !puppy_reader_report && !puppy_panel_resize_mode && !puppy_sec3d_drag_mode
                 && !puppy_design_drag_active && !puppy_design_drag_armed && !puppy_button
                 && !puppy_draft && !puppy_draft_panning && !puppy_draft_orbit_down && !puppy_anchor
                 && !puppy_netlist_open && !puppy_sheet_scene && !puppy_history_rows
@@ -952,15 +1060,15 @@ fn puppy_editor_step() {
                 && !puppy_design_drag_active && !puppy_design_drag_armed && !puppy_button
                 && !puppy_draft && !puppy_draft_panning && !puppy_draft_orbit_down && !puppy_anchor
                 && !puppy_pcb_open && !puppy_sch_open && !puppy_netlist_open && !puppy_bom_open && !puppy_mrc_open
-                && !puppy_mating && !puppy_props_open && !puppy_motion_open && !puppy_step_input
+                && !puppy_mating && !puppy_props_open && (!puppy_motion_open || puppy_embed_mode) && !puppy_step_input
                 && !puppy_patterns && !puppy_line_report && !puppy_number_text
                 && !puppy_extrusion_open && !puppy_revolve_open && !puppy_shell_open
                 && !puppy_tmenu_group && !puppy_vmenu_open && !puppy_menu_rows
                 && !puppy_plane_chooser && !puppy_support_stage && !puppy_sheet_scene
                 && !puppy_assembly_choice_kind && !puppy_design_menu_count && !puppy_history_rows
-                && !(puppy_design_available() && puppy_design_open && puppy_pointer_x>=0 && puppy_pointer_x<puppy_design_width() && puppy_pointer_y>=76)
-                && !(puppy_tree_open && puppy_pointer_x>=0 && puppy_pointer_x<puppy_objects_width() && puppy_pointer_y>=76)
-                && !(puppy_ehist_open && puppy_pointer_x>=0 && puppy_pointer_x<puppy_ehist_width() && puppy_pointer_y>=76) {
+                && !(!puppy_embed_mode && puppy_design_available() && puppy_design_open && puppy_pointer_x>=0 && puppy_pointer_x<puppy_design_width() && puppy_pointer_y>=76)
+                && !(!puppy_embed_mode && puppy_tree_open && puppy_pointer_x>=0 && puppy_pointer_x<puppy_objects_width() && puppy_pointer_y>=76)
+                && !(!puppy_embed_mode && puppy_ehist_open && puppy_pointer_x>=0 && puppy_pointer_x<puppy_ehist_width() && puppy_pointer_y>=76) {
                 if puppy_product_view {puppy_product_clear_hover();}
                 wheel_pending_dy=wheel_pending_dy+gui_event_dy(event);
             }else {
@@ -1018,7 +1126,7 @@ fn puppy_editor_step() {
                 let breadcrumb=0;
                 if kind==GUI_KEY_DOWN || kind==GUI_KEY_UP {puppy_pattern_mods=gui_event_modifiers(event);}
                 if kind==GUI_FOCUS && !gui_event_code(event) {puppy_pattern_mods=0;}
-                if !puppy_product_view && (kind==GUI_MOUSE_MOVE || kind==GUI_MOUSE_DOWN || kind==GUI_MOUSE_UP) {
+                if !puppy_embed_mode && !puppy_product_view && (kind==GUI_MOUSE_MOVE || kind==GUI_MOUSE_DOWN || kind==GUI_MOUSE_UP) {
                     let x=gui_event_x(event);let y=gui_event_y(event);
                     let target=puppy_breadcrumb_target(x,y);
                     if target!=last_bc_target {
@@ -1032,7 +1140,11 @@ fn puppy_editor_step() {
                         if puppy_toolbar_hover_update(cur,gui_width(load64(puppy_device)),x,y) {dirty=1;}
                     }
                 }
-            if puppy_product_view {
+            if puppy_embed_mode {
+                if kind==GUI_QUIT || kind==GUI_CLOSE {running=puppy_close_request();dirty=1;}
+                else if puppy_embed_event(event) {dirty=1;}
+            }
+            else if puppy_product_view {
                 if kind==GUI_QUIT || kind==GUI_CLOSE || (kind==GUI_MOUSE_DOWN && gui_event_button(event)==1
                     && puppy_close_button_hit(gui_width(load64(puppy_device)),gui_event_x(event),gui_event_y(event))) {
                     puppy_product_leave();running=puppy_close_request();dirty=1;

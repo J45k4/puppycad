@@ -55,6 +55,7 @@ fn veh_drive_gpu_close() {
 // spring compression. The stock position, colour and normal stay intact.
 fn veh_drive_vertices(v,dst) {
     let n=puppy_motion_fast_vcount;let src=puppy_motion_fast_base_verts;
+    if !src {src=puppy_last_gpu_buf;}
     let j=0;
     while j<n {
         let p=src+j*28;let q=dst+j*32;

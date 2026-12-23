@@ -5,6 +5,9 @@ import {
     putLocalProject,
     deleteLocalProject,
     checkServerHealth,
+    checkAuthStatus,
+    loginWithToken,
+    getSharedProject,
     listServerProjects,
     getServerProject,
     putServerProject,
@@ -492,8 +495,13 @@ function getWasmModule() {
 }
 
 async function persistBytes(mode, id, name, bytes, meta = {}) {
+    if (readOnlyShare) {
+        setStatus("Read-only shared view — changes are not saved to server");
+        return;
+    }
     if (mode === "server") {
         const res = await putServerProject(id, name, bytes, {
+            expectedRevision: meta.expectedRevision || serverRevision || 0,
             author: meta.author || peerName,
             label: meta.label || "Saved",
             clientId,
@@ -1214,10 +1222,76 @@ if (catalogGrid) {
     });
 }
 
+let readOnlyShare = false;
+
+function getShareTokenFromLocation(loc) {
+    const m = String(loc?.pathname || "").match(/^\/share\/([^/]+)\/?$/);
+    if (!m) return null;
+    try { return decodeURIComponent(m[1]).trim() || null; } catch { return m[1].trim() || null; }
+}
+
+function promptForApiKey() {
+    return new Promise((resolve) => {
+        const existing = document.getElementById("pcad-auth-modal");
+        if (existing) existing.remove();
+        const wrap = document.createElement("div");
+        wrap.id = "pcad-auth-modal";
+        wrap.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(10,12,16,0.78);display:flex;align-items:center;justify-content:center;font-family:system-ui,sans-serif;";
+        wrap.innerHTML = `<form style="background:#1b2028;border:1px solid #2e3744;border-radius:12px;padding:24px;width:90%;max-width:380px;color:#eef2f6;">
+            <h2 style="margin:0 0 8px;font-size:16px;">Sign in to PuppyCAD</h2>
+            <p style="margin:0 0 14px;font-size:12px;color:#a7b2c2;">Enter your API key to access server projects.</p>
+            <input name="token" type="password" autocomplete="off" required placeholder="pcad_..." style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #3b4656;background:#0e1116;color:#fff;font-size:13px;">
+            <div data-err style="color:#ff7b7b;font-size:12px;margin-top:8px;min-height:16px;"></div>
+            <div style="display:flex;gap:8px;margin-top:12px;justify-content:flex-end;">
+                <button type="button" data-cancel style="padding:8px 12px;border-radius:8px;border:1px solid #3b4656;background:transparent;color:#cbd5e1;cursor:pointer;">Work locally</button>
+                <button type="submit" style="padding:8px 14px;border-radius:8px;border:0;background:#38d9f5;color:#081018;font-weight:600;cursor:pointer;">Sign in</button>
+            </div>
+        </form>`;
+        document.body.appendChild(wrap);
+        const form = wrap.querySelector("form");
+        const input = wrap.querySelector("input");
+        const errEl = wrap.querySelector("[data-err]");
+        wrap.querySelector("[data-cancel]").addEventListener("click", () => {
+            wrap.remove();
+            resolve(false);
+        });
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            errEl.textContent = "";
+            try {
+                await loginWithToken(input.value.trim());
+                wrap.remove();
+                resolve(true);
+            } catch (err) {
+                errEl.textContent = err.message || "Invalid key";
+            }
+        });
+        setTimeout(() => input.focus(), 20);
+    });
+}
+
 async function bootstrap() {
     try {
         await initGraphicsBackend();
+        const shareToken = getShareTokenFromLocation(window.location);
+        if (shareToken) {
+            readOnlyShare = true;
+            storageMode = "browser";
+            const shared = await getSharedProject(shareToken);
+            await openProjectInWasm(shared.id, shared.name, shared.data, { revision: shared.revision });
+            setStatus(`Viewing shared design "${shared.name}" (read-only)`);
+            return;
+        }
         await refreshServerStatus();
+        if (serverOnline) {
+            const auth = await checkAuthStatus();
+            if (auth.authEnabled && !auth.authenticated) {
+                const signedIn = await promptForApiKey();
+                if (!signedIn) {
+                    serverOnline = false;
+                }
+            }
+        }
         await refreshProjectList();
         if (requestedProject && serverOnline) {
             await switchStorageMode("server", requestedProject);

@@ -2,6 +2,7 @@
 // Live Ratsnest & DRC, and KiCad 8 (.kicad_pcb) Exporter.
 // Stores boards under top-level `project.electrical.boards` compatible with
 // flexscript/libs/cad/electrical/ and tests/fixtures/sensor-unit.pcad.
+import "pcb-outline.flex";
 
 global puppy_pcb_open=0;
 global puppy_pcb_board_idx=0;
@@ -72,6 +73,8 @@ global puppy_pcb_c_unrouted=0;
 global puppy_pcb_c_zones=0;
 global puppy_pcb_c_zones_n=0;
 global puppy_pcb_c_zones_bytes=0;
+global puppy_pcb_c_profiles=0;
+global puppy_pcb_c_profiles_bytes=0;
 global puppy_pcb_c_tracks=0;
 global puppy_pcb_c_tracks_n=0;
 global puppy_pcb_c_tracks_bytes=0;
@@ -220,6 +223,8 @@ fn puppy_pcb_clear_route() {
 
 fn puppy_pcb_cache_free() {
     puppy_pcb_c_gen=0;puppy_pcb_c_bidx=-1;puppy_pcb_c_has_board=0;
+    if puppy_pcb_c_profiles {syscall(11,puppy_pcb_c_profiles,puppy_pcb_c_profiles_bytes,0,0,0,0);}
+    puppy_pcb_c_profiles=0;puppy_pcb_c_profiles_bytes=0;
     if puppy_pcb_c_zones && puppy_pcb_c_zones_bytes>0 {syscall(11,puppy_pcb_c_zones,puppy_pcb_c_zones_bytes,0,0,0,0);}
     if puppy_pcb_c_tracks && puppy_pcb_c_tracks_bytes>0 {syscall(11,puppy_pcb_c_tracks,puppy_pcb_c_tracks_bytes,0,0,0,0);}
     if puppy_pcb_c_holes && puppy_pcb_c_holes_bytes>0 {syscall(11,puppy_pcb_c_holes,puppy_pcb_c_holes_bytes,0,0,0,0);}
@@ -3254,7 +3259,12 @@ fn puppy_pcb_ensure_cache(project) {
 
     let xy=m_take(16);let xy2=m_take(16);let tmp=m_take(72);
 
-    // 1. Zones [x0, y0, x1, y1, is_fcu] (40 bytes)
+    // Board first, then all copper polygons. Retain the bounds for race thumbnails.
+    let profiles=m_buffer();
+    if puppy_pcb_profile(profiles,j_get(board,"outline"))<0 {
+        puppy_pcb_profile(profiles,puppy_pcb_rect_outline_json(puppy_pcb_c_bw,puppy_pcb_c_bh,0));
+    }
+    // 1. Zones [x0, y0, x1, y1, layer, profile offset] (48 bytes)
     let zn=pc_first(j_get(board,"zones"));
     while zn {
         let ol=j_get(zn,"outline");
@@ -3271,7 +3281,8 @@ fn puppy_pcb_ensure_cache(project) {
             }
             store64(tmp,zmx0);store64(tmp+8,zmy0);store64(tmp+16,zmx1);store64(tmp+24,zmy1);
             store64(tmp+32,puppy_pcb_layer_bit(j_string(zn,"layer")));
-            m_append(zbuf,tmp,40);
+            let pos=puppy_pcb_profile(profiles,ol);
+            if pos>=0 {store64(tmp+40,pos);m_append(zbuf,tmp,48);}
         }
         zn=load64(zn+24);
     }
@@ -3408,7 +3419,9 @@ fn puppy_pcb_ensure_cache(project) {
     }
 
     let nz=m_take(8);let nb=m_take(8);
-    puppy_pcb_c_zones=puppy_pcb_alloc_buf(zbuf,40,nz,nb);
+    puppy_pcb_c_profiles=puppy_pcb_alloc_buf(profiles,1,nz,nb);
+    puppy_pcb_c_profiles_bytes=load64(nb);
+    puppy_pcb_c_zones=puppy_pcb_alloc_buf(zbuf,48,nz,nb);
     puppy_pcb_c_zones_n=load64(nz);puppy_pcb_c_zones_bytes=load64(nb);
     puppy_pcb_c_tracks=puppy_pcb_alloc_buf(tbuf,56,nz,nb);
     puppy_pcb_c_tracks_n=load64(nz);puppy_pcb_c_tracks_bytes=load64(nb);
@@ -3671,7 +3684,7 @@ fn puppy_pcb_draw_race(rgb,pw,ph) {
             }else if n<24 {
                 let zi=0;
                 while zi<puppy_pcb_c_zones_n {
-                    let z=puppy_pcb_c_zones+zi*40;
+                    let z=puppy_pcb_c_zones+zi*48;
                     let zx0=ox+(load64(z)*sc)/1000;let zy1=oy-(load64(z+8)*sc)/1000;
                     let zx1=ox+(load64(z+16)*sc)/1000;let zy0=oy-(load64(z+24)*sc)/1000;
                     puppy_pcb_draw_zone_tint(rgb,pw,ph,vx0,vy0,vx1,vy1,zx0,zy0,zx1,zy1,34,76,120);
@@ -4021,33 +4034,21 @@ fn puppy_pcb_draw(w,h) {
 
     if puppy_pcb_c_has_board {
         let lmask=puppy_pcb_layer_mask;
-        let bw=puppy_pcb_c_bw;let bh=puppy_pcb_c_bh;
-        let bx0=puppy_pcb_w2s_x(0);let by1=puppy_pcb_w2s_y(ph,0);
-        let bx1=puppy_pcb_w2s_x(bw);let by0=puppy_pcb_w2s_y(ph,bh);
-
         // 2. Green solder-mask PCB substrate & Edge.Cuts outline
-        if lmask&32 {
-            puppy_pcb_fill_rect_clipped(rgb,pw,ph,0,cy0,pw,cy1,bx0,by0,bx1-bx0,by1-by0,20,50,37);
-        }
-        puppy_sch_line(rgb,pw,ph,0,cy0,pw,cy1,bx0,by0,bx1,by0,2,232,202,78);
-        puppy_sch_line(rgb,pw,ph,0,cy0,pw,cy1,bx1,by0,bx1,by1,2,232,202,78);
-        puppy_sch_line(rgb,pw,ph,0,cy0,pw,cy1,bx1,by1,bx0,by1,2,232,202,78);
-        puppy_sch_line(rgb,pw,ph,0,cy0,pw,cy1,bx0,by1,bx0,by0,2,232,202,78);
+        puppy_pcb_paint_profile(rgb,pw,ph,cy0,cy1,puppy_pcb_c_profiles,lmask&32,0,232,202,78);
 
         // 3. Copper zones
         if lmask&64 {
             let zi=0;
             while zi<puppy_pcb_c_zones_n {
-                let z=puppy_pcb_c_zones+zi*40;
+                let z=puppy_pcb_c_zones+zi*48;
                 let zl=load64(z+32);
                 if (zl==1 && (lmask&1)) || (zl==2 && (lmask&2)) || (zl==4 && (lmask&256)) || (zl==8 && (lmask&512)) {
                     let zr=42;let zg=92;let zb=156;
                     if zl==1 {zr=152;zg=48;zb=52;}
                     else if zl==4 {zr=36;zg=136;zb=146;}
                     else if zl==8 {zr=164;zg=118;zb=38;}
-                    puppy_pcb_draw_zone_tint(rgb,pw,ph,0,cy0,pw,cy1,
-                        puppy_pcb_w2s_x(load64(z)),puppy_pcb_w2s_y(ph,load64(z+24)),
-                        puppy_pcb_w2s_x(load64(z+16)),puppy_pcb_w2s_y(ph,load64(z+8)),zr,zg,zb);
+                    puppy_pcb_paint_profile(rgb,pw,ph,cy0,cy1,puppy_pcb_c_profiles+load64(z+40),1,1,zr,zg,zb);
                 }
                 zi=zi+1;
             }

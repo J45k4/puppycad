@@ -3,6 +3,7 @@
 
 // Parsed once before the stdio loop. Tool arguments cannot replace these rules.
 global puppy_mcp_requirements=0;
+global puppy_mcp_sandbox_dir=0;
 global puppy_mcp_rbuf=0;
 global puppy_mcp_rpos=0;
 global puppy_mcp_rlen=0;
@@ -410,13 +411,14 @@ fn puppy_mcp_call_tool(sock,id_json,name,args) {
 
 fn puppy_mcp_cli(argc,argv) {
     let sock="";
-    let srv="";let proj="";let auth="";
+    let srv="";let proj="";let auth="";let tok="";
     let ai=2;
     while ai<argc {
         let a=load64(argv+ai*8);
         if m_eq(a,"--socket") && ai+1<argc {sock=load64(argv+(ai+1)*8);ai=ai+2;}
         else if m_eq(a,"--server") && ai+1<argc {srv=load64(argv+(ai+1)*8);ai=ai+2;}
         else if m_eq(a,"--project") && ai+1<argc {proj=load64(argv+(ai+1)*8);ai=ai+2;}
+        else if m_eq(a,"--token") && ai+1<argc {tok=load64(argv+(ai+1)*8);ai=ai+2;}
         else if m_eq(a,"--requirements") && ai+1<argc && !puppy_mcp_requirements {
             let path=load64(argv+(ai+1)*8);ai=ai+2;
             if m_eq(path,"-") {return puppy_error("MCP requires a requirements file path");}
@@ -426,10 +428,15 @@ fn puppy_mcp_cli(argc,argv) {
         }
         else if m_eq(a,"--author") && ai+1<argc {auth=load64(argv+(ai+1)*8);ai=ai+2;}
         else {
-            m_print(2,"PuppyCAD: Usage: puppycad --mcp [--requirements FILE] [--socket PATH | --server URL --project SLUG --author NAME]\n");
+            m_print(2,"PuppyCAD: Usage: puppycad --mcp [--requirements FILE] [--socket PATH | --server URL --project SLUG --token TOKEN --author NAME]\n");
             return 1;
         }
     }
+    if !m_len(tok) {
+        let etok=puppy_getenv("PUPPYCAD_TOKEN");
+        if etok {tok=etok;}
+    }
+    if m_len(tok) {puppy_remote_token=puppy_remote_persist_str(tok);}
     if !m_len(srv) {
         let esrv=puppy_getenv("PUPPYCAD_SERVER");
         if esrv {srv=esrv;}
@@ -492,5 +499,480 @@ fn puppy_mcp_cli(argc,argv) {
         m_reset(mark);
     }
     syscall(11,puppy_mcp_rbuf,65536,0,0,0,0);puppy_mcp_rbuf=0;
+    return 0;
+}
+
+// --- Sandboxed one-shot execution (`puppycad --mcp-exec --project FILE --sandbox-dir DIR`) ---
+
+fn puppy_mcp_exec_has_bad_path(s) {
+    if !s {return 0;}
+    let i=0;
+    while load8(s+i) {
+        let c=load8(s+i);
+        if c==47 || c==92 {return 1;}
+        if c==46 && load8(s+i+1)==46 {return 1;}
+        i=i+1;
+    }
+    return 0;
+}
+
+fn puppy_mcp_exec_write_result(ok,mutated,label,text,artifacts_json) {
+    puppy_mcp_write_str("{\"ok\":");
+    if ok {puppy_mcp_write_str("true");}else {puppy_mcp_write_str("false");}
+    puppy_mcp_write_str(",\"mutated\":");
+    if mutated {puppy_mcp_write_str("true");}else {puppy_mcp_write_str("false");}
+    if label && m_len(label) {
+        puppy_mcp_write_str(",\"label\":");
+        puppy_mcp_write_str(puppy_mcp_json_str(label));
+    }
+    if artifacts_json && m_len(artifacts_json) {
+        puppy_mcp_write_str(",\"artifacts\":");
+        puppy_mcp_write_str(artifacts_json);
+    }
+    puppy_mcp_write_str(",\"content\":[{\"type\":\"text\",\"text\":");
+    puppy_mcp_write_str(puppy_mcp_json_str(text));
+    puppy_mcp_write_str("}]}\n");
+    return 0;
+}
+
+fn puppy_mcp_exec_check_ops_sandbox(ops) {
+    let op=pc_first(ops);let idx=0;
+    while op {
+        let kind=j_string(op,"op");
+        if m_eq(kind,"import_step") || m_eq(kind,"import_footprint")
+            || m_eq(kind,"export_pcb_fab") || m_eq(kind,"export_section")
+            || m_eq(kind,"save") {
+            return m_cat("Operation not permitted in sandboxed remote mode: ",kind);
+        }
+        if m_eq(kind,"set_footprint_model") {
+            if m_len(j_string(op,"stlPath")) || m_len(j_string(op,"stepPath"))
+                || m_len(j_string(op,"stl_path")) || m_len(j_string(op,"step_path"))
+                || m_len(j_string(op,"path")) {
+                return "File path references are not permitted in sandboxed set_footprint_model";
+            }
+        }
+        op=load64(op+24);idx=idx+1;
+    }
+    return 0;
+}
+
+fn puppy_mcp_exec_atomic_save(proj_path,doc,format) {
+    let packed=puppy_serialize_document(doc,format,0);
+    if !packed {return 0;}
+    let tmp_path=m_cat(proj_path,".tmp");
+    if !puppy_write(tmp_path,load64(packed),load64(packed+8)) {
+        return cg_fail("Failed to write updated project file");
+    }
+    if syscall(82,tmp_path,proj_path,0,0,0,0)!=0 {
+        syscall(87,tmp_path,0,0,0,0,0);
+        return cg_fail("Failed to commit updated project file");
+    }
+    return 1;
+}
+
+fn puppy_mcp_exec_export_mime(fmt) {
+    if m_eq(fmt,"step") {return "application/step";}
+    if m_eq(fmt,"stl") {return "model/stl";}
+    if m_eq(fmt,"3mf") {return "model/3mf";}
+    if m_eq(fmt,"pdf") {return "application/pdf";}
+    if m_eq(fmt,"net") {return "text/plain; charset=utf-8";}
+    if m_eq(fmt,"net.json") {return "application/json; charset=utf-8";}
+    if m_eq(fmt,"kicad_pcb") {return "text/plain; charset=utf-8";}
+    if m_eq(fmt,"bom.csv") {return "text/csv; charset=utf-8";}
+    if m_eq(fmt,"bom.json") {return "application/json; charset=utf-8";}
+    if m_eq(fmt,"pcad.ir") {return "text/plain; charset=utf-8";}
+    if m_eq(fmt,"json") {return "application/json; charset=utf-8";}
+    return 0;
+}
+
+fn puppy_mcp_exec_basename(path) {
+    let base=path;let i=0;
+    while load8(path+i) {
+        if load8(path+i)==47 {base=path+i+1;}
+        i=i+1;
+    }
+    return base;
+}
+
+fn puppy_mcp_exec_screenshot(proj_path,sandbox_dir,args) {
+    if m_len(j_string(args,"out")) {
+        return puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Custom 'out' path is not permitted in remote mode\"}",0);
+    }
+    let hud_node=j_get(args,"hud");
+    if hud_node && j_kind(hud_node)!=4 {
+        return puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Only inline JSON object 'hud' is permitted in remote mode\"}",0);
+    }
+    let rw=960;let rh=640;
+    if j_get(args,"width") {rw=puppy_limit(j_integer(args,"width"),128,1600);}
+    if j_get(args,"height") {rh=puppy_limit(j_integer(args,"height"),128,1200);}
+    puppy_setenv("PUPPYCAD_LIVE_DISABLE","1");
+    let source=puppy_load_pcad_source(proj_path,1);
+    if !source {
+        let em=cg_error;if !em || !m_len(em) {em="Cannot load project for screenshot";}
+        let eo=puppy_live_err(em);
+        return puppy_mcp_exec_write_result(0,0,"",j_encode(eo),0);
+    }
+    let report=cad_project_inspect_source(source);
+    if !report {
+        let em=cg_error;if !em || !m_len(em) {em="Invalid project for screenshot";}
+        return puppy_mcp_exec_write_result(0,0,"",j_encode(puppy_live_err(em)),0);
+    }
+    puppy_headless_render=1;
+    puppy_render_w=rw;
+    puppy_render_h=rh;
+    if !puppy_editor_init(proj_path,source,j_get(report,"document"),report) {
+        puppy_headless_render=0;
+        return puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Cannot initialize headless render context\"}",0);
+    }
+    let out_path=m_cat(sandbox_dir,"/screenshot.png");
+    let req=j_object();
+    cg_j_text(req,"out",out_path);
+    puppy_mcp_copy_cam(req,args);
+    if !j_get(args,"clean") {j_add(req,"clean",j_new(5,1));}
+    let proj=puppy_project_ro();
+    puppy_pcb3d_cam_sync(proj);
+    if !puppy_live_apply_camera(req) {
+        let em=cg_error;if !em || !m_len(em) {em="Invalid camera arguments";}
+        puppy_editor_cleanup();puppy_headless_render=0;
+        return puppy_mcp_exec_write_result(0,0,"",j_encode(puppy_live_err(em)),0);
+    }
+    puppy_capture_apply_json(req);
+    let anim_still=j_string(args,"animation");
+    let posed_still=0;
+    if m_len(anim_still) && j_get(args,"at_ms") && proj && !cad_project_is_studio(proj) {
+        let item=cad_project_item(proj);
+        if item && m_eq(j_string(item,"type"),"assembly") {
+            let clip=puppy_motion_find_clip(j_get(item,"data"),anim_still);
+            if !clip {
+                puppy_editor_cleanup();puppy_headless_render=0;
+                return puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Animation clip not found\"}",0);
+            }
+            let t_ms=j_integer(args,"at_ms");
+            let posed=0;
+            if veh_is_clip(clip) {
+                if !veh_preview(proj,clip,t_ms) {
+                    let msg="Failed to simulate requested frame";
+                    if veh_preview_error {msg=m_slice(veh_preview_error+24,m_len(veh_preview_error+24));}
+                    puppy_editor_cleanup();puppy_headless_render=0;
+                    return puppy_mcp_exec_write_result(0,0,"",j_encode(puppy_live_err(msg)),0);
+                }
+                posed_still=1;
+            }else {posed=puppy_motion_eval_project(proj,clip,t_ms,1);}
+            if posed {
+                let pmesh=cad_project_mesh(posed);
+                if pmesh && !j_get(pmesh,"error") {
+                    puppy_keep_camera=1;
+                    puppy_upload(posed,pmesh);
+                    puppy_keep_camera=0;
+                    posed_still=1;
+                }
+            }
+        }
+    }
+    if j_value(j_get(args,"mrc_overlay")) {
+        puppy_mrc_overlay_apply(proj);
+        puppy_refresh(proj);
+    }
+    puppy_draw_frame(0);
+    let shot_ok=puppy_live_capture_png(out_path);
+    puppy_capture_reset_opts();
+    let sw=puppy_last_shot_w;let sh=puppy_last_shot_h;
+    if posed_still {puppy_motion_restore_preview(proj);}
+    if j_value(j_get(args,"mrc_overlay")) {puppy_mrc_overlay_clear();}
+    puppy_editor_cleanup();
+    puppy_headless_render=0;
+    if !shot_ok {
+        syscall(87,out_path,0,0,0,0,0);
+        return puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Failed to capture PNG\"}",0);
+    }
+    let fd=syscall(2,out_path,0x80000,0,0,0,0);
+    if fd<0 {
+        syscall(87,out_path,0,0,0,0,0);
+        return puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Cannot read captured PNG\"}",0);
+    }
+    let meta=j_object();
+    j_add(meta,"ok",j_new(5,1));
+    cg_j_int(meta,"width",sw);
+    cg_j_int(meta,"height",sh);
+    cg_j_text(meta,"mimeType","image/png");
+    let meta_s=j_encode(meta);
+    puppy_mcp_write_str("{\"ok\":true,\"mutated\":false,\"content\":[{\"type\":\"text\",\"text\":");
+    puppy_mcp_write_str(puppy_mcp_json_str(meta_s));
+    puppy_mcp_write_str("},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"");
+    let in_buf=m_take(3072);
+    let b64_buf=m_take(4096);
+    let eof=0;
+    while !eof {
+        let have=0;
+        while have<3072 && !eof {
+            let n=syscall(0,fd,in_buf+have,3072-have,0,0,0);
+            if n>0 {have=have+n;}
+            else if n==0 {eof=1;}
+            else if n!=-4 {eof=1;}
+        }
+        if have>0 {
+            let enc_len=puppy_mcp_b64_encode(in_buf,have,b64_buf);
+            puppy_write_all(1,b64_buf,enc_len);
+        }
+    }
+    puppy_mcp_write_str("\"}]}\n");
+    syscall(3,fd,0,0,0,0,0);
+    syscall(87,out_path,0,0,0,0,0);
+    return 0;
+}
+
+fn puppy_mcp_exec_cli(argc,argv) {
+    let proj_path="";let sandbox_dir="";
+    let ai=2;
+    while ai<argc {
+        let a=load64(argv+ai*8);
+        if m_eq(a,"--project") && ai+1<argc {proj_path=load64(argv+(ai+1)*8);ai=ai+2;}
+        else if m_eq(a,"--sandbox-dir") && ai+1<argc {sandbox_dir=load64(argv+(ai+1)*8);ai=ai+2;}
+        else {
+            m_print(2,"PuppyCAD: Usage: puppycad --mcp-exec --project FILE --sandbox-dir DIR\n");
+            return 1;
+        }
+    }
+    if !m_len(proj_path) || !m_len(sandbox_dir) {
+        m_print(2,"PuppyCAD: --mcp-exec requires --project FILE and --sandbox-dir DIR\n");
+        return 1;
+    }
+    puppy_mcp_sandbox_dir=sandbox_dir;
+    cg_begin();
+    let raw_in=puppy_read_stdin();
+    if !raw_in || !m_len(raw_in) {
+        puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Empty stdin request\"}",0);
+        return 0;
+    }
+    let req=j_parse(raw_in);
+    if !req || j_kind(req)!=4 {
+        puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Invalid JSON request\"}",0);
+        return 0;
+    }
+    let name=j_string(req,"name");
+    let args=j_get(req,"arguments");
+    if !args || j_kind(args)!=4 {args=j_object();}
+
+    if m_eq(name,"cad_screenshot") {
+        return puppy_mcp_exec_screenshot(proj_path,sandbox_dir,args);
+    }
+
+    let doc=puppy_offline_load_doc(proj_path);
+    if !doc {
+        let em=cg_error;if !em || !m_len(em) {em="Cannot open project file";}
+        puppy_mcp_exec_write_result(0,0,"",j_encode(puppy_live_err(em)),0);
+        return 0;
+    }
+    let saved_format=puppy_file_format;
+
+    if m_eq(name,"cad_status") {
+        let resp=puppy_live_cmd_status(doc);
+        puppy_mcp_exec_write_result(j_value(j_get(resp,"ok"))!=0,0,"",j_encode(resp),0);
+        return 0;
+    }
+    if m_eq(name,"cad_inspect") {
+        let resp=puppy_live_cmd_inspect(doc,args);
+        puppy_mcp_exec_write_result(j_value(j_get(resp,"ok"))!=0,0,"",j_encode(resp),0);
+        return 0;
+    }
+    if m_eq(name,"cad_query") {
+        let resp=puppy_live_cmd_query(doc,args);
+        puppy_mcp_exec_write_result(j_value(j_get(resp,"ok"))!=0,0,"",j_encode(resp),0);
+        return 0;
+    }
+    if m_eq(name,"cad_measure") {
+        let resp=puppy_live_measure_doc(doc,args);
+        puppy_mcp_exec_write_result(j_value(j_get(resp,"ok"))!=0,0,"",j_encode(resp),0);
+        return 0;
+    }
+    if m_eq(name,"cad_check_requirements") {
+        let resp=puppy_req_report(doc,args);
+        puppy_mcp_exec_write_result(j_value(j_get(resp,"ok"))!=0,0,"",j_encode(resp),0);
+        return 0;
+    }
+    if m_eq(name,"cad_analyze") {
+        let areq=j_object();
+        let spec=j_get(args,"spec");
+        if spec && j_kind(spec)==4 {areq=j_parse(j_encode(spec));}
+        if m_len(j_string(args,"kind")) {cg_j_set(areq,"kind",j_new(2,j_string(args,"kind")));}
+        let resp=puppy_sim_run(doc,areq);
+        puppy_mcp_exec_write_result(j_value(j_get(resp,"ok"))!=0,0,"",j_encode(resp),0);
+        return 0;
+    }
+    if m_eq(name,"cad_apply") {
+        let ops=j_get(args,"ops");
+        if !ops || j_kind(ops)!=3 {
+            puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Missing 'ops' array\"}",0);
+            return 0;
+        }
+        let bad=puppy_mcp_exec_check_ops_sandbox(ops);
+        if bad {
+            puppy_mcp_exec_write_result(0,0,"",j_encode(puppy_live_err(bad)),0);
+            return 0;
+        }
+        let flags=m_take(64);gui__zero(flags,64);
+        let first_kind="";let has_cp=0;
+        let op=pc_first(ops);let idx=0;
+        while op {
+            let prev_mut=load64(flags);
+            let okind=j_string(op,"op");
+            if m_eq(okind,"create_checkpoint") {has_cp=1;}
+            cg_begin();
+            let next=puppy_live_exec_op(doc,op,flags);
+            if !next {
+                let err=puppy_live_err(cg_error);
+                cg_j_int(err,"failedOpIndex",idx);
+                puppy_mcp_exec_write_result(0,0,"",j_encode(err),0);
+                return 0;
+            }
+            if !m_len(first_kind) && (load64(flags) && !prev_mut || m_eq(okind,"create_checkpoint")) {
+                first_kind=okind;
+            }
+            doc=next;
+            op=load64(op+24);idx=idx+1;
+        }
+        let lbl=puppy_remote_op_label(first_kind);
+        let mutated=(load64(flags)!=0 || has_cp!=0);
+        if mutated {
+            puppy_ehist_inject_into_doc(doc);
+            if !puppy_mcp_exec_atomic_save(proj_path,doc,saved_format) {
+                puppy_mcp_exec_write_result(0,0,"",j_encode(puppy_live_err(cg_error)),0);
+                return 0;
+            }
+        }
+        let out=puppy_live_ok();
+        cg_j_int(out,"applied",idx);
+        cg_j_text(out,"label",lbl);
+        if load64(flags+48) {cg_j_text(out,"lastCreatedId",load64(flags+48));}
+        if j_get(args,"requirements") {j_add(out,"requirements",puppy_req_report(doc,args));}
+        puppy_mcp_exec_write_result(1,mutated,lbl,j_encode(out),0);
+        return 0;
+    }
+    if m_eq(name,"cad_set_doc") {
+        let next_doc=j_get(args,"document");
+        if !next_doc || j_kind(next_doc)!=4 {
+            puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Missing 'document' object\"}",0);
+            return 0;
+        }
+        let staged=j_parse(j_encode(next_doc));
+        if !staged {
+            puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Invalid document JSON\"}",0);
+            return 0;
+        }
+        if !puppy_mcp_exec_atomic_save(proj_path,staged,saved_format) {
+            puppy_mcp_exec_write_result(0,0,"",j_encode(puppy_live_err(cg_error)),0);
+            return 0;
+        }
+        let out=puppy_live_ok();
+        cg_j_text(out,"label","Replaced document");
+        if j_get(args,"requirements") {j_add(out,"requirements",puppy_req_report(staged,args));}
+        puppy_mcp_exec_write_result(1,1,"Replaced document",j_encode(out),0);
+        return 0;
+    }
+    if m_eq(name,"cad_export") {
+        let bad_in=j_string(args,"input");
+        let bad_out=j_string(args,"output");
+        if puppy_mcp_exec_has_bad_path(bad_in) || puppy_mcp_exec_has_bad_path(bad_out) || m_len(bad_in) || m_len(bad_out) {
+            puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Raw 'input'/'output' paths are forbidden in remote mode; pass 'format' enum instead\"}",0);
+            return 0;
+        }
+        let fmt=j_string(args,"format");
+        let mime=puppy_mcp_exec_export_mime(fmt);
+        if !mime {
+            puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Unsupported export format. Allowed: step, stl, 3mf, pdf, net, net.json, kicad_pcb, bom.csv, bom.json, pcad.ir, json\"}",0);
+            return 0;
+        }
+        let fname=m_cat("export.",fmt);
+        let out_path=m_cat(sandbox_dir,m_cat("/",fname));
+        if m_eq(fmt,"pcad.ir") || m_eq(fmt,"json") {
+            let raw=puppy_read_bytes(proj_path);
+            if !raw {
+                puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Cannot read project bytes\"}",0);
+                return 0;
+            }
+            let mode="unpack";if m_eq(fmt,"pcad.ir") {mode="ir";}
+            let payload=puppy_convert_payload(raw,proj_path,mode,out_path);
+            if !payload || !puppy_write(out_path,load64(payload),load64(payload+8)) {
+                let em=cg_error;if !em || !m_len(em) {em="Export conversion failed";}
+                puppy_mcp_exec_write_result(0,0,"",j_encode(puppy_live_err(em)),0);
+                return 0;
+            }
+        }else {
+            let wanted_asm=j_string(args,"assembly");
+            if m_len(wanted_asm) {
+                let target=puppy_live_find_item_by_id_or_name(j_get(doc,"items"),wanted_asm);
+                if !target || !m_eq(j_string(target,"type"),"assembly") {
+                    puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Assembly not found\"}",0);
+                    return 0;
+                }
+                let apath=pc_item_path_json(j_get(doc,"items"),j_string(target,"id"));
+                if !apath {
+                    puppy_mcp_exec_write_result(0,0,"","{\"ok\":false,\"error\":\"Assembly not found\"}",0);
+                    return 0;
+                }
+                cg_j_set(doc,"selectedPath",apath);
+            }
+            if !puppy_export(doc,out_path,0) {
+                let em=cg_error;if !em || !m_len(em) {em="Export failed";}
+                puppy_mcp_exec_write_result(0,0,"",j_encode(puppy_live_err(em)),0);
+                return 0;
+            }
+        }
+        let arts=j_array();
+        let aobj=j_object();
+        cg_j_text(aobj,"file",fname);
+        cg_j_text(aobj,"filename",fname);
+        cg_j_text(aobj,"mime",mime);
+        j_add(arts,0,aobj);
+        let resp=puppy_live_ok();
+        cg_j_text(resp,"format",fmt);
+        cg_j_text(resp,"filename",fname);
+        cg_j_text(resp,"mime",mime);
+        puppy_mcp_exec_write_result(1,0,"",j_encode(resp),j_encode(arts));
+        return 0;
+    }
+    if m_eq(name,"cad_export_fab") {
+        let board_w=j_string(args,"board");
+        let fab_dir=m_cat(sandbox_dir,"/fab");
+        syscall(83,fab_dir,448,0,0,0,0); // mkdir 0700
+        let man_path_p=m_take(8);store64(man_path_p,0);
+        let man=puppy_pcb_export_fab(doc,fab_dir,board_w,"",1,man_path_p);
+        if !man {
+            let em=cg_error;if !em || !m_len(em) {em="PCB fab export failed";}
+            puppy_mcp_exec_write_result(0,0,"",j_encode(puppy_live_err(em)),0);
+            return 0;
+        }
+        let arts=j_array();
+        let fitem=pc_first(j_get(man,"files"));
+        while fitem {
+            let fp=j_value(fitem);
+            let bn=puppy_mcp_exec_basename(fp);
+            if m_len(bn) && !puppy_mcp_exec_has_bad_path(bn) {
+                let aobj=j_object();
+                cg_j_text(aobj,"file",m_cat("fab/",bn));
+                cg_j_text(aobj,"filename",bn);
+                let mm="text/plain; charset=utf-8";
+                if puppy_capture_ends_with(bn,".csv") {mm="text/csv; charset=utf-8";}
+                cg_j_text(aobj,"mime",mm);
+                j_add(arts,0,aobj);
+            }
+            fitem=load64(fitem+24);
+        }
+        let mp=load64(man_path_p);
+        if mp && m_len(mp) {
+            let mbn=puppy_mcp_exec_basename(mp);
+            if m_len(mbn) && !puppy_mcp_exec_has_bad_path(mbn) {
+                let aobj=j_object();
+                cg_j_text(aobj,"file",m_cat("fab/",mbn));
+                cg_j_text(aobj,"filename",mbn);
+                cg_j_text(aobj,"mime","application/json; charset=utf-8");
+                j_add(arts,0,aobj);
+            }
+        }
+        puppy_mcp_exec_write_result(1,0,"",j_encode(man),j_encode(arts));
+        return 0;
+    }
+
+    puppy_mcp_exec_write_result(0,0,"",j_encode(puppy_live_err(m_cat("Unsupported tool in --mcp-exec: ",name))),0);
     return 0;
 }

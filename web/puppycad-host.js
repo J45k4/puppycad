@@ -28,7 +28,7 @@ function translateShaderToES300(src) {
     return "#version 300 es\nprecision highp float;\nprecision highp int;\n" + out;
 }
 
-export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, onResize, shouldIgnoreKey, onLog }) {
+export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, onResize, shouldIgnoreKey, onLog, onEvent, onContextLost }) {
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
 
@@ -316,6 +316,21 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
     function enqueueEvent(ev) {
         if (eventQueue.length > 512) eventQueue.shift();
         eventQueue.push(ev);
+        if (onEvent) onEvent();
+    }
+
+    const activeTouches = new Map();
+    let pinchLastDist = 0;
+    let pinchWheelAccum = 0;
+    let touchPanActive = false;
+
+    function twoTouchMetrics() {
+        const pts = Array.from(activeTouches.values());
+        const a = pts[0], b = pts[1];
+        const mx = Math.round((a.x + b.x) / 2);
+        const my = Math.round((a.y + b.y) / 2);
+        const dist = Math.hypot(b.x - a.x, b.y - a.y);
+        return { mx, my, dist };
     }
 
     const onContextMenu = (e) => { e.preventDefault(); };
@@ -324,6 +339,34 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         canvasFocused = true;
         updateModifiers(e);
         const { x, y } = canvasCoords(e);
+        if (e.pointerType === "touch") {
+            try { canvas.setPointerCapture(e.pointerId); } catch {}
+            activeTouches.set(e.pointerId, { x, y });
+            if (activeTouches.size === 1) {
+                if (x !== pointerX || y !== pointerY) {
+                    enqueueEvent({ kind: 1024, state: mouseButtonsMask, x, y, dx: x - pointerX, dy: y - pointerY });
+                }
+                mouseButtonsMask |= 1;
+                pointerX = x; pointerY = y;
+                enqueueEvent({ kind: 1025, button: 1, x, y });
+                return;
+            }
+            if (activeTouches.size === 2) {
+                if (mouseButtonsMask & 1) {
+                    mouseButtonsMask &= ~1;
+                    enqueueEvent({ kind: 1026, button: 1, x: pointerX, y: pointerY });
+                }
+                const { mx, my, dist } = twoTouchMetrics();
+                pinchLastDist = dist;
+                pinchWheelAccum = 0;
+                touchPanActive = true;
+                pointerX = mx; pointerY = my;
+                mouseButtonsMask |= 2;
+                enqueueEvent({ kind: 1025, button: 2, x: mx, y: my });
+                return;
+            }
+            return;
+        }
         const btn = domButtonToSDL(e.button);
         if (x !== pointerX || y !== pointerY) {
             enqueueEvent({ kind: 1024, state: mouseButtonsMask, x, y, dx: x - pointerX, dy: y - pointerY });
@@ -336,6 +379,37 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
     const onPointerMove = (e) => {
         updateModifiers(e);
         const { x, y } = canvasCoords(e);
+        if (e.pointerType === "touch" && activeTouches.has(e.pointerId)) {
+            activeTouches.set(e.pointerId, { x, y });
+            if (activeTouches.size >= 2 && touchPanActive) {
+                const { mx, my, dist } = twoTouchMetrics();
+                const dx = mx - pointerX;
+                const dy = my - pointerY;
+                pointerX = mx; pointerY = my;
+                if (dx !== 0 || dy !== 0) {
+                    enqueueEvent({ kind: 1024, state: 2, x: mx, y: my, dx, dy });
+                }
+                pinchWheelAccum += dist - pinchLastDist;
+                pinchLastDist = dist;
+                while (pinchWheelAccum >= 18) {
+                    pinchWheelAccum -= 18;
+                    enqueueEvent({ kind: 1027, dx: 0, dy: 1 });
+                }
+                while (pinchWheelAccum <= -18) {
+                    pinchWheelAccum += 18;
+                    enqueueEvent({ kind: 1027, dx: 0, dy: -1 });
+                }
+                return;
+            }
+            if (activeTouches.size === 1) {
+                const dx = x - pointerX;
+                const dy = y - pointerY;
+                pointerX = x; pointerY = y;
+                enqueueEvent({ kind: 1024, state: mouseButtonsMask, x, y, dx, dy });
+                return;
+            }
+            return;
+        }
         const dx = x - pointerX;
         const dy = y - pointerY;
         pointerX = x; pointerY = y;
@@ -344,6 +418,27 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
     const onPointerUp = (e) => {
         updateModifiers(e);
         const { x, y } = canvasCoords(e);
+        if (e.pointerType === "touch") {
+            try { canvas.releasePointerCapture(e.pointerId); } catch {}
+            activeTouches.delete(e.pointerId);
+            if (touchPanActive && activeTouches.size < 2) {
+                touchPanActive = false;
+                pinchLastDist = 0;
+                pinchWheelAccum = 0;
+                if (mouseButtonsMask & 2) {
+                    mouseButtonsMask &= ~2;
+                    enqueueEvent({ kind: 1026, button: 2, x: pointerX, y: pointerY });
+                }
+                return;
+            }
+            if (activeTouches.size === 0 && (mouseButtonsMask & 1)) {
+                mouseButtonsMask &= ~1;
+                pointerX = x; pointerY = y;
+                enqueueEvent({ kind: 1026, button: 1, x, y });
+                return;
+            }
+            return;
+        }
         const btn = domButtonToSDL(e.button);
         mouseButtonsMask &= ~domButtonBit(btn);
         pointerX = x; pointerY = y;
@@ -404,6 +499,11 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         }
     };
 
+    const onContextLostHandler = (e) => {
+        e.preventDefault();
+        if (onContextLost) onContextLost(e);
+    };
+
     const resizeObserver = new ResizeObserver(handleResize);
 
     function attachListeners() {
@@ -411,9 +511,11 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         canvas.addEventListener("pointerdown", onPointerDown);
         canvas.addEventListener("pointermove", onPointerMove);
         canvas.addEventListener("pointerup", onPointerUp);
+        canvas.addEventListener("pointercancel", onPointerUp);
         canvas.addEventListener("wheel", onWheel, { passive: false });
         canvas.addEventListener("blur", onBlur);
         canvas.addEventListener("focus", onFocus);
+        canvas.addEventListener("webglcontextlost", onContextLostHandler);
         window.addEventListener("keydown", onKeyDown);
         window.addEventListener("keyup", onKeyUp);
         window.addEventListener("resize", handleResize);
@@ -426,9 +528,11 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         canvas.removeEventListener("pointerdown", onPointerDown);
         canvas.removeEventListener("pointermove", onPointerMove);
         canvas.removeEventListener("pointerup", onPointerUp);
+        canvas.removeEventListener("pointercancel", onPointerUp);
         canvas.removeEventListener("wheel", onWheel);
         canvas.removeEventListener("blur", onBlur);
         canvas.removeEventListener("focus", onFocus);
+        canvas.removeEventListener("webglcontextlost", onContextLostHandler);
         window.removeEventListener("keydown", onKeyDown);
         window.removeEventListener("keyup", onKeyUp);
         window.removeEventListener("resize", handleResize);
@@ -437,6 +541,9 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
 
     // --- WebGL2 Object & FFI Table ---
     const glObjects = new Map();
+    const boundBuf = new Map();
+    const bufSizes = new Map();
+    let boundVao = 0;
     let nextGlId = 1;
     function wrapGlObj(obj) {
         if (!obj) return 0;
@@ -454,6 +561,9 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
             if (obj) {
                 deleter(obj);
                 glObjects.delete(id);
+                bufSizes.delete(id);
+                for (const [t, b] of boundBuf) { if (b === id) boundBuf.delete(t); }
+                if (boundVao === id) boundVao = 0;
             }
         }
         return 0n;
@@ -552,18 +662,30 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
             return 0n;
         },
         glDeleteBuffers: (count, ptr) => glDeleteList(count, ptr, (b) => gl.deleteBuffer(b)),
-        glBindBuffer: (target, bufId) => { gl.bindBuffer(Number(target), getGlObj(bufId)); return 0n; },
+        glBindBuffer: (target, bufId) => {
+            const t = Number(target), id = Number(bufId);
+            if (boundBuf.get(t) === id) return 0n;
+            boundBuf.set(t, id);
+            gl.bindBuffer(t, getGlObj(id));
+            return 0n;
+        },
         glBindBufferBase: (target, index, bufId) => {
             gl.bindBufferBase(Number(target), Number(index), getGlObj(bufId));
             return 0n;
         },
         glBufferData: (target, size, dataPtr, usage) => {
-            const sz = Number(size);
-            if (dataPtr) {
-                gl.bufferData(Number(target), u8().subarray(Number(dataPtr), Number(dataPtr) + sz), Number(usage));
-            } else {
-                gl.bufferData(Number(target), sz, Number(usage));
+            const t = Number(target), sz = Number(size);
+            const curId = boundBuf.get(t) || 0;
+            if (dataPtr && t === 0x8a11 && curId && bufSizes.get(curId) === sz) {
+                gl.bufferSubData(t, 0, u8().subarray(Number(dataPtr), Number(dataPtr) + sz));
+                return 0n;
             }
+            if (dataPtr) {
+                gl.bufferData(t, u8().subarray(Number(dataPtr), Number(dataPtr) + sz), Number(usage));
+            } else {
+                gl.bufferData(t, sz, Number(usage));
+            }
+            if (curId) bufSizes.set(curId, sz);
             return 0n;
         },
         glGenVertexArrays: (count, ptr) => {
@@ -571,7 +693,13 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
             return 0n;
         },
         glDeleteVertexArrays: (count, ptr) => glDeleteList(count, ptr, (v) => gl.deleteVertexArray(v)),
-        glBindVertexArray: (vaoId) => { gl.bindVertexArray(getGlObj(vaoId)); return 0n; },
+        glBindVertexArray: (vaoId) => {
+            const id = Number(vaoId);
+            if (boundVao === id) return 0n;
+            boundVao = id;
+            gl.bindVertexArray(getGlObj(id));
+            return 0n;
+        },
         glEnableVertexAttribArray: (idx) => { gl.enableVertexAttribArray(Number(idx)); return 0n; },
         glVertexAttribPointer: (idx, size, type, normalized, stride, offset) => {
             gl.vertexAttribPointer(Number(idx), Number(size), Number(type), normalized !== 0n, Number(stride), Number(offset));
@@ -1243,5 +1371,6 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
             }
         },
         get hasQueuedEvents() { return eventQueue.length > 0; },
+        get isPointerDown() { return mouseButtonsMask !== 0 || activeTouches.size > 0; },
     };
 }

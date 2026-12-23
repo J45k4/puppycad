@@ -78,12 +78,58 @@ export async function deleteLocalProject(id) {
 
 export async function checkServerHealth() {
     try {
-        const res = await fetch("/api/health", { cache: "no-store" });
+        const res = await fetch("/api/health", { cache: "no-store", credentials: "same-origin" });
         if (!res.ok) return null;
         return await res.json();
     } catch {
         return null;
     }
+}
+
+export async function checkAuthStatus() {
+    try {
+        const res = await fetch("/api/auth/me", { cache: "no-store", credentials: "same-origin" });
+        if (!res.ok) return { authEnabled: false, authenticated: true };
+        return await res.json();
+    } catch {
+        return { authEnabled: false, authenticated: true };
+    }
+}
+
+export async function loginWithToken(token) {
+    const res = await fetch("/api/auth/session", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+    });
+    if (!res.ok) {
+        const err = new Error(`Invalid API key (${res.status})`);
+        err.status = res.status;
+        throw err;
+    }
+    return await res.json();
+}
+
+export async function logoutSession() {
+    await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+}
+
+export async function getSharedProject(token) {
+    const res = await fetch(`/api/share/${encodeURIComponent(token)}`, { cache: "no-store" });
+    if (!res.ok) {
+        const err = new Error(`Failed to load shared design (${res.status})`);
+        err.status = res.status;
+        throw err;
+    }
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return {
+        id: `share-${token.slice(0, 8)}`,
+        name: res.headers.get("X-Project-Name") || "Shared.pcad",
+        data: buf,
+        revision: parseInt(res.headers.get("X-Project-Revision") || "1", 10) || 1,
+        readOnly: true,
+    };
 }
 
 export async function listServerProjects(opts = {}) {
@@ -93,8 +139,15 @@ export async function listServerProjects(opts = {}) {
     if (opts.live) qs.set("live", "1");
     if (opts.sort) qs.set("sort", opts.sort);
     const qstr = qs.toString();
-    const res = await fetch(qstr ? `/api/projects?${qstr}` : "/api/projects", { cache: "no-store" });
-    if (!res.ok) throw new Error(`Server returned ${res.status}`);
+    const res = await fetch(qstr ? `/api/projects?${qstr}` : "/api/projects", {
+        cache: "no-store",
+        credentials: "same-origin",
+    });
+    if (!res.ok) {
+        const err = new Error(`Server returned ${res.status}`);
+        err.status = res.status;
+        throw err;
+    }
     const list = await res.json();
     if (opts.sort === "name") {
         list.sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id));
@@ -107,8 +160,15 @@ export async function listServerProjects(opts = {}) {
 }
 
 export async function getServerProject(id) {
-    const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, { cache: "no-store" });
-    if (!res.ok) throw new Error(`Failed to load project '${id}' (${res.status})`);
+    const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, {
+        cache: "no-store",
+        credentials: "same-origin",
+    });
+    if (!res.ok) {
+        const err = new Error(`Failed to load project '${id}' (${res.status})`);
+        err.status = res.status;
+        throw err;
+    }
     const buf = new Uint8Array(await res.arrayBuffer());
     const name = res.headers.get("X-Project-Name") || `${id}.pcad`;
     const revRaw = res.headers.get("X-Project-Revision");
@@ -130,6 +190,7 @@ export async function putServerProject(id, name, data, meta = {}) {
         "Content-Type": "application/octet-stream",
         "X-Project-Name": name,
     };
+    if (meta.expectedRevision > 0) headers["X-Expected-Revision"] = String(meta.expectedRevision);
     if (meta.author) headers["X-Author"] = meta.author;
     if (meta.label) headers["X-Edit-Label"] = meta.label;
     if (meta.clientId) headers["X-Client-Id"] = meta.clientId;
@@ -139,31 +200,63 @@ export async function putServerProject(id, name, data, meta = {}) {
     if (meta.tags) headers["X-Project-Tags"] = meta.tags;
     const res = await fetch(
         `/api/projects/${encodeURIComponent(id)}?name=${encodeURIComponent(name)}`,
-        { method: "PUT", headers, body: bytes }
+        { method: "PUT", credentials: "same-origin", headers, body: bytes }
     );
-    if (!res.ok) throw new Error(`Failed to save project '${id}' to FlexDB (${res.status})`);
+    if (!res.ok) {
+        let msg = `Failed to save project '${id}' to FlexDB (${res.status})`;
+        if (res.status === 409) {
+            try {
+                const body = await res.json();
+                msg = `Revision conflict (server is at rev ${body.currentRevision}). Reload to get latest.`;
+            } catch {
+                msg = "Revision conflict. Reload to get latest.";
+            }
+        }
+        const err = new Error(msg);
+        err.status = res.status;
+        throw err;
+    }
     return await res.json();
 }
 
 export async function deleteServerProject(id) {
-    const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, { method: "DELETE" });
-    if (!res.ok) throw new Error(`Failed to delete project '${id}' (${res.status})`);
+    const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+    });
+    if (!res.ok) {
+        const err = new Error(`Failed to delete project '${id}' (${res.status})`);
+        err.status = res.status;
+        throw err;
+    }
     return await res.json();
 }
 
 export async function getServerProjectMeta(id) {
-    const res = await fetch(`/api/projects/${encodeURIComponent(id)}/meta`, { cache: "no-store" });
-    if (!res.ok) throw new Error(`Failed to load project meta '${id}' (${res.status})`);
+    const res = await fetch(`/api/projects/${encodeURIComponent(id)}/meta`, {
+        cache: "no-store",
+        credentials: "same-origin",
+    });
+    if (!res.ok) {
+        const err = new Error(`Failed to load project meta '${id}' (${res.status})`);
+        err.status = res.status;
+        throw err;
+    }
     return await res.json();
 }
 
 export async function updateServerProjectMeta(id, meta) {
     const res = await fetch(`/api/projects/${encodeURIComponent(id)}/meta`, {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(meta || {}),
     });
-    if (!res.ok) throw new Error(`Failed to update project meta '${id}' (${res.status})`);
+    if (!res.ok) {
+        const err = new Error(`Failed to update project meta '${id}' (${res.status})`);
+        err.status = res.status;
+        throw err;
+    }
     return await res.json();
 }
 
@@ -171,14 +264,20 @@ export async function duplicateServerProject(id, toId, name) {
     const qs = new URLSearchParams({ to: toId, name });
     const res = await fetch(`/api/projects/${encodeURIComponent(id)}/duplicate?${qs.toString()}`, {
         method: "POST",
+        credentials: "same-origin",
     });
-    if (!res.ok) throw new Error(`Failed to duplicate project '${id}' (${res.status})`);
+    if (!res.ok) {
+        const err = new Error(`Failed to duplicate project '${id}' (${res.status})`);
+        err.status = res.status;
+        throw err;
+    }
     return await res.json();
 }
 
 export async function putServerThumbnail(id, pngBlob) {
     const res = await fetch(`/api/projects/${encodeURIComponent(id)}/thumbnail`, {
         method: "PUT",
+        credentials: "same-origin",
         headers: { "Content-Type": "image/png" },
         body: pngBlob,
     });
@@ -189,6 +288,7 @@ export async function sendServerPresence(id, payload) {
     try {
         const res = await fetch(`/api/projects/${encodeURIComponent(id)}/presence`, {
             method: "POST",
+            credentials: "same-origin",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload || {}),
         });

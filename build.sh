@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 case ${1:-build} in
-    build|test|web) ;;
-    *) echo "Usage: ./build.sh [build|test [path...] [flextest options]|web]" >&2; exit 2 ;;
+    build|test|web|verify) ;;
+    *) echo "Usage: ./build.sh [build|test [path...] [flextest options]|web|verify [file.flex ...]]" >&2; exit 2 ;;
 esac
 output="$PWD/workdir/flexscript"
 mkdir -p "$output"
@@ -165,8 +165,20 @@ fi
 if ! grep -Fq 'innerDiameterMm' "$stage/libs/cad/project.flex"; then
     patch --silent --forward -d "$stage/libs" -p1 < patches/cad-hollow-pipe-sweep.patch
 fi
+# Add quaternion+translation rigid-body mode (moving==3) to studio vertex shaders.
+if ! grep -Fq '(sw_v3 == 3)' "$stage/libs/render/shaders-compiled.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/render-studio-rigid-quat.patch
+fi
+# Promote JSON encoding buffers above 6 MiB to the 32 MiB CAD file block.
+if ! grep -Fq 'm_reserve_cad_file' "$stage/libs/json/tree.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/json-xl-encode.patch
+fi
 FLEXSCRIPT_LIB="$stage/libs"
-if [[ ${1:-build} == web ]]; then
+if [[ ${1:-build} == verify ]]; then
+    shift
+    if (( $# == 0 )); then set -- server/verified.flex --no-trusted; fi
+    "$FLEX_COMPILER" verify "$@"
+elif [[ ${1:-build} == web ]]; then
     if ! patch --silent --reverse --dry-run --force -d "$stage/lib" -p1 < patches/wasm-ffi-words.patch >/dev/null 2>&1; then
         patch --silent --forward -d "$stage/lib" -p1 < patches/wasm-ffi-words.patch
     fi
@@ -177,6 +189,7 @@ if [[ ${1:-build} == web ]]; then
         patch --silent --forward -d "$stage/libs" -p1 < patches/wasm-no-wayland-callbacks.patch
     fi
     "$FLEX_COMPILER" --target wasm32 main.flex -o "$stage/puppycad.wasm"
+    python3 tools/patch_wasm_mem.py "$stage/puppycad.wasm"
     "$FLEX_COMPILER" --native-pipeline direct server/web-server.flex -o "$stage/puppycad-server"
     mkdir -p "$output/web"
     cp -a web/. "$output/web/"
@@ -199,7 +212,7 @@ else
         if (( $# == 0 )); then set -- tests -v; fi
         # Let flextest resolve paths and filters, including options before paths.
         suites=$("$output/flextest" --list "$@")
-        if [[ $suites =~ /(web_browser|web_flexdb|requirements_remote|multiplayer_catalog)\.flex[[:space:]] ]]; then
+        if [[ $suites =~ /(web_browser|web_flexdb|embed_viz|requirements_remote|multiplayer_catalog|mcp_service)\.flex[[:space:]] ]]; then
             ./build.sh web
         fi
         # Keep socket paths short and clean up even after a failed assertion

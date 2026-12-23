@@ -101,7 +101,10 @@ fn puppy_load_pcad_source(path,keep_snapshot) {
         // The CAD SDK parses the compact source into its own tree. Recycle
         // the decoder arena before opening a second copy of a large assembly.
         let compact=puppy_snapshot(source);m_reset(mark);
-        source=m_slice(compact+24,load64(compact+16));puppy_drop(compact);
+        let clen=load64(compact+16);
+        if clen>=16777215 {source=m_take_block(PUPPY_FILE_LIMIT);m_copy(source,compact+24,clen+1);}
+        else {source=m_slice(compact+24,clen);}
+        puppy_drop(compact);
     }
     return source;
 }

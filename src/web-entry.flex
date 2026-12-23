@@ -65,11 +65,17 @@ fn puppy_web_set_capture_opts(clean,studio,planes,grid,sketches,dims) {
 }
 
 fn puppy_web_orbit_step(dyaw_mdeg,dpitch_mdeg) {
-    return puppy_camera_rotate(dyaw_mdeg,dpitch_mdeg);
+    let mark=m_mark();cg_begin();
+    let ok=puppy_camera_rotate(dyaw_mdeg,dpitch_mdeg);
+    m_reset(mark);
+    return ok;
 }
 
 fn puppy_web_draw_now() {
-    return puppy_draw_frame(1);
+    let mark=m_mark();cg_begin();
+    let ok=puppy_draw_frame(1);
+    m_reset(mark);
+    return ok;
 }
 
 fn puppy_web_close() {
@@ -175,4 +181,321 @@ fn puppy_web_active_view() {
     if puppy_sch_open {return "circuit";}
     if puppy_sketch {return "sketch";}
     return "3d";
+}
+
+fn puppy_web_set_embed_mode(enabled) {
+    puppy_embed_mode=(enabled!=0);
+    puppy_capture_clean=(enabled!=0);
+    puppy_ed_dirty=1;
+    return 1;
+}
+
+fn puppy_web_set_bg_rgb(r,g,b,is_light) {
+    puppy_custom_bg=1;
+    puppy_custom_bg_r=puppy_limit(r,0,255);
+    puppy_custom_bg_g=puppy_limit(g,0,255);
+    puppy_custom_bg_b=puppy_limit(b,0,255);
+    puppy_studio_bg=(is_light!=0);
+    puppy_ed_dirty=1;
+    return 1;
+}
+
+fn puppy_web_set_grid(enabled) {
+    puppy_capture_grid=(enabled!=0);
+    puppy_ed_dirty=1;
+    return 1;
+}
+
+fn puppy_web_fit() {
+    let mark=m_mark();cg_begin();
+    puppy_fit();
+    m_reset(mark);
+    puppy_ed_dirty=1;
+    return 1;
+}
+
+fn puppy_web_standard_view(face) {
+    let mark=m_mark();cg_begin();
+    puppy_standard_view(face);
+    render_orbit_fit(puppy_orbit);
+    m_reset(mark);
+    puppy_ed_dirty=1;
+    return 1;
+}
+
+fn puppy_web_set_camera_angles(yaw_mdeg,pitch_mdeg,roll_mdeg) {
+    let mark=m_mark();cg_begin();
+    puppy_camera_set_angles(yaw_mdeg,pitch_mdeg,roll_mdeg);
+    render_orbit_fit(puppy_orbit);
+    m_reset(mark);
+    puppy_ed_dirty=1;
+    return 1;
+}
+
+fn puppy_web_set_ortho(ortho) {
+    if puppy_orbit {render_orbit_set_ortho(puppy_orbit,ortho!=0);}
+    puppy_ed_dirty=1;
+    return 1;
+}
+
+fn puppy_web_is_ortho() {
+    return puppy_is_ortho();
+}
+
+fn puppy_web_zoom(delta) {
+    if puppy_orbit && puppy_device {
+        let mark=m_mark();cg_begin();
+        let win=load64(puppy_device);
+        let w=gui_width(win);let h=gui_height(win);
+        render_orbit_zoom_wheel(puppy_orbit,puppy_view,delta,w/2,h/2,w,h,0);
+        m_reset(mark);
+    }
+    puppy_ed_dirty=1;
+    return 1;
+}
+
+fn puppy_web_picked_label() {
+    if puppy_embed_picked_name {return puppy_embed_picked_name+24;}
+    return "";
+}
+
+fn puppy_web_clear_pick() {
+    puppy_embed_clear_pick();
+    puppy_ed_dirty=1;
+    return 1;
+}
+
+fn puppy_web_anim_count() {
+    let mark=m_mark();cg_begin();
+    let project=puppy_project_ro();
+    let n=0;
+    if puppy_motion_available(project) {
+        let anims=puppy_motion_animations(j_get(cad_project_item(project),"data"));
+        n=cg_j_count(anims);
+    }
+    m_reset(mark);
+    return n;
+}
+
+fn puppy_web_anim_at(project,idx) {
+    if !puppy_motion_available(project) || idx<0 {return 0;}
+    let anims=puppy_motion_animations(j_get(cad_project_item(project),"data"));
+    let node=pc_first(anims);let i=0;
+    while node && i<idx {node=load64(node+24);i=i+1;}
+    return node;
+}
+
+fn puppy_web_anim_name(idx) {
+    let mark=m_mark();cg_begin();
+    let clip=puppy_web_anim_at(puppy_project_ro(),idx);
+    if puppy_web_str_buf {puppy_drop(puppy_web_str_buf);puppy_web_str_buf=0;}
+    if clip {
+        let nm=j_string(clip,"name");
+        if nm && m_len(nm) {puppy_web_str_buf=puppy_snapshot(nm);}
+    }
+    m_reset(mark);
+    if puppy_web_str_buf {return puppy_web_str_buf+24;}
+    return "";
+}
+
+fn puppy_web_anim_duration_ms(idx) {
+    let mark=m_mark();cg_begin();
+    let clip=puppy_web_anim_at(puppy_project_ro(),idx);
+    let dur=0;
+    if clip {dur=puppy_motion_num_ms(clip,"durationMs");}
+    m_reset(mark);
+    return dur;
+}
+
+fn puppy_web_anim_set(idx,time_ms,playing) {
+    let mark=m_mark();cg_begin();
+    let project=puppy_project_ro();
+    let ok=0;
+    if puppy_motion_available(project) {
+        let anims=puppy_motion_animations(j_get(cad_project_item(project),"data"));
+        let n=cg_j_count(anims);
+        if idx>=0 && idx<n {
+            puppy_motion_open=1;
+            puppy_motion_clip_idx=idx;
+            puppy_motion_time_ms=time_ms;
+            puppy_motion_playing=(playing!=0);
+            puppy_motion_last_tick=gui_ticks();
+            puppy_motion_apply_preview(project);
+            puppy_ed_dirty=1;
+            ok=1;
+        }
+    }
+    m_reset(mark);
+    return ok;
+}
+
+fn puppy_web_anim_stop() {
+    let mark=m_mark();cg_begin();
+    let project=puppy_project_ro();
+    puppy_motion_playing=0;
+    puppy_motion_time_ms=0;
+    if veh_preview_scene || puppy_motion_fast_sim || !puppy_motion_rewind(project) {
+        puppy_motion_restore_preview(project);
+    }
+    puppy_motion_open=0;
+    if puppy_explode_scale {puppy_explode_apply(project);}
+    m_reset(mark);
+    puppy_ed_dirty=1;
+    return 1;
+}
+
+fn puppy_web_anim_time_ms() {
+    return puppy_motion_time_ms;
+}
+
+fn puppy_web_anim_playing() {
+    return puppy_motion_playing;
+}
+
+fn puppy_web_part_count() {
+    return puppy_vis_mask_n;
+}
+
+fn puppy_web_part_name(idx) {
+    let mark=m_mark();cg_begin();
+    if puppy_web_str_buf {puppy_drop(puppy_web_str_buf);puppy_web_str_buf=0;}
+    if puppy_catalog && idx>=0 && idx<puppy_vis_mask_n {
+        let entry=pc_first(j_parse(puppy_catalog+24));let i=0;
+        while entry && i<idx {entry=load64(entry+24);i=i+1;}
+        if entry {
+            let nm=j_string(entry,"id");
+            if nm && m_len(nm) {puppy_web_str_buf=puppy_snapshot(nm);}
+        }
+    }
+    m_reset(mark);
+    if puppy_web_str_buf {return puppy_web_str_buf+24;}
+    return "";
+}
+
+fn puppy_web_part_set_vis_raw(idx,visible) {
+    if !puppy_vis_mask || idx<0 || idx>=puppy_vis_mask_n {return 0;}
+    store8(puppy_vis_mask+idx,visible!=0);
+    return 1;
+}
+
+fn puppy_web_vis_commit() {
+    if !puppy_vis_mask || puppy_vis_mask_n<=0 {return 0;}
+    let any_hidden=0;let i=0;
+    while i<puppy_vis_mask_n {
+        if !load8(puppy_vis_mask+i) {any_hidden=1;}
+        i=i+1;
+    }
+    puppy_vis_active=any_hidden;
+    if !puppy_vis_active && !puppy_explode_scale && puppy_cables_dirty {
+        let mark=m_mark();cg_begin();
+        puppy_cables_upload(puppy_project_ro());
+        puppy_cables_dirty=0;
+        m_reset(mark);
+    }
+    puppy_ed_dirty=1;
+    return 1;
+}
+
+fn puppy_web_part_set_vis(idx,visible) {
+    if !puppy_web_part_set_vis_raw(idx,visible) {return 0;}
+    return puppy_web_vis_commit();
+}
+
+fn puppy_web_vis_reset() {
+    if !puppy_vis_mask || puppy_vis_mask_n<=0 {return 0;}
+    let i=0;
+    while i<puppy_vis_mask_n {store8(puppy_vis_mask+i,1);i=i+1;}
+    puppy_vis_active=0;
+    if !puppy_explode_scale && puppy_cables_dirty {
+        let mark=m_mark();cg_begin();
+        puppy_cables_upload(puppy_project_ro());
+        puppy_cables_dirty=0;
+        m_reset(mark);
+    }
+    puppy_ed_dirty=1;
+    return 1;
+}
+
+fn puppy_web_vis_fit() {
+    if (!puppy_vis_active && !puppy_explode_scale) || !puppy_vis_mask || !puppy_hover_part_boxes || puppy_hover_part_count<=0 {
+        if puppy_mesh_bounds && puppy_orbit {
+            let mark0=m_mark();cg_begin();
+            render_orbit_frame_bounds(puppy_orbit,puppy_mesh_bounds,puppy_mesh_bounds+24);
+            render_orbit_fit(puppy_orbit);
+            puppy_hover_clear();
+            m_reset(mark0);
+            puppy_ed_dirty=1;
+            return 1;
+        }
+        return puppy_web_fit();
+    }
+    let mark=m_mark();cg_begin();
+    let any=0;
+    let minx=0;let miny=0;let minz=0;let maxx=0;let maxy=0;let maxz=0;
+    let n=puppy_vis_mask_n;if puppy_hover_part_count<n {n=puppy_hover_part_count;}
+    let i=0;
+    while i<n {
+        if load8(puppy_vis_mask+i) {
+            let pb=puppy_hover_part_boxes+i*64;
+            if load64(pb+56)>load64(pb+48) {
+                let ex=0;let ey=0;let ez=0;
+                if puppy_explode_scale && puppy_explode_offsets && i<puppy_explode_n {
+                    let eoff=puppy_explode_offsets+i*24;
+                    ex=load64(eoff)*puppy_explode_scale/1000000;
+                    ey=load64(eoff+8)*puppy_explode_scale/1000000;
+                    ez=load64(eoff+16)*puppy_explode_scale/1000000;
+                }
+                let x0=load64(pb)+ex;let y0=load64(pb+8)+ey;let z0=load64(pb+16)+ez;
+                let x1=load64(pb+24)+ex;let y1=load64(pb+32)+ey;let z1=load64(pb+40)+ez;
+                if !any {
+                    minx=x0;miny=y0;minz=z0;maxx=x1;maxy=y1;maxz=z1;any=1;
+                }else {
+                    if x0<minx {minx=x0;}if y0<miny {miny=y0;}if z0<minz {minz=z0;}
+                    if x1>maxx {maxx=x1;}if y1>maxy {maxy=y1;}if z1>maxz {maxz=z1;}
+                }
+            }
+        }
+        i=i+1;
+    }
+    if any {
+        let low=cg_v(minx,miny,minz);let high=cg_v(maxx,maxy,maxz);
+        render_orbit_frame_bounds(puppy_orbit,low,high);
+        render_orbit_fit(puppy_orbit);
+        puppy_hover_clear();
+    }else {
+        puppy_fit();
+    }
+    m_reset(mark);
+    puppy_ed_dirty=1;
+    return 1;
+}
+
+fn puppy_web_set_motion_limits(on) {
+    puppy_motion_limits_on=(on!=0);
+    puppy_motion_sweep_valid=0;
+    return 1;
+}
+
+fn puppy_web_set_explode_offset(idx,dx_nm,dy_nm,dz_nm) {
+    if puppy_vis_mask_n<=0 || idx<0 || idx>=puppy_vis_mask_n {return 0;}
+    if !puppy_explode_offsets || puppy_explode_n!=puppy_vis_mask_n {
+        if puppy_explode_offsets {syscall(11,puppy_explode_offsets,puppy_explode_n*24,0,0,0,0);}
+        let bytes=puppy_vis_mask_n*24;
+        let buf=alloc(bytes);
+        if buf<=0 {puppy_explode_offsets=0;puppy_explode_n=0;return 0;}
+        gui__zero(buf,bytes);
+        puppy_explode_offsets=buf;puppy_explode_n=puppy_vis_mask_n;
+    }
+    let off=puppy_explode_offsets+idx*24;
+    store64(off,dx_nm);store64(off+8,dy_nm);store64(off+16,dz_nm);
+    return 1;
+}
+
+fn puppy_web_set_explode(scale_m) {
+    let mark=m_mark();cg_begin();
+    puppy_explode_scale=puppy_limit(scale_m,0,1000000);
+    puppy_explode_apply(puppy_project_ro());
+    m_reset(mark);
+    puppy_ed_dirty=1;
+    return 1;
 }

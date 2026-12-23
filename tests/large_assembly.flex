@@ -119,3 +119,24 @@ fn test_large_assembly_budget_preserves_occurrences() {
     ft_gt(triangles,10000,"large budget used");ft_le(triangles,30000,"still bounded");
     return 0;
 }
+
+fn test_xl_json_encode_above_8mib() {
+    let chunk="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let pad=chunk;
+    let d=0;while d<4 {pad=m_cat(pad,pad);d=d+1;} // 1024 bytes
+    let arr=j_array();let tail=0;let count=9000;let i=0;
+    while i<count {
+        let item=j_text(pad);
+        if !tail {store64(arr+16,item);}else {store64(tail+24,item);}
+        tail=item;i=i+1;
+    }
+    let encoded=j_encode(arr);
+    let elen=m_len(encoded);
+    ft_gt(elen,8388608,"encoded JSON crosses 8 MiB response limit");
+    let parsed=j_parse(encoded);
+    ft_require(parsed,"large JSON re-parses cleanly");
+    ft_eq(cg_j_count(parsed),count,"all elements preserved");
+    let first=load64(parsed+16);
+    ft_str_eq(j_value(first),pad,"first element matches");
+    return 0;
+}

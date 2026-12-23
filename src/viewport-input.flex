@@ -184,6 +184,61 @@ fn puppy_draw_occurrences() {
     if puppy_cdrag_active && puppy_cdrag_draw && puppy_angle!=puppy_home {
         return puppy_cdrag_draw_occurrences(0);
     }
+    if puppy_gpu_xform_active && puppy_gpu_xforms && puppy_vis_ranges && puppy_vis_mask_n>0 {
+        let vis_start=puppy_visible_first;let vis_end=vis_start+puppy_visible_count;
+        let span_start=-1;let span_end=-1;let span_xf=0;let vi=0;
+        while vi<puppy_vis_mask_n {
+            let show=1;
+            if puppy_vis_active && puppy_vis_mask {show=load8(puppy_vis_mask+vi);}
+            let rf=load64(puppy_vis_ranges+vi*16);
+            let rc=load64(puppy_vis_ranges+vi*16+8);
+            if show && rc>0 {
+                let lo=puppy_limit(rf,vis_start,vis_end);
+                let hi=puppy_limit(rf+rc,vis_start,vis_end);
+                if hi>lo {
+                    let xf=puppy_gpu_xforms+vi*32;
+                    if span_start<0 {span_start=lo;span_end=hi;span_xf=xf;}
+                    else if lo==span_end && puppy_gpu_xf_eq(span_xf,xf) {span_end=hi;}
+                    else {
+                        if !puppy_gpu_draw_span(puppy_surface,span_xf,span_start,span_end-span_start) {return 0;}
+                        span_start=lo;span_end=hi;span_xf=xf;
+                    }
+                }
+            }
+            vi=vi+1;
+        }
+        if span_start>=0 {
+            if !puppy_gpu_draw_span(puppy_surface,span_xf,span_start,span_end-span_start) {return 0;}
+        }
+        render_studio_set_motion(puppy_material,0,0,0,0);
+        render_studio_flush(puppy_material);
+        return 1;
+    }
+    if puppy_vis_active && puppy_vis_mask && puppy_vis_ranges && puppy_vis_mask_n>0 {
+        let vis_start=puppy_visible_first;let vis_end=vis_start+puppy_visible_count;
+        let span_start=-1;let span_end=-1;let vi=0;
+        while vi<puppy_vis_mask_n {
+            let rf=load64(puppy_vis_ranges+vi*16);
+            let rc=load64(puppy_vis_ranges+vi*16+8);
+            if load8(puppy_vis_mask+vi) && rc>0 {
+                let lo=puppy_limit(rf,vis_start,vis_end);
+                let hi=puppy_limit(rf+rc,vis_start,vis_end);
+                if hi>lo {
+                    if span_start<0 {span_start=lo;span_end=hi;}
+                    else if lo==span_end {span_end=hi;}
+                    else {
+                        if !render_studio_draw(puppy_device,puppy_material,puppy_surface,4,span_start,span_end-span_start) {return 0;}
+                        span_start=lo;span_end=hi;
+                    }
+                }
+            }
+            vi=vi+1;
+        }
+        if span_start>=0 {
+            if !render_studio_draw(puppy_device,puppy_material,puppy_surface,4,span_start,span_end-span_start) {return 0;}
+        }
+        return 1;
+    }
     if !puppy_draw_ranges || puppy_angle==puppy_home {
         return render_studio_draw(puppy_device,puppy_material,puppy_surface,4,puppy_visible_first,puppy_visible_count);
     }
@@ -202,7 +257,7 @@ fn puppy_project_revolute_frame(project,id) {
     let data=j_get(item,"data");let instances=j_get(data,"instances");let limit=cg_j_count(instances);
     let chain=0;
     while chain<limit {
-        let instance=pc_find(instances,id);if !instance || j_value(j_get(instance,"fixed")) {return 0;}
+        let instance=pc_find(instances,id);if !instance || j_value(j_get(instance,"fixed")) || j_value(j_get(instance,"grounded")) {return 0;}
         let mate=pc_first(j_get(data,"mates"));let incoming=0;
         while mate {
             if m_eq(j_string(j_get(mate,"b"),"instanceId"),id) {
@@ -384,7 +439,7 @@ fn puppy_asm_free_group(data,start_id) {
     while q<cg_count(group) {
         let cur=cg_at(group,q);
         let inst=pc_find(j_get(data,"instances"),cur);
-        if inst && j_value(j_get(inst,"fixed")) {return 0;}
+        if inst && (j_value(j_get(inst,"fixed")) || j_value(j_get(inst,"grounded"))) {return 0;}
         let mate=pc_first(j_get(data,"mates"));
         while mate {
             let a=puppy_asm_mate_side_owner(data,j_get(mate,"a"));
@@ -586,41 +641,39 @@ fn puppy_view_down(button,x,y) {
     let prev_edge_key=puppy_sel_edge_key;let prev_face_key=puppy_sel_face_key;
     puppy_clear_pick();
     if !puppy_mating && ray && !puppy_empty && puppy_pcb3d_scene_count>0 {
+        let max_t=0x3fffffffffffffff;let can_pcb=1;
+        if hit {
+            let pt=load64(hit);let orig=load64(ray);let dir=load64(ray+8);
+            let ax=0;if cg_abs(load64(dir+8))>cg_abs(load64(dir+ax)) {ax=8;}
+            if cg_abs(load64(dir+16))>cg_abs(load64(dir+ax)) {ax=16;}
+            let d_ax=load64(dir+ax);
+            if cg_abs(d_ax)>=100 {
+                max_t=((load64(pt+ax)-load64(orig+ax))*1000)/d_ax+1500;
+                if max_t<0 {can_pcb=0;}
+            }
+        }
         let hk_p=m_take(8);let cid_p=m_take(8);let lbl_p=m_take(8);let t_p=m_take(8);
-        if puppy_pcb3d_pick_hover_ray(1,ray,hk_p,cid_p,lbl_p,t_p) {
-            let allow=1;
-            if hit {
-                let pt=load64(hit);let orig=load64(ray);let dir=load64(ray+8);
-                let ax=0;if cg_abs(load64(dir+8))>cg_abs(load64(dir+ax)) {ax=8;}
-                if cg_abs(load64(dir+16))>cg_abs(load64(dir+ax)) {ax=16;}
-                let d_ax=load64(dir+ax);
-                if cg_abs(d_ax)>=100 {
-                    let surf_t=((load64(pt+ax)-load64(orig+ax))*1000)/d_ax;
-                    if load64(t_p)>surf_t+1500 {allow=0;}
+        if can_pcb && puppy_pcb3d_pick_hover_ray_max(1,ray,max_t,hk_p,cid_p,lbl_p,t_p) {
+            let hkind=load64(hk_p);let hid=load64(cid_p);let lbl=load64(lbl_p);
+            if prev_plane_id {puppy_planes_clear_selection(project);}
+            puppy_pcb3d_sel_set(hkind,hid);
+            if hkind==1 {
+                puppy_pcb_sel_set_by_id(project,hid);
+                puppy_design_sync_electrical(project,"component",hid);
+            }else {
+                puppy_pcb_sel_clear();puppy_pcb_sel_track=-1;
+                puppy_pcb_sel_net_set(hid);
+                puppy_design_sync_electrical(project,"net",hid);
+            }
+            if hit && is_v4_asm {
+                let body=load64(hit+16);let parts=j_parse(puppy_catalog+24);
+                let entry=pc_find(parts,load64(body));
+                if entry {
+                    puppy_pick_id=puppy_snapshot(j_string(entry,"id"));
+                    puppy_asm_drag_arm(project,ray,hit,entry,0);
                 }
             }
-            if allow {
-                let hkind=load64(hk_p);let hid=load64(cid_p);let lbl=load64(lbl_p);
-                if prev_plane_id {puppy_planes_clear_selection(project);}
-                puppy_pcb3d_sel_set(hkind,hid);
-                if hkind==1 {
-                    puppy_pcb_sel_set_by_id(project,hid);
-                    puppy_design_sync_electrical(project,"component",hid);
-                }else {
-                    puppy_pcb_sel_clear();puppy_pcb_sel_track=-1;
-                    puppy_pcb_sel_net_set(hid);
-                    puppy_design_sync_electrical(project,"net",hid);
-                }
-                if hit && is_v4_asm {
-                    let body=load64(hit+16);let parts=j_parse(puppy_catalog+24);
-                    let entry=pc_find(parts,load64(body));
-                    if entry {
-                        puppy_pick_id=puppy_snapshot(j_string(entry,"id"));
-                        puppy_asm_drag_arm(project,ray,hit,entry,0);
-                    }
-                }
-                return puppy_title(project,m_cat("Selected ",lbl));
-            }
+            return puppy_title(project,m_cat("Selected ",lbl));
         }
     }
     let vert_hit=0;

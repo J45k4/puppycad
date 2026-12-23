@@ -1,11 +1,17 @@
 // Native Flexscript HTTP/1.1 + FlexDB server for PuppyCAD Web.
 import "db/flexdb.flex";
 import "http/model.flex";
+import "json/tree.flex";
+import "verified.flex";
+import "crypto.flex";
+import "auth.flex";
+import "mcp.flex";
 
 global srv_sse=0;
 global srv_peers=0;
 global srv_activity=0;
 global srv_activity_head=0;
+global SRV_MAX_SLOTS=256;
 
 fn srv_len(s) {let n=0;while load8(s+n) {n=n+1;}return n;}
 
@@ -59,9 +65,10 @@ fn srv_buf_free(b) {
 
 fn srv_buf_reserve(b,need) {
     let cap=load64(b+16);
-    if need+1<=cap {return 1;}
-    let next_cap=cap*2;
-    while next_cap<need+1 {next_cap=next_cap*2;}
+    if cap<1 || cap>134217728 {return 0;}
+    let next_cap=srv_buf_next_cap(cap,need,134217728);
+    if !next_cap {return 0;}
+    if next_cap==cap {return 1;}
     let next=alloc(next_cap);if next<=0 {return 0;}
     let used=load64(b+8);
     if used>0 {srv_copy(next,load64(b),used);}
@@ -122,36 +129,16 @@ fn srv_now_ms() {
 }
 
 fn srv_parse_int(s,n) {
-    let v=0;let i=0;
-    while i<n {
-        let c=load8(s+i);
-        if c<48 || c>57 {return -1;}
-        v=v*10+(c-48);
-        i=i+1;
-    }
-    return v;
+    if !s || n<=0 || n>64 {return -1;}
+    return srv_parse_uint_bounded(s,n,1000000000000000);
 }
 
 fn srv_slug_valid(s,n) {
-    if n<1 || n>96 {return 0;}
-    let i=0;
-    while i<n {
-        let c=load8(s+i);
-        let ok=(c>=48 && c<=57) || (c>=65 && c<=90) || (c>=97 && c<=122) || c==45 || c==95 || c==46;
-        if !ok {return 0;}
-        i=i+1;
-    }
-    if n==1 && load8(s)==46 {return 0;}
-    if n>=2 && load8(s)==46 && load8(s+1)==46 {return 0;}
-    return 1;
+    if !s || n<1 || n>96 {return 0;}
+    return srv_slug_valid_checked(s,n);
 }
 
-fn srv_hex_val(c) {
-    if c>=48 && c<=57 {return c-48;}
-    if c>=65 && c<=70 {return c-55;}
-    if c>=97 && c<=102 {return c-87;}
-    return -1;
-}
+fn srv_hex_val(c) {return srv_hex_val_checked(c);}
 
 fn srv_url_decode(src,n,out) {
     let i=0;let j=0;
@@ -192,6 +179,18 @@ fn srv_mime_type(path) {
     return "application/octet-stream";
 }
 
+fn srv_append_cors_headers(hdr) {
+    if srv_allowed_origin && load8(srv_allowed_origin) && !srv_eq(srv_allowed_origin,"*") {
+        srv_buf_text(hdr,"\r\nAccess-Control-Allow-Origin: ");
+        srv_buf_text(hdr,srv_allowed_origin);
+        srv_buf_text(hdr,"\r\nAccess-Control-Allow-Credentials: true\r\nVary: Origin");
+    }else {
+        srv_buf_text(hdr,"\r\nAccess-Control-Allow-Origin: *");
+    }
+    srv_buf_text(hdr,"\r\nAccess-Control-Allow-Methods: GET, PUT, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization, Mcp-Session-Id, If-Match, X-Expected-Revision, X-Project-Name, X-Author, X-Edit-Label, X-Client-Id, X-Project-Domain, X-Project-Summary, X-Project-Description, X-Project-Tags, X-Base-Rev\r\nAccess-Control-Expose-Headers: Mcp-Session-Id, X-Project-Name, X-Project-Revision, X-Project-Author, X-Edit-Label, X-Project-Domain, X-Project-Summary\r\nCache-Control: no-store\r\nConnection: close\r\n");
+    return 1;
+}
+
 fn srv_send_response(fd,status,ctype,extra_headers,body,body_len,deadline) {
     let hdr=srv_buf_new(512);if !hdr {return 0;}
     srv_buf_text(hdr,"HTTP/1.1 ");
@@ -200,7 +199,7 @@ fn srv_send_response(fd,status,ctype,extra_headers,body,body_len,deadline) {
     srv_buf_text(hdr,ctype);
     srv_buf_text(hdr,"\r\nContent-Length: ");
     srv_buf_int(hdr,body_len);
-    srv_buf_text(hdr,"\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, PUT, POST, DELETE, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, X-Project-Name, X-Author, X-Edit-Label, X-Client-Id, X-Project-Domain, X-Project-Summary, X-Project-Description, X-Project-Tags, X-Base-Rev\r\nAccess-Control-Expose-Headers: X-Project-Name, X-Project-Revision, X-Project-Author, X-Edit-Label, X-Project-Domain, X-Project-Summary\r\nCache-Control: no-store\r\nConnection: close\r\n");
+    srv_append_cors_headers(hdr);
     if extra_headers {srv_buf_text(hdr,extra_headers);}
     srv_buf_text(hdr,"\r\n");
     let ok=tcp_write(fd,load64(hdr),load64(hdr+8),deadline);
@@ -268,13 +267,13 @@ fn srv_send_nonblock(fd,ptr,len) {
     return 1;
 }
 
-// --- In-memory Multiplayer Hub (64 SSE clients, 64 peers, 64 recent edits) ---
+// --- In-memory Multiplayer Hub (256 SSE clients, 256 peers, 64 recent edits) ---
 
 fn srv_hub_init() {
-    srv_sse=alloc(64*256);if srv_sse<=0 {return 0;}
-    srv_zero(srv_sse,64*256);
-    srv_peers=alloc(64*320);if srv_peers<=0 {return 0;}
-    srv_zero(srv_peers,64*320);
+    srv_sse=alloc(SRV_MAX_SLOTS*256);if srv_sse<=0 {return 0;}
+    srv_zero(srv_sse,SRV_MAX_SLOTS*256);
+    srv_peers=alloc(SRV_MAX_SLOTS*320);if srv_peers<=0 {return 0;}
+    srv_zero(srv_peers,SRV_MAX_SLOTS*320);
     srv_activity=alloc(64*256);if srv_activity<=0 {return 0;}
     srv_zero(srv_activity,64*256);
     srv_activity_head=0;
@@ -285,7 +284,7 @@ fn srv_peer_upsert(slug,cid,name,kind,color,view,action,sse_fd) {
     if !srv_peers || !slug || !load8(slug) {return 0;}
     let now=srv_now_ms();
     let match_idx=-1;let free_idx=-1;let i=0;
-    while i<64 {
+    while i<SRV_MAX_SLOTS {
         let p=srv_peers+i*320;
         if load64(p) {
             if srv_eq(p+24,slug) && ((cid && load8(cid) && srv_eq(p+120,cid)) || (sse_fd>=0 && load64(p+8)==sse_fd)) {
@@ -318,7 +317,7 @@ fn srv_peer_upsert(slug,cid,name,kind,color,view,action,sse_fd) {
 
 fn srv_peer_count_slug(slug,out_agents) {
     let tot=0;let ag=0;let i=0;
-    while i<64 {
+    while i<SRV_MAX_SLOTS {
         let p=srv_peers+i*320;
         if load64(p) && (!slug || srv_eq(p+24,slug)) {
             tot=tot+1;
@@ -333,7 +332,7 @@ fn srv_peer_count_slug(slug,out_agents) {
 fn srv_append_peers_json(b,slug) {
     srv_buf_text(b,"[");
     let first=1;let i=0;
-    while i<64 {
+    while i<SRV_MAX_SLOTS {
         let p=srv_peers+i*320;
         if load64(p) && srv_eq(p+24,slug) {
             if !first {srv_buf_text(b,",");}
@@ -396,7 +395,7 @@ fn srv_append_activity_json(b,slug) {
 fn srv_sse_add(fd,is_catalog,slug,cid,name,kind,color) {
     if !srv_sse {return 0;}
     let i=0;
-    while i<64 {
+    while i<SRV_MAX_SLOTS {
         let s=srv_sse+i*256;
         if !load64(s) {
             srv_zero(s,256);
@@ -426,7 +425,7 @@ fn srv_sse_broadcast_raw(slug,is_cat_target,event_name,json_ptr,json_len) {
     srv_buf_text(msg,"\n\n");
     let mptr=load64(msg);let mlen=load64(msg+8);
     let i=0;
-    while i<64 {
+    while i<SRV_MAX_SLOTS {
         let s=srv_sse+i*256;
         if load64(s) {
             let match=0;
@@ -463,7 +462,7 @@ fn srv_peer_remove_fd(fd) {
     if !srv_peers {return 0;}
     let removed_slug=srv_buf_new(128);
     let i=0;
-    while i<64 {
+    while i<SRV_MAX_SLOTS {
         let p=srv_peers+i*320;
         if load64(p) && load64(p+8)==fd {
             if load64(removed_slug+8)==0 {srv_buf_text(removed_slug,p+24);}
@@ -482,7 +481,7 @@ fn srv_peer_expire(now_ms) {
     if !srv_peers {return 0;}
     let expired_slug=srv_buf_new(128);
     let i=0;
-    while i<64 {
+    while i<SRV_MAX_SLOTS {
         let p=srv_peers+i*320;
         if load64(p) && load64(p+8)<0 && (now_ms-load64(p+16))>25000 {
             if load64(expired_slug+8)==0 {srv_buf_text(expired_slug,p+24);}
@@ -596,8 +595,10 @@ fn srv_upsert_meta(db,meta_table,slug,desc,tags,dom,sum,author,label,bump_rev,th
         flexdb_query_close(q);
     }
 
-    if bump_rev {rev=rev+1;}
-    else if rev<=0 {rev=1;}
+    if bump_rev {
+        if rev<0 {rev=0;}
+        if rev<0x7fffffffffffffff {rev=srv_policy_next_rev(rev);}
+    }else if rev<=0 {rev=1;}
 
     let f_desc=load64(old_desc);if desc && load8(desc) {f_desc=desc;}
     let f_tags=load64(old_tags);if tags && load8(tags) {f_tags=tags;}
@@ -674,10 +675,11 @@ fn srv_delete_project(db,table,meta_table,slug) {
             if !flexdb_delete(meta_table,mrow) || !flexdb_commit(db) {flexdb_rollback(db);}
         }
     }
+    srv_acl_delete(db,slug);
     return 1;
 }
 
-fn srv_handle_list_projects(fd,db,table,meta_table,query_ptr,query_len,deadline) {
+fn srv_handle_list_projects(fd,db,table,meta_table,query_ptr,query_len,owner_id,scopes,deadline) {
     let q_filter=srv_buf_new(128);
     let dom_filter=srv_buf_new(32);
     let live_filter=srv_buf_new(16);
@@ -726,7 +728,8 @@ fn srv_handle_list_projects(fd,db,table,meta_table,query_ptr,query_len,deadline)
         ag_cnt=load64(st_buf);
 
         let keep=1;
-        if q_len>0 {
+        if srv_auth_enabled && !srv_project_can_access(db,load64(slug_c),owner_id,scopes,0) {keep=0;}
+        if keep && q_len>0 {
             let m=srv_ci_contains(name_ptr,name_len,q_ptr,q_len)
                 || srv_ci_contains(slug_ptr,slug_len,q_ptr,q_len)
                 || srv_ci_contains(load64(desc),load64(desc+8),q_ptr,q_len)
@@ -1078,6 +1081,106 @@ fn srv_handle_duplicate(fd,db,table,meta_table,slug,query_ptr,query_len,deadline
     return ok;
 }
 
+// Decode HTTP/1.1 Transfer-Encoding: chunked body from req (starting at body_start) into out_buf.
+fn srv_decode_chunked(fd,req,body_start,deadline,out_buf) {
+    let raw_pos=body_start;
+    let scratch=alloc(65536);
+    if scratch<=0 {return 0;}
+    let done=0;
+    while !done {
+        // Ensure we have CRLF for the chunk-size line.
+        let line_end=-1;
+        while line_end<0 {
+            let rp=load64(req);let rl=load64(req+8);
+            let k=raw_pos;
+            while k+1<rl {
+                if load8(rp+k)==13 && load8(rp+k+1)==10 {line_end=k;k=rl;}
+                else {k=k+1;}
+            }
+            if line_end<0 {
+                if rl-raw_pos>1024 {syscall(11,scratch,65536,0,0,0,0);return 0;}
+                let n=tcp_read(fd,scratch,65536,deadline);
+                if n<=0 {syscall(11,scratch,65536,0,0,0,0);return 0;}
+                srv_buf_append(req,scratch,n);
+            }
+        }
+        // Parse hex chunk size (stop at ';' extension).
+        let rp=load64(req);
+        let csz=0;let p=raw_pos;
+        if p==line_end {syscall(11,scratch,65536,0,0,0,0);return 0;}
+        while p<line_end && load8(rp+p)!=59 {
+            csz=srv_hex_acc_step(csz,load8(rp+p),33554432);
+            if csz<0 {syscall(11,scratch,65536,0,0,0,0);return 0;}
+            p=p+1;
+        }
+        raw_pos=line_end+2;
+        if load64(out_buf+8)+csz>33554432 {syscall(11,scratch,65536,0,0,0,0);return -2;}
+        let need_total=raw_pos+csz+2;
+        while load64(req+8)<need_total {
+            let need=need_total-load64(req+8);
+            if need>65536 {need=65536;}
+            let n=tcp_read(fd,scratch,need,deadline);
+            if n<=0 {syscall(11,scratch,65536,0,0,0,0);return 0;}
+            srv_buf_append(req,scratch,n);
+        }
+        if csz>0 {
+            srv_buf_append(out_buf,load64(req)+raw_pos,csz);
+        }
+        raw_pos=raw_pos+csz+2;
+        if csz==0 {done=1;}
+    }
+    syscall(11,scratch,65536,0,0,0,0);
+    return 1;
+}
+
+fn srv_getenv(name) {
+    let fd=syscall(2,"/proc/self/environ",0x80000,0,0,0,0);
+    if fd<0 {return 0;}
+    let buf=alloc(65536);
+    if buf<=0 {syscall(3,fd,0,0,0,0,0);return 0;}
+    let sz=0;let more=1;
+    while more && sz<65535 {
+        let n=syscall(0,fd,buf+sz,65535-sz,0,0,0);
+        if n>0 {sz=sz+n;}
+        else if n!=-4 {more=0;}
+    }
+    store8(buf+sz,0);
+    syscall(3,fd,0,0,0,0,0);
+    let nlen=srv_len(name);
+    let pos=0;
+    while pos<sz {
+        let ent=buf+pos;
+        let elen=srv_len(ent);
+        if elen>nlen && srv_starts_with(ent,name) && load8(ent+nlen)==61 {
+            let val=ent+nlen+1;
+            let vlen=srv_len(val);
+            let out=alloc(vlen+1);
+            if out>0 && vlen>0 {srv_copy(out,val,vlen);}
+            if out>0 {store8(out+vlen,0);}
+            syscall(11,buf,65536,0,0,0,0);
+            return out;
+        }
+        pos=pos+elen+1;
+    }
+    syscall(11,buf,65536,0,0,0,0);
+    return 0;
+}
+
+fn srv_parse_expected_rev(hdr_ptr,hdr_end) {
+    let rb=srv_buf_new(64);
+    let val=-1;
+    if srv_extract_header(hdr_ptr,hdr_end,"X-Expected-Revision",rb) && load64(rb+8)>0 {
+        val=srv_parse_int(load64(rb),load64(rb+8));
+    }else if srv_extract_header(hdr_ptr,hdr_end,"If-Match",rb) && load64(rb+8)>0 {
+        let s=load64(rb);let n=load64(rb+8);
+        // Strip optional surrounding quotes (e.g. If-Match: "3")
+        if n>=2 && load8(s)==34 && load8(s+n-1)==34 {s=s+1;n=n-2;}
+        val=srv_parse_int(s,n);
+    }
+    srv_buf_free(rb);
+    return val;
+}
+
 fn srv_handle_client(fd,db,table,meta_table,web_dir) {
     let deadline=net_now()+30000;
     let req=srv_buf_new(8192);
@@ -1101,30 +1204,54 @@ fn srv_handle_client(fd,db,table,meta_table,web_dir) {
     let body_start=hdr_end+4;
     let hdr_ptr=load64(req);
 
-    // Parse Content-Length
-    let cl_buf=srv_buf_new(64);
+    // Check Transfer-Encoding: chunked vs Content-Length.
+    let te_buf=srv_buf_new(64);
+    let is_chunked=0;
+    if srv_extract_header(hdr_ptr,hdr_end,"Transfer-Encoding",te_buf) {
+        if srv_ci_contains(load64(te_buf),load64(te_buf+8),"chunked",7) {is_chunked=1;}
+    }
+    srv_buf_free(te_buf);
+
+    let chunked_body=0;
     let content_len=0;
-    if srv_extract_header(hdr_ptr,hdr_end,"Content-Length",cl_buf) {
-        content_len=srv_parse_int(load64(cl_buf),load64(cl_buf+8));
-        if content_len<0 || content_len>33554432 {
-            srv_buf_free(cl_buf);
+    let body_ptr=0;
+    if is_chunked {
+        syscall(11,scratch,65536,0,0,0,0);
+        chunked_body=srv_buf_new(4096);
+        let crc=srv_decode_chunked(fd,req,body_start,deadline,chunked_body);
+        if crc==-2 {
             srv_send_error(fd,"413 Payload Too Large","Payload exceeds 32 MiB limit",deadline);
-            srv_buf_free(req);syscall(11,scratch,65536,0,0,0,0);return 0;
+            srv_buf_free(chunked_body);srv_buf_free(req);return 0;
         }
+        if crc!=1 {
+            srv_send_error(fd,"400 Bad Request","Malformed chunked body",deadline);
+            srv_buf_free(chunked_body);srv_buf_free(req);return 0;
+        }
+        hdr_ptr=load64(req);
+        body_ptr=load64(chunked_body);
+        content_len=load64(chunked_body+8);
+    }else {
+        let cl_buf=srv_buf_new(64);
+        if srv_extract_header(hdr_ptr,hdr_end,"Content-Length",cl_buf) {
+            content_len=srv_parse_int(load64(cl_buf),load64(cl_buf+8));
+            if content_len<0 || content_len>33554432 {
+                srv_buf_free(cl_buf);
+                srv_send_error(fd,"413 Payload Too Large","Payload exceeds 32 MiB limit",deadline);
+                srv_buf_free(req);syscall(11,scratch,65536,0,0,0,0);return 0;
+            }
+        }
+        srv_buf_free(cl_buf);
+        while load64(req+8)-body_start<content_len {
+            let need=content_len-(load64(req+8)-body_start);
+            if need>65536 {need=65536;}
+            let n=tcp_read(fd,scratch,need,deadline);
+            if n<=0 {srv_buf_free(req);syscall(11,scratch,65536,0,0,0,0);return 0;}
+            srv_buf_append(req,scratch,n);
+        }
+        syscall(11,scratch,65536,0,0,0,0);
+        hdr_ptr=load64(req);
+        body_ptr=hdr_ptr+body_start;
     }
-    srv_buf_free(cl_buf);
-
-    while load64(req+8)-body_start<content_len {
-        let need=content_len-(load64(req+8)-body_start);
-        if need>65536 {need=65536;}
-        let n=tcp_read(fd,scratch,need,deadline);
-        if n<=0 {srv_buf_free(req);syscall(11,scratch,65536,0,0,0,0);return 0;}
-        srv_buf_append(req,scratch,n);
-    }
-    syscall(11,scratch,65536,0,0,0,0);
-
-    hdr_ptr=load64(req);
-    let body_ptr=hdr_ptr+body_start;
 
     // Parse request line: METHOD SP TARGET SP ...
     let line_end=0;
@@ -1148,32 +1275,99 @@ fn srv_handle_client(fd,db,table,meta_table,web_dir) {
 
     let m_str=load64(method);let p_str=load64(path);let p_len=load64(path+8);
     let ret_code=1;
+    let auth_owner_p=m_take(8);store64(auth_owner_p,"default");
+    let auth_scopes_p=m_take(8);store64(auth_scopes_p,"projects:read projects:write admin");
 
     if srv_eq(m_str,"OPTIONS") {
         srv_send_response(fd,"204 No Content","text/plain",0,"",0,deadline);
     }else if srv_eq(m_str,"GET") && srv_eq(p_str,"/api/health") {
-        let pcnt=0;
-        let q=flexdb_query(db);
-        if q {
-            let res=flexdb_scan(q,table);
-            if res {pcnt=flexdb_count(res);}
-            flexdb_query_close(q);
-        }
-        let acnt=srv_peer_count_slug(0,0);
         let hb=srv_buf_new(256);
-        srv_buf_text(hb,"{\"ok\":true,\"storage\":\"flexdb\",\"multiplayer\":true,\"projects\":");
-        srv_buf_int(hb,pcnt);
-        srv_buf_text(hb,",\"activePeers\":");srv_buf_int(hb,acnt);
+        srv_buf_text(hb,"{\"ok\":true,\"storage\":\"flexdb\",\"multiplayer\":true,\"mcp\":true,\"authEnabled\":");
+        if srv_auth_enabled {
+            srv_buf_text(hb,"true");
+        }else {
+            let pcnt=0;
+            let q=flexdb_query(db);
+            if q {
+                let res=flexdb_scan(q,table);
+                if res {pcnt=flexdb_count(res);}
+                flexdb_query_close(q);
+            }
+            let acnt=srv_peer_count_slug(0,0);
+            srv_buf_text(hb,"false,\"projects\":");srv_buf_int(hb,pcnt);
+            srv_buf_text(hb,",\"activePeers\":");srv_buf_int(hb,acnt);
+        }
         srv_buf_text(hb,"}");
         srv_send_json(fd,"200 OK",load64(hb),load64(hb+8),deadline);
         srv_buf_free(hb);
+    }else if srv_eq(p_str,"/mcp") {
+        srv_handle_mcp(fd,db,table,meta_table,m_str,hdr_ptr,hdr_end,body_ptr,content_len,deadline);
+    }else if srv_eq(m_str,"GET") && srv_eq(p_str,"/.well-known/oauth-protected-resource") {
+        srv_handle_oauth_well_known_resource(fd,hdr_ptr,hdr_end,deadline);
+    }else if srv_eq(m_str,"GET") && srv_eq(p_str,"/.well-known/oauth-authorization-server") {
+        srv_handle_oauth_well_known_server(fd,hdr_ptr,hdr_end,deadline);
+    }else if srv_eq(m_str,"POST") && srv_eq(p_str,"/oauth/register") {
+        srv_handle_oauth_register(fd,db,body_ptr,content_len,deadline);
+    }else if srv_eq(m_str,"GET") && srv_eq(p_str,"/oauth/authorize") {
+        srv_handle_oauth_authorize_get(fd,db,query_ptr,query_len,deadline);
+    }else if srv_eq(m_str,"POST") && srv_eq(p_str,"/oauth/authorize") {
+        srv_handle_oauth_authorize_post(fd,db,body_ptr,content_len,deadline);
+    }else if srv_eq(m_str,"POST") && srv_eq(p_str,"/oauth/token") {
+        srv_handle_oauth_token(fd,db,body_ptr,content_len,deadline);
+    }else if srv_eq(m_str,"POST") && srv_eq(p_str,"/api/auth/session") {
+        srv_handle_auth_session(fd,db,hdr_ptr,hdr_end,body_ptr,content_len,deadline);
+    }else if srv_eq(m_str,"POST") && srv_eq(p_str,"/api/auth/logout") {
+        srv_handle_auth_logout(fd,hdr_ptr,hdr_end,deadline);
+    }else if srv_eq(m_str,"GET") && srv_eq(p_str,"/api/auth/me") {
+        srv_handle_auth_me(fd,db,hdr_ptr,hdr_end,deadline);
+    }else if srv_eq(m_str,"POST") && srv_eq(p_str,"/api/keys") {
+        if !srv_authenticate(db,hdr_ptr,hdr_end,auth_owner_p,auth_scopes_p) {
+            srv_send_unauthorized(fd,hdr_ptr,hdr_end,deadline);
+        }else {
+            srv_handle_create_key(fd,db,load64(auth_owner_p),load64(auth_scopes_p),body_ptr,content_len,deadline);
+        }
+    }else if srv_eq(m_str,"DELETE") && srv_starts_with(p_str,"/api/keys/") {
+        if !srv_authenticate(db,hdr_ptr,hdr_end,auth_owner_p,auth_scopes_p) {
+            srv_send_unauthorized(fd,hdr_ptr,hdr_end,deadline);
+        }else {
+            srv_handle_delete_key(fd,db,load64(auth_owner_p),load64(auth_scopes_p),p_str+10,deadline);
+        }
+    }else if srv_eq(m_str,"GET") && srv_starts_with(p_str,"/api/artifacts/") {
+        let rest=p_str+15;let rlen=p_len-15;
+        let sl=0;while sl<rlen && load8(rest+sl)!=47 {sl=sl+1;}
+        let tok=m_slice(rest,sl);
+        srv_handle_get_artifact(fd,db,tok,deadline);
+    }else if srv_eq(m_str,"GET") && srv_starts_with(p_str,"/api/share/") {
+        let tok=p_str+11;
+        let sslug=srv_acl_find_by_share(db,tok);
+        if !sslug {srv_send_error(fd,"404 Not Found","Share link not found",deadline);}
+        else {srv_handle_get_project(fd,db,table,meta_table,sslug,deadline);}
+    }else if srv_eq(m_str,"GET") && srv_starts_with(p_str,"/share/") {
+        let tok=p_str+7;
+        if srv_len(tok)>=8 {srv_handle_static(fd,web_dir,"/index.html",deadline);}
+        else {srv_send_error(fd,"404 Not Found","Not found",deadline);}
     }else if srv_eq(m_str,"GET") && srv_eq(p_str,"/api/events") {
-        let sse_hdr="HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\nevent: hello\ndata: {\"ok\":true}\n\n";
-        if srv_send_nonblock(fd,sse_hdr,srv_len(sse_hdr)) && srv_sse_add(fd,1,"","","","","") {
-            ret_code=2;
+        if !srv_authenticate(db,hdr_ptr,hdr_end,auth_owner_p,auth_scopes_p) {
+            srv_send_unauthorized(fd,hdr_ptr,hdr_end,deadline);
+        }else {
+            let sse_hdr=srv_buf_new(512);
+            srv_buf_text(sse_hdr,"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: ");
+            if srv_allowed_origin && load8(srv_allowed_origin) && !srv_eq(srv_allowed_origin,"*") {
+                srv_buf_text(sse_hdr,srv_allowed_origin);
+                srv_buf_text(sse_hdr,"\r\nAccess-Control-Allow-Credentials: true");
+            }else {srv_buf_text(sse_hdr,"*");}
+            srv_buf_text(sse_hdr,"\r\n\r\nevent: hello\ndata: {\"ok\":true}\n\n");
+            if srv_send_nonblock(fd,load64(sse_hdr),load64(sse_hdr+8)) && srv_sse_add(fd,1,"","","","","") {
+                ret_code=2;
+            }
+            srv_buf_free(sse_hdr);
         }
     }else if srv_eq(m_str,"GET") && srv_eq(p_str,"/api/projects") {
-        srv_handle_list_projects(fd,db,table,meta_table,query_ptr,query_len,deadline);
+        if !srv_authenticate(db,hdr_ptr,hdr_end,auth_owner_p,auth_scopes_p) {
+            srv_send_unauthorized(fd,hdr_ptr,hdr_end,deadline);
+        }else {
+            srv_handle_list_projects(fd,db,table,meta_table,query_ptr,query_len,load64(auth_owner_p),load64(auth_scopes_p),deadline);
+        }
     }else if srv_starts_with(p_str,"/api/projects/") {
         let rest=p_str+14;let rest_len=p_len-14;
         let slash=0;
@@ -1181,9 +1375,43 @@ fn srv_handle_client(fd,db,table,meta_table,web_dir) {
         let slug_buf=srv_buf_new(128);srv_buf_append(slug_buf,rest,slash);
         let slug=load64(slug_buf);let slug_len=load64(slug_buf+8);
         let sub="";if slash<rest_len {sub=rest+slash;}
+        let is_write_req=(srv_eq(m_str,"PUT") || srv_eq(m_str,"POST") || srv_eq(m_str,"DELETE"));
 
-        if !srv_slug_valid(slug,slug_len) {
+        if !srv_authenticate(db,hdr_ptr,hdr_end,auth_owner_p,auth_scopes_p) {
+            srv_send_unauthorized(fd,hdr_ptr,hdr_end,deadline);
+        }else if !srv_slug_valid(slug,slug_len) {
             srv_send_error(fd,"400 Bad Request","Invalid project id",deadline);
+        }else if srv_auth_enabled && (srv_find_rowid(db,table,slug)>0 || !srv_eq(m_str,"PUT") && !srv_eq(m_str,"POST") || load8(sub))
+            && !srv_project_can_access(db,slug,load64(auth_owner_p),load64(auth_scopes_p),is_write_req) {
+            srv_send_error(fd,"403 Forbidden","Forbidden",deadline);
+        }else if srv_auth_enabled && is_write_req && !srv_scope_has(load64(auth_scopes_p),"projects:write") {
+            srv_send_error(fd,"403 Forbidden","projects:write scope required",deadline);
+        }else if srv_eq(sub,"/share") && srv_eq(m_str,"POST") {
+            let stok=srv_acl_set_share(db,slug,load64(auth_owner_p));
+            if !stok {srv_send_error(fd,"500 Internal Server Error","Share creation failed",deadline);}
+            else {
+                let base=srv_public_base(hdr_ptr,hdr_end);
+                let sb=m_cat("{\"ok\":true,\"shareUrl\":\"",m_cat(base,m_cat("/share/",m_cat(stok,"\"}"))));
+                srv_send_json(fd,"200 OK",sb,srv_len(sb),deadline);
+            }
+        }else if srv_eq(sub,"/revisions") && srv_eq(m_str,"GET") {
+            let rj=srv_revisions_json(db,table,meta_table,slug);
+            srv_send_json(fd,"200 OK",rj,srv_len(rj),deadline);
+        }else if srv_eq(sub,"/revert") && srv_eq(m_str,"POST") {
+            let robj=j_parse(m_slice(body_ptr,content_len));
+            let trev=j_integer(robj,"revision");
+            let nrev_p=alloc(8);store64(nrev_p,0);
+            let rc=srv_revert_project(db,table,meta_table,slug,trev,load64(auth_owner_p),nrev_p);
+            let nrev=load64(nrev_p);syscall(11,nrev_p,8,0,0,0,0);
+            if rc<0 {srv_send_error(fd,"404 Not Found","Revision snapshot not found",deadline);}
+            else if rc==0 {srv_send_error(fd,"500 Internal Server Error","Revert failed",deadline);}
+            else {
+                let rb=srv_buf_new(128);
+                srv_buf_text(rb,"{\"ok\":true,\"revision\":");srv_buf_int(rb,nrev);
+                srv_buf_text(rb,",\"revertedTo\":");srv_buf_int(rb,trev);srv_buf_text(rb,"}");
+                srv_send_json(fd,"200 OK",load64(rb),load64(rb+8),deadline);
+                srv_buf_free(rb);
+            }
         }else if srv_eq(sub,"/events") && srv_eq(m_str,"GET") {
             let cid=srv_buf_new(64);let pnm=srv_buf_new(64);let pkd=srv_buf_new(32);let pcol=srv_buf_new(32);
             srv_extract_query_param(query_ptr,query_len,"clientId=",cid);
@@ -1200,8 +1428,14 @@ fn srv_handle_client(fd,db,table,meta_table,web_dir) {
             let rev=load64(st_buf);if rev<=0 {rev=1;}
             syscall(11,st_buf,16,0,0,0,0);
 
-            let sse_hdr="HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: *\r\n\r\n";
-            if srv_send_nonblock(fd,sse_hdr,srv_len(sse_hdr))
+            let sse_hdr=srv_buf_new(512);
+            srv_buf_text(sse_hdr,"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nAccess-Control-Allow-Origin: ");
+            if srv_allowed_origin && load8(srv_allowed_origin) && !srv_eq(srv_allowed_origin,"*") {
+                srv_buf_text(sse_hdr,srv_allowed_origin);
+                srv_buf_text(sse_hdr,"\r\nAccess-Control-Allow-Credentials: true");
+            }else {srv_buf_text(sse_hdr,"*");}
+            srv_buf_text(sse_hdr,"\r\n\r\n");
+            if srv_send_nonblock(fd,load64(sse_hdr),load64(sse_hdr+8))
                 && srv_sse_add(fd,0,slug,load64(cid),load64(pnm),load64(pkd),load64(pcol)) {
                 srv_peer_upsert(slug,load64(cid),load64(pnm),load64(pkd),load64(pcol),"3d","Joined",fd);
                 let hb=srv_buf_new(1024);
@@ -1216,6 +1450,7 @@ fn srv_handle_client(fd,db,table,meta_table,web_dir) {
                 srv_broadcast_presence(slug);
                 ret_code=2;
             }
+            srv_buf_free(sse_hdr);
             srv_buf_free(cid);srv_buf_free(pnm);srv_buf_free(pkd);srv_buf_free(pcol);
         }else if srv_eq(sub,"/presence") && srv_eq(m_str,"POST") {
             let cid=srv_buf_new(64);let pnm=srv_buf_new(64);let pkd=srv_buf_new(32);
@@ -1290,12 +1525,44 @@ fn srv_handle_client(fd,db,table,meta_table,web_dir) {
                 }
             }
         }else if srv_eq(sub,"/duplicate") && srv_eq(m_str,"POST") {
-            srv_handle_duplicate(fd,db,table,meta_table,slug,query_ptr,query_len,deadline);
+            let to_b=srv_buf_new(128);
+            let has_to=srv_extract_query_param(query_ptr,query_len,"to=",to_b) && load64(to_b+8)>0;
+            let sm=srv_scopes_to_mask(load64(auth_scopes_p));
+            let src_om=1;let dst_exists=0;let dst_om=1;
+            if srv_auth_enabled && (sm&4)==0 {
+                src_om=srv_eq(srv_acl_get_owner(db,slug),load64(auth_owner_p));
+                if has_to && srv_find_rowid(db,table,load64(to_b))>0 {
+                    dst_exists=1;
+                    dst_om=srv_eq(srv_acl_get_owner(db,load64(to_b)),load64(auth_owner_p));
+                }
+            }
+            if !srv_policy_can_duplicate(srv_auth_enabled,sm,src_om,dst_exists,dst_om) {
+                srv_send_error(fd,"403 Forbidden","Forbidden",deadline);
+            }else {
+                srv_handle_duplicate(fd,db,table,meta_table,slug,query_ptr,query_len,deadline);
+                if has_to && srv_find_rowid(db,table,load64(to_b))>0 {
+                    srv_acl_ensure(db,load64(to_b),load64(auth_owner_p));
+                }
+            }
+            srv_buf_free(to_b);
         }else if load8(sub) {
             srv_send_error(fd,"404 Not Found","Unknown project endpoint",deadline);
         }else if srv_eq(m_str,"GET") {
             srv_handle_get_project(fd,db,table,meta_table,slug,deadline);
         }else if srv_eq(m_str,"PUT") || srv_eq(m_str,"POST") {
+            let exp_rev=srv_parse_expected_rev(hdr_ptr,hdr_end);
+            let st_chk=alloc(16);
+            srv_read_meta_fields(db,meta_table,slug,0,0,0,0,st_chk,0,0,st_chk+8);
+            let cur_rev_chk=load64(st_chk);if cur_rev_chk<=0 {cur_rev_chk=1;}
+            syscall(11,st_chk,16,0,0,0,0);
+            let exists_chk=srv_find_rowid(db,table,slug)>0;
+            if srv_policy_rev_conflict(exists_chk,exp_rev>=0,exp_rev,cur_rev_chk) {
+                let cf=srv_buf_new(128);
+                srv_buf_text(cf,"{\"ok\":false,\"error\":\"Revision conflict\",\"currentRevision\":");
+                srv_buf_int(cf,cur_rev_chk);srv_buf_text(cf,"}");
+                srv_send_json(fd,"409 Conflict",load64(cf),load64(cf+8),deadline);
+                srv_buf_free(cf);
+            }else {
             let name_buf=srv_buf_new(128);
             if !srv_extract_query_name(query_ptr,query_len,name_buf) {
                 srv_extract_header(hdr_ptr,hdr_end,"X-Project-Name",name_buf);
@@ -1315,10 +1582,12 @@ fn srv_handle_client(fd,db,table,meta_table,web_dir) {
             srv_extract_header(hdr_ptr,hdr_end,"X-Project-Description",desc_b);
             srv_extract_header(hdr_ptr,hdr_end,"X-Project-Tags",tags_b);
 
+            if exists_chk {srv_rev_snapshot_current(db,table,meta_table,slug);}
             let updated=srv_upsert_project(db,table,slug,load64(name_buf),body_ptr,content_len);
             if !updated {
                 srv_send_error(fd,"500 Internal Server Error",flexdb_error(db),deadline);
             }else {
+                srv_acl_ensure(db,slug,load64(auth_owner_p));
                 let rev=srv_upsert_meta(db,meta_table,slug,load64(desc_b),load64(tags_b),load64(dom_b),load64(sum_b),load64(auth_b),load64(lbl_b),1,0,0);
                 if rev<=0 {rev=1;}
                 srv_activity_push(slug,rev,updated,load64(auth_b),load64(lbl_b),load64(cid_b));
@@ -1357,6 +1626,7 @@ fn srv_handle_client(fd,db,table,meta_table,web_dir) {
             }
             srv_buf_free(name_buf);srv_buf_free(auth_b);srv_buf_free(lbl_b);srv_buf_free(cid_b);
             srv_buf_free(dom_b);srv_buf_free(sum_b);srv_buf_free(desc_b);srv_buf_free(tags_b);
+            }
         }else if srv_eq(m_str,"DELETE") {
             let del=srv_delete_project(db,table,meta_table,slug);
             if del==0 {srv_send_error(fd,"404 Not Found","Project not found",deadline);}
@@ -1387,6 +1657,7 @@ fn srv_handle_client(fd,db,table,meta_table,web_dir) {
         srv_send_error(fd,"404 Not Found","Not found",deadline);
     }
 
+    if chunked_body {srv_buf_free(chunked_body);}
     srv_buf_free(method);
     srv_buf_free(path);
     srv_buf_free(req);
@@ -1436,19 +1707,63 @@ fn main(argc,argv) {
     let port="8080";
     let db_path="workdir/puppycad.flexdb";
     let web_dir="workdir/flexscript/web";
+    let auth_token=0;
+    let auth_required=0;
+    let pub_url=0;
+    let allow_orig=0;
+    let pbin="workdir/flexscript/puppycad";
+    let timeout_ms=60000;
 
     let i=1;
-    while i+1<argc {
-        let flag=load64(argv+i*8);let val=load64(argv+(i+1)*8);
-        if srv_eq(flag,"--host") {host=val;}
-        else if srv_eq(flag,"--port") {port=val;}
-        else if srv_eq(flag,"--db") {db_path=val;}
-        else if srv_eq(flag,"--web") {web_dir=val;}
-        i=i+2;
+    while i<argc {
+        let flag=load64(argv+i*8);
+        if srv_eq(flag,"--auth-required") {auth_required=1;i=i+1;}
+        else if i+1<argc {
+            let val=load64(argv+(i+1)*8);
+            if srv_eq(flag,"--host") {host=val;}
+            else if srv_eq(flag,"--port") {port=val;}
+            else if srv_eq(flag,"--db") {db_path=val;}
+            else if srv_eq(flag,"--web") {web_dir=val;}
+            else if srv_eq(flag,"--auth-token") {auth_token=val;}
+            else if srv_eq(flag,"--public-url") {pub_url=val;}
+            else if srv_eq(flag,"--allowed-origin") {allow_orig=val;}
+            else if srv_eq(flag,"--puppycad-bin") {pbin=val;}
+            else if srv_eq(flag,"--tool-timeout-ms") {
+                let tv=srv_parse_int(val,srv_len(val));
+                if tv>=1000 && tv<=600000 {timeout_ms=tv;}
+            }
+            i=i+2;
+        }else {i=i+1;}
     }
 
-    if !srv_hub_init() {
-        syscall(1,2,"Multiplayer hub init failed\n",28,0,0,0);
+    if !auth_token {auth_token=srv_getenv("PUPPYCAD_AUTH_TOKEN");}
+    if !pub_url {pub_url=srv_getenv("PUBLIC_URL");}
+    if !allow_orig {allow_orig=srv_getenv("ALLOWED_ORIGIN");}
+    let ebin=srv_getenv("PUPPYCAD_BIN");if ebin && load8(ebin) {pbin=ebin;}
+
+    if pub_url && load8(pub_url) {
+        let pl=srv_len(pub_url);
+        while pl>1 && load8(pub_url+pl-1)==47 {pl=pl-1;}
+        let trimmed=alloc(pl+1);srv_copy(trimmed,pub_url,pl);store8(trimmed+pl,0);
+        srv_public_url=trimmed;
+    }
+    if allow_orig && load8(allow_orig) {srv_allowed_origin=allow_orig;}
+    srv_puppycad_bin=pbin;
+    srv_tool_timeout_ms=timeout_ms;
+
+    // Ignore SIGPIPE so closed client sockets never kill the server.
+    let ign=alloc(32);srv_zero(ign,32);store64(ign,1);
+    syscall(13,13,ign,0,8,0,0);
+    syscall(11,ign,32,0,0,0,0);
+
+    // Block SIGINT (2) and SIGTERM (15) and handle them cleanly via signalfd4.
+    let smask=alloc(8);store64(smask,(1<<1)|(1<<14)); // bit (sig-1)
+    syscall(14,0,smask,0,8,0,0); // SIG_BLOCK
+    let sigfd=syscall(289,-1,smask,8,0x80800,0,0); // signalfd4(SFD_NONBLOCK|SFD_CLOEXEC)
+    syscall(11,smask,8,0,0,0,0);
+
+    if !srv_hub_init() || !srv_mcp_init() {
+        syscall(1,2,"Server hub/MCP init failed\n",27,0,0,0);
         return 1;
     }
 
@@ -1462,10 +1777,23 @@ fn main(argc,argv) {
     }
     let table=srv_ensure_projects_table(db);
     let meta_table=srv_ensure_meta_table(db);
-    if !table || !meta_table {
-        syscall(1,2,"Failed to initialize FlexDB projects tables\n",44,0,0,0);
+    if !table || !meta_table || !srv_auth_tables_init(db) {
+        syscall(1,2,"Failed to initialize FlexDB tables\n",35,0,0,0);
         close_flexdb(db);
         return 1;
+    }
+
+    if auth_token && load8(auth_token) {
+        srv_auth_enabled=1;
+        let mk0=m_mark();
+        if !srv_key_upsert(db,auth_token,"admin","Bootstrap Admin Key","projects:read projects:write admin",0) {
+            syscall(1,2,"Failed to store bootstrap auth token hash (OpenSSL 3 libcrypto required)\n",75,0,0,0);
+            close_flexdb(db);
+            return 1;
+        }
+        m_reset(mk0);
+    }else if auth_required {
+        srv_auth_enabled=1;
     }
 
     i=1;
@@ -1489,21 +1817,32 @@ fn main(argc,argv) {
     srv_buf_text(banner,port);
     srv_buf_text(banner," (db=");
     srv_buf_text(banner,db_path);
-    srv_buf_text(banner,", multiplayer=sse)\n");
+    srv_buf_text(banner,", multiplayer=sse, mcp=/mcp, auth=");
+    if srv_auth_enabled {srv_buf_text(banner,"on");}else {srv_buf_text(banner,"off");}
+    srv_buf_text(banner,")\n");
     syscall(1,1,load64(banner),load64(banner+8),0,0,0);
     srv_buf_free(banner);
 
-    let pfds=alloc(70*8);
-    let sse_slot_map=alloc(70*8);
-    let tmp_probe=alloc(64);
+    let pfds=alloc((SRV_MAX_SLOTS+8)*8);
+    let sse_slot_map=alloc((SRV_MAX_SLOTS+8)*8);
+    let tmp_probe=alloc(128);
     let last_housekeep=srv_now_ms();
+    let last_prune=last_housekeep;
+    let running=1;
 
-    while 1 {
+    while running {
         let nfds=1;
         store64(pfds,(listener&0xffffffff)|(1<<32));
         store64(sse_slot_map,-1);
+        let sig_slot=-1;
+        if sigfd>=0 {
+            sig_slot=nfds;
+            store64(pfds+nfds*8,(sigfd&0xffffffff)|(1<<32));
+            store64(sse_slot_map+nfds*8,-2);
+            nfds=nfds+1;
+        }
         let si=0;
-        while si<64 {
+        while si<SRV_MAX_SLOTS {
             let s=srv_sse+si*256;
             if load64(s) {
                 let sfd=load64(s+8);
@@ -1515,44 +1854,52 @@ fn main(argc,argv) {
         }
         let pr=syscall(7,pfds,nfds,250,0,0,0);
         if pr>0 {
+            if sig_slot>=0 && ((load64(pfds+sig_slot*8)>>48)&1) {
+                syscall(0,sigfd,tmp_probe,128,0,0,0);
+                running=0;
+            }
             let lrev=(load64(pfds)>>48)&0xffff;
-            if lrev&1 {
+            if running && (lrev&1) {
                 let acc_more=1;
                 while acc_more {
                     let client=syscall(288,listener,0,0,0x80800,0,0);
                     if client>=0 {
+                        let mk=m_mark();
                         let rc=srv_handle_client(client,db,table,meta_table,web_dir);
+                        m_reset(mk);
                         if rc!=2 {tcp_close(client);}
                     }else {acc_more=0;}
                 }
             }
             let k=1;
             while k<nfds {
-                let rev=(load64(pfds+k*8)>>48)&0xffff;
-                if rev {
-                    let slot=load64(sse_slot_map+k*8);
-                    let s=srv_sse+slot*256;
-                    let sfd=load64(s+8);
-                    let n=syscall(45,sfd,tmp_probe,64,0x40,0,0);
-                    if n<=0 && n!=-11 && n!=-4 {
-                        store64(s,0);
-                        tcp_close(sfd);
-                        srv_peer_remove_fd(sfd);
-                    }else if rev&24 {
-                        store64(s,0);
-                        tcp_close(sfd);
-                        srv_peer_remove_fd(sfd);
+                let slot=load64(sse_slot_map+k*8);
+                if slot>=0 {
+                    let rev=(load64(pfds+k*8)>>48)&0xffff;
+                    if rev {
+                        let s=srv_sse+slot*256;
+                        let sfd=load64(s+8);
+                        let n=syscall(45,sfd,tmp_probe,64,0x40,0,0);
+                        if n<=0 && n!=-11 && n!=-4 {
+                            store64(s,0);
+                            tcp_close(sfd);
+                            srv_peer_remove_fd(sfd);
+                        }else if rev&24 {
+                            store64(s,0);
+                            tcp_close(sfd);
+                            srv_peer_remove_fd(sfd);
+                        }
                     }
                 }
                 k=k+1;
             }
         }
         let now=srv_now_ms();
-        if now-last_housekeep>=5000 {
+        if running && now-last_housekeep>=5000 {
             last_housekeep=now;
             srv_peer_expire(now);
             let pi=0;
-            while pi<64 {
+            while pi<SRV_MAX_SLOTS {
                 let s=srv_sse+pi*256;
                 if load64(s) && now-load64(s+24)>=15000 {
                     store64(s+24,now);
@@ -1566,7 +1913,22 @@ fn main(argc,argv) {
                 pi=pi+1;
             }
         }
+        if running && now-last_prune>=60000 {
+            last_prune=now;
+            let mkp=m_mark();
+            srv_prune_expired(db,now);
+            srv_mcp_session_expire(now);
+            m_reset(mkp);
+        }
     }
+    let ci=0;
+    while ci<SRV_MAX_SLOTS {
+        let s=srv_sse+ci*256;
+        if load64(s) {tcp_close(load64(s+8));store64(s,0);}
+        ci=ci+1;
+    }
+    tcp_close(listener);
+    if sigfd>=0 {syscall(3,sigfd,0,0,0,0,0);}
     close_flexdb(db);
     return 0;
 }

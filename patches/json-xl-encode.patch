@@ -1,0 +1,9 @@
+--- a/json/tree.flex
++++ b/json/tree.flex
+@@ -77,6 +77,7 @@ fn j_parse(text) {j_source=text;j_pos=0;j_size=m_len(text);j_error=0;let value=j
+ fn j_signed(n) {if n<0 {if n==0x8000000000000000 {return "-9223372036854775808";}return m_cat("-",m_int(-n));}return m_int(n);}
+ fn j_write(b,p) {
++    if load64(b+8)>=6291456 && load64(b+16)<33554432 {m_reserve_cad_file(b,33554432);}
+     let kind=j_kind(p);m_assert(kind!=7,"Raw bytes require explicit transport encoding");if kind<=0 {m_text(b,"null");}else if kind==1 {m_text(b,j_signed(j_value(p)));}else if kind==2 {m_escape(b,j_value(p),1);}
+     else if kind==5 {let v="false";if j_value(p) {v="true";}m_text(b,v);}else if kind==6 {m_text(b,j_value(p));}
+     else {let open="[";let close="]";if kind==4 {open="{";close="}";}m_text(b,open);let child=load64(p+16);let count=0;while child {if count {m_text(b,",");}if kind==4 {m_escape(b,load64(child+32),1);m_text(b,":");}j_write(b,child);child=load64(child+24);count=count+1;}m_text(b,close);}return 0;

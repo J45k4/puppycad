@@ -2410,7 +2410,7 @@ fn puppy_cables_rebuild_ex(project,pose_buf,pose_n,frame_obs_in) {
     let tans=m_take(96*24);
     let stats=m_take(32);
     let frame_obs=frame_obs_in;
-    if !frame_obs {frame_obs=puppy_cables_prep_frame_obs(instances,pose_buf,pose_n,poses);}
+    if !frame_obs && !(puppy_embed_mode && is_live) {frame_obs=puppy_cables_prep_frame_obs(instances,pose_buf,pose_n,poses);}
 
     let clamp_sig=0;
     if puppy_cables_clamped && puppy_cables_clamped_name {
@@ -3224,7 +3224,7 @@ fn puppy_cables_resolve_translate_drag(project,prev_dx,prev_dy,prev_dz,in_out_de
 }
 
 fn puppy_cables_draw() {
-    if puppy_isolated || !puppy_cables_mesh || puppy_cables_count<=0 {return 1;}
+    if puppy_isolated || puppy_vis_active || puppy_explode_scale || !puppy_cables_mesh || puppy_cables_count<=0 {return 1;}
     render_studio_set_selection(puppy_material,0,0);
     render_studio_set_overlay(puppy_material,0);
     render_studio_set_motion(puppy_material,0,0,0,0);

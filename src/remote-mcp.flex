@@ -8,6 +8,7 @@ global puppy_remote_author=0;
 global puppy_remote_cid=0;
 global puppy_remote_last_rev=0;
 global puppy_remote_last_name=0;
+global puppy_remote_token=0;
 
 fn puppy_remote_get_author() {
     if puppy_remote_author && m_len(puppy_remote_author) {return puppy_remote_author;}
@@ -64,7 +65,13 @@ fn puppy_remote_req(method,url,headers,body,body_len) {
     if !opts {store64(out+32,"Out of memory for HTTP options");return out;}
     store64(opts,30000);
     store64(opts+8,16777216); // 16 MiB response cap
-    let r=http_client_start(method,url,headers,body,body_len,opts);
+    let hdr_use=headers;
+    if puppy_remote_token && m_len(puppy_remote_token) {
+        let ab=m_cat("Authorization: Bearer ",m_cat(puppy_remote_token,"\r\n"));
+        if hdr_use && m_len(hdr_use) {hdr_use=m_cat(ab,hdr_use);}
+        else {hdr_use=ab;}
+    }
+    let r=http_client_start(method,url,hdr_use,body,body_len,opts);
     if !r {
         store64(out+32,http_client_message);
         http_client_options_free(opts);
@@ -322,6 +329,16 @@ fn puppy_remote_exec_json(cmd,args) {
         return j_encode(puppy_live_measure_doc(doc,args));
     }
 
+    if m_eq(cmd,"analyze") {
+        let doc=puppy_remote_fetch_doc(puppy_remote_slug);
+        if !doc {return j_encode(puppy_live_err(cg_error));}
+        let req=j_object();
+        let spec=j_get(args,"spec");
+        if spec && j_kind(spec)==4 {req=j_parse(j_encode(spec));}
+        if m_len(j_string(args,"kind")) {cg_j_set(req,"kind",j_new(2,j_string(args,"kind")));}
+        return j_encode(puppy_sim_run(doc,req));
+    }
+
     if m_eq(cmd,"apply") {
         let doc=puppy_remote_fetch_doc(puppy_remote_slug);
         if !doc {return j_encode(puppy_live_err(cg_error));}
@@ -400,6 +417,7 @@ fn puppy_remote_mcp_call(id_json,name,args) {
     else if m_eq(name,"cad_check_requirements") {resp=puppy_remote_exec_json("check_requirements",args);}
     else if m_eq(name,"cad_query") {resp=puppy_remote_exec_json("query",args);}
     else if m_eq(name,"cad_measure") {resp=puppy_remote_exec_json("measure",args);}
+    else if m_eq(name,"cad_analyze") {resp=puppy_remote_exec_json("analyze",args);}
     else if m_eq(name,"cad_apply") {resp=puppy_remote_exec_json("apply",args);}
     else if m_eq(name,"cad_set_doc") {resp=puppy_remote_exec_json("set_doc",args);}
     else if m_eq(name,"cad_export") {
