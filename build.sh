@@ -161,6 +161,10 @@ fi
 if grep -Fq 'let minimum=cg_v(500000001,' "$stage/libs/cad/mesh.flex"; then
     patch --silent --forward -d "$stage/libs" -p1 < patches/cad-assembly-bounds.patch
 fi
+# Spatial-hash faceted vertex checks and fast-path closed triangle meshes.
+if ! grep -Fq 'fn cf_cell(' "$stage/libs/cad/faceted.flex"; then
+    patch --silent --forward -d "$stage/libs" -p1 < patches/cad-fast-faceted.patch
+fi
 # Support hollow pipe sweeps (innerDiameterMm / wallMm) and smoother corner bends.
 if ! grep -Fq 'innerDiameterMm' "$stage/libs/cad/project.flex"; then
     patch --silent --forward -d "$stage/libs" -p1 < patches/cad-hollow-pipe-sweep.patch

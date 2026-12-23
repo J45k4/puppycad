@@ -1,0 +1,192 @@
+--- a/cad/faceted.flex
++++ b/cad/faceted.flex
+@@ -13,25 +13,59 @@
+     return 1;
+ }
+ 
++fn cf_cell(n) {
++    if n<0 {return -((-n+127)/128);}
++    return n/128;
++}
++
++fn cf_bin(x,y,z) {
++    let h=x*73856093+y*19349663+z*83492791;
++    return (h^(h>>16))&2047;
++}
++
+ fn cf_points(rows) {
+     if j_kind(rows)!=3 || cg_j_count(rows)<4 || cg_j_count(rows)>4096 {
+         return cg_fail("A faceted body needs 4–4096 vertices");
+     }
+     let points=cg_array();
++    let bins=m_take(2048*8);
++    let slot=0;
++    while slot<2048 {store64(bins+slot*8,0);slot=slot+1;}
+     let row=load64(rows+16);
+     while row && !cg_error {
++        if !cg_step() {return points;}
+         let point=cg_vector(row,0);
+-        let i=0;
+-        while i<cg_count(points) && !cg_error {
+-            cg_step();
+-            let prior=cg_at(points,i);
+-            if cg_abs(load64(point)-load64(prior))<=100
+-                && cg_abs(load64(point+8)-load64(prior+8))<=100
+-                && cg_abs(load64(point+16)-load64(prior+16))<=100 {
+-                return cg_fail("Faceted vertices must be distinct at native weld tolerance");
++        if cg_error {return points;}
++        let x=load64(point);let y=load64(point+8);let z=load64(point+16);
++        let min_x=cf_cell(x-100);let max_x=cf_cell(x+100);
++        let min_y=cf_cell(y-100);let max_y=cf_cell(y+100);
++        let min_z=cf_cell(z-100);let max_z=cf_cell(z+100);
++        let a=min_x;
++        while a<=max_x && !cg_error {
++            let b=min_y;
++            while b<=max_y && !cg_error {
++                let c=min_z;
++                while c<=max_z && !cg_error {
++                    let entry=load64(bins+cf_bin(a,b,c)*8);
++                    while entry && !cg_error {
++                        if !cg_step() {return points;}
++                        let prior=load64(entry);
++                        if cg_abs(x-load64(prior))<=100
++                            && cg_abs(y-load64(prior+8))<=100
++                            && cg_abs(z-load64(prior+16))<=100 {
++                            return cg_fail("Faceted vertices must be distinct at native weld tolerance");
++                        }
++                        entry=load64(entry+8);
++                    }
++                    c=c+1;
++                }
++                b=b+1;
+             }
+-            i=i+1;
++            a=a+1;
+         }
++        let bucket=bins+cf_bin(cf_cell(x),cf_cell(y),cf_cell(z))*8;
++        let node=m_take(16);
++        store64(node,point);store64(node+8,load64(bucket));store64(bucket,node);
+         cg_push(points,point);
+         row=load64(row+24);
+     }
+--- a/cad/mesh.flex
++++ b/cad/mesh.flex
+@@ -202,6 +202,65 @@
+     }
+     return !cg_error;
+ }
++fn cg_try_closed_triangles(polygons,dir_list,triangles,face_spans,first_triangle,state,minimum,maximum) {
++    let n=cg_count(polygons);
++    if !n {return 0;}
++    let j=0;
++    while j<n {
++        if cg_count(load64(cg_at(polygons,j)))!=3 {return 0;}
++        j=j+1;
++    }
++    let edges=cg_edge_map();
++    let total_triangles=load64(state);
++    let volume=0;
++    j=0;
++    while j<n && !cg_error {
++        let prior=total_triangles;
++        let verts=load64(cg_at(polygons,j));
++        let v0=cg_at(verts,0);let v1=cg_at(verts,1);let v2=cg_at(verts,2);
++        let i0=cg_welded_index(v0);let i1=cg_welded_index(v1);let i2=cg_welded_index(v2);
++        if cg_error {return 0;}
++        let cross=cg_cross(cg_sub(v1,v0),cg_sub(v2,v0));
++        if (load64(cross) || load64(cross+8) || load64(cross+16)) && i0!=i1 && i1!=i2 && i2!=i0 {
++            cg_json_push(triangles,j_number(i0));
++            cg_json_push(triangles,j_number(i1));
++            cg_json_push(triangles,j_number(i2));
++            cg_edge_count(edges,i0,i1);
++            cg_edge_count(edges,i1,i2);
++            cg_edge_count(edges,i2,i0);
++            volume=volume+cg_volume(v0,v1,v2);
++            total_triangles=total_triangles+1;
++            if total_triangles>cg_triangle_limit {
++                cg_fail(m_cat("Preview exceeds ",m_cat(m_int(cg_triangle_limit)," triangles; reduce design complexity")));
++            }
++        }
++        let c=0;
++        while c<3 {
++            let v=cg_at(verts,c);
++            let axis=0;
++            while axis<3 {
++                let val=load64(v+axis*8);
++                if val<load64(minimum+axis*8) {store64(minimum+axis*8,val);}
++                if val>load64(maximum+axis*8) {store64(maximum+axis*8,val);}
++                axis=axis+1;
++            }
++            c=c+1;
++        }
++        if face_spans && total_triangles>prior && !cg_error {
++            let span=cg_json_array();cg_json_push(span,j_number(total_triangles-first_triangle));
++            let normal=cg_at(dir_list,j);let axis=0;
++            while axis<3 {
++                cg_json_push(span,cg_json_number(load64(normal+axis*8)/1000));axis=axis+1;
++            }
++            cg_json_push(face_spans,span);
++        }
++        j=j+1;
++    }
++    if cg_error || volume<=0 || !cg_edges_closed(edges) {return 0;}
++    store64(state,total_triangles);
++    store64(state+8,volume);
++    return 1;
++}
+ fn cg_mesh(source) {
+     return cg_tessellate(cg_compile(source));
+ }
+@@ -253,20 +312,34 @@
+     }
+     let parts=cg_json_array();
+     let all_closed=1;
++    let fast_state=m_take(16);
+     i=0;
+     let total_triangles=0;
+     while i<cg_count(solids) && !cg_error {
+         let solid=cg_at(solids,i);
+-        // Each part is an independent solid: other components' vertices cannot
+-        // introduce T junctions in this part's topology.
+-        let boundary=cg_at(boundaries,i);cg_boundary_tree=cg_kd_build(boundary,0,cg_count(boundary)-1,0);
+         let polygons=load64(solid+24);
+         let triangles=cg_json_array();let face_spans=0;let first_triangle=total_triangles;
+         if normals {face_spans=cg_json_array();}
+-        let edges=cg_edge_map();
+         let minimum=cg_v(5000000001,5000000001,5000000001);
+         let maximum=cg_v(-5000000001,-5000000001,-5000000001);
+-        let volume=0;
++        let volume=0;let closed=0;let used_fast=0;
++        let dir_list=0;if normals {dir_list=cg_at(normals,i);}
++        if cg_triangle_limit>10000 {
++            store64(fast_state,total_triangles);
++            if cg_try_closed_triangles(polygons,dir_list,triangles,face_spans,first_triangle,fast_state,minimum,maximum) {
++                total_triangles=load64(fast_state);volume=load64(fast_state+8);closed=1;used_fast=1;
++            }
++        }
++        if !used_fast && !cg_error {
++        triangles=cg_json_array();
++        if normals {face_spans=cg_json_array();}
++        minimum=cg_v(5000000001,5000000001,5000000001);
++        maximum=cg_v(-5000000001,-5000000001,-5000000001);
++        volume=0;total_triangles=first_triangle;
++        // Each part is an independent solid: other components' vertices cannot
++        // introduce T junctions in this part's topology.
++        let boundary=cg_at(boundaries,i);cg_boundary_tree=cg_kd_build(boundary,0,cg_count(boundary)-1,0);
++        let edges=cg_edge_map();
+         let j=0;
+         while j<cg_count(polygons) && !cg_error {
+             let prior=total_triangles;
+@@ -343,10 +416,11 @@
+             }
+             j=j+1;
+         }
+-        let closed=cg_edges_closed(edges);
++        closed=cg_edges_closed(edges);
+         if volume<=0 {
+             closed=0;
+         }
++        }
+         if !closed {
+             all_closed=0;
+         }

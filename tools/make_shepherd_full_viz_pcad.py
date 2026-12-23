@@ -16,6 +16,8 @@ BASE_PCAD = pathlib.Path("workdir/shepherd-150/puppycad-web/projects/Shepherd-15
 DEEP_CONCEPT_IR = pathlib.Path("/home/teppo/Work/my/designs/shepherd/r34/wide-squat/Shepherd-150-Deep-Concept.pcad.ir")
 A1_IR = pathlib.Path("/home/teppo/Work/my/designs/shepherd/electronics/a1/Shepherd-150-A1.pcad.ir")
 POWER_DETAIL_IR = pathlib.Path("/home/teppo/Work/my/designs/shepherd/electronics/power/integrated/Shepherd-150-Power.pcad.ir")
+HAND_OPT12_IR = pathlib.Path("/home/teppo/Work/my/designs/shepherd/hand/Shepherd-Hand-Optimal12.pcad.ir")
+HAND_OPT12_VIZ = pathlib.Path("/home/teppo/Work/my/designs/shepherd/hand/Shepherd-Hand-Optimal12.viz.json")
 OUT_PCAD = pathlib.Path("workdir/shepherd-150/puppycad-web/projects/Shepherd-150-Full-Viz.pcad")
 
 LEG_PART_IDS = ("part-LeftThigh", "part-RightThigh", "part-LeftShin", "part-RightShin")
@@ -722,8 +724,566 @@ def retarget_walk_to_deep_legs(stock_bd: dict, deep_bd: dict, walk_clip: dict) -
     return out
 
 
+def _euler_xyz_from_rot(r: np.ndarray) -> list[float]:
+    """Extract intrinsic XYZ Euler degrees matching _rot_xyz(Rx @ Ry @ Rz)."""
+    sy = max(-1.0, min(1.0, float(r[0, 2])))
+    ry = math.asin(sy)
+    if abs(sy) < 1.0 - 1e-9:
+        rx = math.atan2(-float(r[1, 2]), float(r[2, 2]))
+        rz = math.atan2(-float(r[0, 1]), float(r[0, 0]))
+    else:
+        rx = math.atan2(float(r[2, 1]), float(r[1, 1]))
+        rz = 0.0
+    return [round(math.degrees(rx), 6), round(math.degrees(ry), 6), round(math.degrees(rz), 6)]
+
+
+def _mirror_euler_x(rx: float, ry: float, rz: float) -> list[float]:
+    """Exact S Rx(a) Ry(b) Rz(c) S = Rx(a) Ry(-b) Rz(-c) for S = diag(-1, 1, 1)."""
+    return [
+        round(float(rx), 6),
+        round(-float(ry), 6) if float(ry) != 0.0 else 0.0,
+        round(-float(rz), 6) if float(rz) != 0.0 else 0.0,
+    ]
+
+
+def _box_mesh(x0: float, y0: float, z0: float, x1: float, y1: float, z1: float) -> tuple[list[list[float]], list[int]]:
+    verts = [
+        [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0],
+        [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1],
+    ]
+    tris = [
+        0, 2, 1, 0, 3, 2,  # -Z
+        4, 5, 6, 4, 6, 7,  # +Z
+        0, 1, 5, 0, 5, 4,  # -Y
+        2, 3, 7, 2, 7, 6,  # +Y
+        0, 4, 7, 0, 7, 3,  # -X
+        1, 2, 6, 1, 6, 5,  # +X
+    ]
+    return verts, tris
+
+
+def _cyl_mesh(r: float, a0: float, a1: float, c0: float, c1: float, axis: str = "z", n: int = 24) -> tuple[list[list[float]], list[int]]:
+    verts: list[list[float]] = []
+    tris: list[int] = []
+    def pt(a: float, u: float, v: float) -> list[float]:
+        a, u, v = round(float(a), 4), round(float(u), 4), round(float(v), 4)
+        if axis == "x":
+            return [a, u, v]
+        if axis == "y":
+            return [u, a, v]
+        return [u, v, a]
+    verts.append(pt(a0, c0, c1))  # 0 bottom center
+    verts.append(pt(a1, c0, c1))  # 1 top center
+    for k in range(n):
+        ang = 2.0 * math.pi * k / n
+        u = c0 + r * math.cos(ang)
+        v = c1 + r * math.sin(ang)
+        verts.append(pt(a0, u, v))
+    for k in range(n):
+        ang = 2.0 * math.pi * k / n
+        u = c0 + r * math.cos(ang)
+        v = c1 + r * math.sin(ang)
+        verts.append(pt(a1, u, v))
+    for k in range(n):
+        kn = (k + 1) % n
+        b0, b1 = 2 + k, 2 + kn
+        t0, t1 = 2 + n + k, 2 + n + kn
+        tris.extend([0, b1, b0])
+        tris.extend([1, t0, t1])
+        tris.extend([b0, b1, t1, b0, t1, t0])
+    if axis == "y":
+        # Flip winding because (u,a,v)=(x,y,z) is left-handed.
+        for i in range(0, len(tris), 3):
+            tris[i + 1], tris[i + 2] = tris[i + 2], tris[i + 1]
+    return verts, tris
+
+
+def _merge_meshes(parts: list[tuple[list[list[float]], list[int]]]) -> tuple[list[list[float]], list[int]]:
+    verts: list[list[float]] = []
+    tris: list[int] = []
+    seen: set[tuple[float, float, float]] = set()
+    for pv, pt in parts:
+        off = len(verts)
+        for v in pv:
+            key = (round(float(v[0]), 3), round(float(v[1]), 3), round(float(v[2]), 3))
+            assert key not in seen, f"Duplicate vertex in merged mesh at weld tolerance: {key}"
+            seen.add(key)
+            verts.append([round(float(v[0]), 4), round(float(v[1]), 4), round(float(v[2]), 4)])
+        tris.extend(i + off for i in pt)
+    return verts, tris
+
+
+def _mirror_mesh_x(verts: list[list[float]], tris: list[int]) -> tuple[list[list[float]], list[int]]:
+    mv = [[-float(v[0]), float(v[1]), float(v[2])] for v in verts]
+    mt: list[int] = []
+    for i in range(0, len(tris), 3):
+        mt.extend([tris[i], tris[i + 2], tris[i + 1]])
+    return mv, mt
+
+
+def _assert_single_manifold_shell(label: str, verts: list[list[float]], tris: list[int]) -> None:
+    keys = [(round(float(v[0]), 4), round(float(v[1]), 4), round(float(v[2]), 4)) for v in verts]
+    dups = len(keys) - len(set(keys))
+    assert dups == 0, f"{label}: {dups} duplicate vertices"
+    edges: dict[tuple[int, int], int] = {}
+    nv = len(verts)
+    parent = list(range(nv))
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    vol = 0.0
+    for i in range(0, len(tris), 3):
+        a, b, c = tris[i], tris[i + 1], tris[i + 2]
+        assert a != b and b != c and c != a, f"{label}: degenerate tri"
+        edges[(a, b)] = edges.get((a, b), 0) + 1
+        edges[(b, c)] = edges.get((b, c), 0) + 1
+        edges[(c, a)] = edges.get((c, a), 0) + 1
+        ra, rb, rc = find(a), find(b), find(c)
+        parent[rb] = ra
+        parent[rc] = ra
+        p0, p1, p2 = verts[a], verts[b], verts[c]
+        vol += (
+            p0[0] * (p1[1] * p2[2] - p1[2] * p2[1])
+            - p0[1] * (p1[0] * p2[2] - p1[2] * p2[0])
+            + p0[2] * (p1[0] * p2[1] - p1[1] * p2[0])
+        ) / 6.0
+    unpaired = sum(1 for (u, v), cnt in edges.items() if cnt != 1 or edges.get((v, u), 0) != 1)
+    assert unpaired == 0, f"{label}: {unpaired} unpaired edges"
+    comps = len({find(i) for i in range(nv)})
+    assert comps == 1, f"{label}: expected 1 connected shell, got {comps}"
+    assert vol > 0.0, f"{label}: expected positive signed volume, got {vol}"
+
+
+def _extrude_l_bracket_xz(y0: float, y1: float) -> tuple[list[list[float]], list[int]]:
+    """Single closed 2-manifold CNC 7075 L-bracket shell in LeftGrip local frame."""
+    pts_xz = [
+        (-4.0,  14.0),  # 0: top-left of wrist flange
+        ( 0.0,  14.0),  # 1: top-right flush on LeftWristPitchCarrier (x=0)
+        ( 0.0, -33.0),  # 2: bottom of inner cheek above chamfer
+        ( 4.0, -37.0),  # 3: inner CNC chamfer (7 mm clear of Ø60 drum z=-30)
+        (35.5, -37.0),  # 4: outer top of hand mounting foot
+        (35.5, -46.0),  # 5: outer bottom flush on PalmBlock base (z=-46)
+        (-1.0, -46.0),  # 6: lower-left chamfer corner
+        (-4.0, -43.0),  # 7: lower-left cheek chamfer
+    ]
+    n = len(pts_xz)
+    verts = [[x, y0, z] for x, z in pts_xz] + [[x, y1, z] for x, z in pts_xz]
+    cap_tris = [(0, 1, 2), (0, 2, 7), (2, 3, 6), (2, 6, 7), (3, 4, 5), (3, 5, 6)]
+    tris: list[int] = []
+    # -Y cap (outward normal -Y)
+    for a, b, c in cap_tris:
+        tris.extend([a, c, b])
+    # +Y cap (outward normal +Y)
+    for a, b, c in cap_tris:
+        tris.extend([n + a, n + b, n + c])
+    # 8 side quads (outward normals)
+    for k in range(n):
+        kn = (k + 1) % n
+        a, b, c, d = k, kn, n + kn, n + k
+        tris.extend([a, b, c, a, c, d])
+    return verts, tris
+
+
+def _replace_grip_with_cnc_adapter(base_doc: dict) -> None:
+    """Replace blocky C-grips with single-shell CNC 7075 WristPitch-to-Optimal12 L-adapters."""
+    left_v, left_t = _extrude_l_bracket_xz(-16.0, 16.0)
+    right_v, right_t = _mirror_mesh_x(left_v, left_t)
+    _assert_single_manifold_shell("part-LeftGrip", left_v, left_t)
+    _assert_single_manifold_shell("part-RightGrip", right_v, right_t)
+    for pid, vs, ts in (("part-LeftGrip", left_v, left_t), ("part-RightGrip", right_v, right_t)):
+        it = next(x for x in base_doc["items"] if x.get("id") == pid)
+        it["color"] = "#a9bac0"
+        it["material"] = "aluminum 7075"
+        it["description"] = "CNC 7075 WristPitch-to-Optimal12 hand flange adapter"
+        fac = next(nd for nd in it["data"]["cad"]["nodes"] if nd.get("type") == "faceted")
+        fac["vertices"] = vs
+        fac["triangles"] = ts
+
+
+def _transform_verts(verts: list[list[float]], m: np.ndarray) -> list[list[float]]:
+    out = []
+    for v in verts:
+        p = m @ np.array([float(v[0]), float(v[1]), float(v[2]), 1.0])
+        out.append([round(float(p[0]), 4), round(float(p[1]), 4), round(float(p[2]), 4)])
+    return out
+
+
+def _make_faceted_part(part_id: str, name: str, verts: list[list[float]], tris: list[int],
+                       color: str, material: str, description: str) -> dict:
+    return {
+        "id": part_id,
+        "type": "part",
+        "name": name,
+        "material": material,
+        "color": color,
+        "procurement": "manufactured",
+        "manufacturer": "",
+        "part_number": "",
+        "category": "Actuators",
+        "description": description,
+        "unit_cost": 0,
+        "exclude_from_bom": False,
+        "data": {
+            "features": [],
+            "cad": {
+                "nodes": [
+                    {
+                        "id": "fac-1",
+                        "type": "faceted",
+                        "name": name,
+                        "operation": "newBody",
+                        "vertices": verts,
+                        "triangles": tris,
+                    }
+                ],
+                "rootNodeIds": ["fac-1"],
+            },
+            "tree": [],
+        },
+    }
+
+
+def _part_bbox(part_item: dict) -> tuple[np.ndarray, np.ndarray]:
+    fac = next(nd for nd in part_item["data"]["cad"]["nodes"] if nd.get("type") == "faceted")
+    vs = np.asarray(fac["vertices"], dtype=float)
+    return vs.min(axis=0), vs.max(axis=0)
+
+
+def _is_mesh_x_symmetric(verts: list[list[float]], tol: float = 0.01) -> bool:
+    vs = np.asarray(verts, dtype=float)
+    if abs(float(vs[:, 0].min()) + float(vs[:, 0].max())) > tol:
+        return False
+    mvs = vs.copy()
+    mvs[:, 0] = -mvs[:, 0]
+    dists = np.min(np.linalg.norm(vs[:, None, :] - mvs[None, :, :], axis=2), axis=1)
+    return float(np.max(dists)) <= tol
+
+
+def _ensure_passive_home_servos(bd: dict) -> None:
+    """Add homeDeg=0 servo records for the 12 free ankle revolutes so pc_solve_instances uses O(N) propagation."""
+    existing_servos = {a["mateId"] for a in bd.get("actuators", []) if a.get("type") == "servo"}
+    free_mates = [m for m in bd.get("mates", []) if m.get("type") == "revolute" and m["id"] not in existing_servos]
+    assert len(free_mates) == 12, f"Expected 12 free ankle revolutes, got {len(free_mates)}: {[m['id'] for m in free_mates]}"
+    for m in free_mates:
+        mid = m["id"]
+        bd.setdefault("actuators", []).append({
+            "id": f"act-home-{mid}",
+            "name": f"Home_{m.get('name', mid)}",
+            "type": "servo",
+            "mateId": mid,
+            "homeDeg": 0.0,
+            "exclude_from_bom": True,
+        })
+    print(f"  Added {len(free_mates)} passive-home servo records for free ankle revolutes")
+
+
+DROP_HAND_PREFIXES = (
+    "OptEncoder", "OptBearing", "OptStatorCore", "OptStatorCoils", "OptNut",
+    "Pin", "Cap", "CoverBolt", "Standoff",
+)
+DROP_HAND_NAMES = {"PalmFOCDrivers", "PalmPowerStage", "PalmConnector"}
+
+
+def integrate_optimal12_hands(base_doc: dict, hand_doc: dict) -> dict[str, dict[str, str]]:
+    """Mount full-detail mirrored Left & Right 9-DOF Shepherd-Hand-Optimal12 hands onto LeftGrip/RightGrip."""
+    _replace_grip_with_cnc_adapter(base_doc)
+    bd = base_doc["items"][0]["data"]
+    hd = hand_doc["items"][0]["data"]
+
+    raw_parts_by_id = {it["id"]: it for it in hand_doc["items"][1:]}
+
+    def _keep_inst(i: dict) -> bool:
+        if i.get("group") == "Wrist":
+            return False
+        iid = i["id"]
+        if iid in DROP_HAND_NAMES or iid.startswith(DROP_HAND_PREFIXES):
+            return False
+        return True
+
+    hand_insts = [i for i in hd["instances"] if _keep_inst(i)]
+    keep_hand_ids = {i["id"] for i in hand_insts}
+    hand_part_ids = {i["partId"] for i in hand_insts}
+
+    # Keep 100% unmodified real Shepherd-Hand-Optimal12 CAD meshes; share only exact X-symmetric parts.
+    hand_parts_by_id: dict[str, dict] = {}
+    shared_hand_pids: set[str] = set()
+    for pid in hand_part_ids:
+        pc = copy.deepcopy(raw_parts_by_id[pid])
+        facs = [nd for nd in pc.get("data", {}).get("cad", {}).get("nodes", []) if nd.get("type") == "faceted"]
+        if facs and all(_is_mesh_x_symmetric(nd["vertices"]) for nd in facs):
+            shared_hand_pids.add(pid)
+        hand_parts_by_id[pid] = pc
+
+    hand_mates = [
+        copy.deepcopy(m) for m in hd["mates"]
+        if m["a"].get("instanceId") in keep_hand_ids and m["b"].get("instanceId") in keep_hand_ids
+    ]
+    hand_mate_ids = {m["id"] for m in hand_mates}
+    hand_conn_ids = {m[end]["connectorId"] for m in hand_mates for end in ("a", "b")}
+    hand_conns = [copy.deepcopy(c) for c in hd["connectors"] if c["id"] in hand_conn_ids]
+    hand_acts = [act for act in hd.get("actuators", []) if act.get("mateId") in hand_mate_ids]
+
+    s_mat = np.diag([-1.0, 1.0, 1.0, 1.0])
+    mate_maps: dict[str, dict[str, str]] = {}
+    shared_part_map: dict[str, str] = {}
+
+    side_specs = [
+        ("Right", False, "RightHand_", "RHand-", "Right hand", "RightGrip", (-23.0, 0.0, 0.0), (180.0, 0.0, 90.0), (-241.0, 0.0, 660.0)),
+        ("Left", True, "LeftHand_", "LHand-", "Left hand", "LeftGrip", (23.0, 0.0, 0.0), (180.0, 0.0, -90.0), (241.0, 0.0, 660.0)),
+    ]
+    for side, mirror, inst_pfx, part_pfx, group, parent_id, mpos, mrot, wpos in side_specs:
+        t_mount_world = _t_from(
+            {"x": wpos[0], "y": wpos[1], "z": wpos[2]},
+            {"x": mrot[0], "y": mrot[1], "z": mrot[2]},
+        )
+        part_map: dict[str, str] = {}
+        for orig_pid, orig_it in hand_parts_by_id.items():
+            if mirror and orig_pid in shared_hand_pids:
+                part_map[orig_pid] = shared_part_map[orig_pid]
+                continue
+            it_copy = copy.deepcopy(orig_it)
+            new_pid = f"part-{part_pfx}{orig_pid[5:] if orig_pid.startswith('part-') else orig_pid}"
+            part_map[orig_pid] = new_pid
+            if not mirror and orig_pid in shared_hand_pids:
+                shared_part_map[orig_pid] = new_pid
+            it_copy["id"] = new_pid
+            it_copy["name"] = f"{part_pfx}{orig_it.get('name', orig_pid)}"
+            for nd in it_copy.get("data", {}).get("cad", {}).get("nodes", []):
+                if nd.get("type") == "faceted":
+                    if mirror:
+                        mv, mt = _mirror_mesh_x(nd["vertices"], nd["triangles"])
+                        nd["vertices"] = mv
+                        nd["triangles"] = mt
+                    _assert_single_manifold_shell(new_pid, nd["vertices"], nd["triangles"])
+            base_doc["items"].append(it_copy)
+
+        for orig_i in hand_insts:
+            ic = copy.deepcopy(orig_i)
+            new_iid = f"{inst_pfx}{orig_i['id']}"
+            ic["id"] = new_iid
+            ic["name"] = new_iid
+            ic["partId"] = part_map[orig_i["partId"]]
+            ic["group"] = group
+            t_loc = _t_from(orig_i["transform"]["translation"], orig_i["transform"]["rotation"])
+            if mirror:
+                t_loc = s_mat @ t_loc @ s_mat
+            t_w = t_mount_world @ t_loc
+            ex, ey, ez = _euler_xyz_from_rot(t_w[:3, :3])
+            ic["transform"] = {
+                "translation": {"x": round(float(t_w[0, 3]), 4), "y": round(float(t_w[1, 3]), 4), "z": round(float(t_w[2, 3]), 4)},
+                "rotation": {"x": ex, "y": ey, "z": ez},
+            }
+            bd["instances"].append(ic)
+
+        conn_map: dict[str, str] = {}
+        for orig_c in hand_conns:
+            cc = copy.deepcopy(orig_c)
+            new_cid = f"{inst_pfx}{orig_c['id']}"
+            conn_map[orig_c["id"]] = new_cid
+            cc["id"] = new_cid
+            cc["instanceId"] = f"{inst_pfx}{orig_c['instanceId']}"
+            if mirror:
+                p = cc["position"]
+                r = cc["rotation"]
+                cc["position"] = {"x": round(-float(p["x"]), 6) if float(p["x"]) != 0.0 else 0.0, "y": p["y"], "z": p["z"]}
+                rx, ry, rz = _mirror_euler_x(r["x"], r["y"], r["z"])
+                cc["rotation"] = {"x": rx, "y": ry, "z": rz}
+            bd["connectors"].append(cc)
+
+        mate_map: dict[str, str] = {}
+        for orig_m in hand_mates:
+            mc = copy.deepcopy(orig_m)
+            raw = orig_m["id"][5:] if orig_m["id"].startswith("mate-") else orig_m["id"]
+            new_mid = f"mate-{inst_pfx}{raw}"
+            mate_map[orig_m["id"]] = new_mid
+            mc["id"] = new_mid
+            mc["name"] = f"{inst_pfx}{orig_m.get('name', raw)}"
+            mc["a"] = {"instanceId": f"{inst_pfx}{orig_m['a']['instanceId']}", "connectorId": conn_map[orig_m["a"]["connectorId"]]}
+            mc["b"] = {"instanceId": f"{inst_pfx}{orig_m['b']['instanceId']}", "connectorId": conn_map[orig_m["b"]["connectorId"]]}
+            if mirror and mc.get("type") == "revolute" and mc.get("limits"):
+                lo, hi = float(mc["limits"][0]), float(mc["limits"][1])
+                mc["limits"] = [round(-hi, 4), round(-lo, 4)]
+            bd["mates"].append(mc)
+
+        for orig_act in hand_acts:
+            ac = copy.deepcopy(orig_act)
+            new_mid = mate_map[orig_act["mateId"]]
+            ac["id"] = f"act-{inst_pfx}{orig_act['name']}"
+            ac["name"] = f"{inst_pfx}{orig_act['name']}"
+            ac["mateId"] = new_mid
+            if mirror and "commandRange" in ac:
+                rlo, rhi = float(ac["commandRange"]["minDeg"]), float(ac["commandRange"]["maxDeg"])
+                ac["commandRange"] = {"minDeg": round(-rhi, 4), "maxDeg": round(-rlo, 4)}
+            bd.setdefault("actuators", []).append(ac)
+
+        # Fasten PalmBlock base onto LeftGrip/RightGrip CNC output flange
+        rc_a = f"mate-Mount{side}Hand-a"
+        rc_b = f"mate-Mount{side}Hand-b"
+        bd["connectors"].append({
+            "id": rc_a,
+            "instanceId": parent_id,
+            "position": {"x": float(mpos[0]), "y": float(mpos[1]), "z": float(mpos[2])},
+            "rotation": {"x": float(mrot[0]), "y": float(mrot[1]), "z": float(mrot[2])},
+        })
+        bd["connectors"].append({
+            "id": rc_b,
+            "instanceId": f"{inst_pfx}PalmBlock",
+            "position": {"x": 0.0, "y": 0.0, "z": 0.0},
+            "rotation": {"x": 0.0, "y": 0.0, "z": 0.0},
+        })
+        bd["mates"].append({
+            "id": f"mate-Mount{side}Hand",
+            "name": f"Mount{side}Hand",
+            "type": "fasten",
+            "a": {"instanceId": parent_id, "connectorId": rc_a},
+            "b": {"instanceId": f"{inst_pfx}PalmBlock", "connectorId": rc_b},
+        })
+        mate_maps[side] = mate_map
+
+    items_by_id = {it["id"]: it for it in base_doc["items"][1:]}
+    hand_inst_tris = 0
+    total_robot_tris = 0
+    hand_part_v2 = 0
+    hand_used_pids: set[str] = set()
+    for inst in bd["instances"]:
+        pid = inst["partId"]
+        it_tris = sum(
+            len(nd["triangles"]) // 3
+            for nd in items_by_id[pid].get("data", {}).get("cad", {}).get("nodes", [])
+            if nd.get("type") == "faceted"
+        )
+        total_robot_tris += it_tris
+        if inst.get("group") in ("Left hand", "Right hand"):
+            hand_used_pids.add(pid)
+            hand_inst_tris += it_tris
+    for pid in hand_used_pids:
+        for nd in items_by_id[pid].get("data", {}).get("cad", {}).get("nodes", []):
+            if nd.get("type") == "faceted":
+                nv = len(nd["vertices"])
+                hand_part_v2 += nv * (nv - 1) // 2
+    per_hand = len(hand_insts)
+    print(
+        f"  Mounted real sculpted mirrored 9-DOF Optimal-12 hands: +{per_hand * 2} instances ({per_hand}/hand), "
+        f"+{len(hand_mates) * 2 + 2} mates, unique_hand_parts={len(hand_used_pids)}, "
+        f"hand_inst_T={hand_inst_tris:,}, total_robot_T={total_robot_tris:,}, hand_v2={hand_part_v2:,}"
+    )
+    assert total_robot_tris <= 480000, f"total_robot_T={total_robot_tris} exceeds 480000 budget"
+    return mate_maps
+
+
+def build_hand_demo_clip(hand_doc: dict, hand_mate_maps: dict[str, dict[str, str]]) -> dict:
+    """Build synchronized full-body HandDemo clip (arms raised, twin 9-DOF hands cycling 4 gestures)."""
+    hd = hand_doc["items"][0]["data"]
+    schedule = [
+        ("CloseHand", 900, 1650, 2050, 2500),
+        ("Pinch",     2500, 3250, 3650, 4100),
+        ("KeyGrip",   4100, 4850, 5250, 5700),
+        ("Peace",     5700, 6400, 6800, 7200),
+    ]
+    dur_ms = 8200
+
+    tracks: list[dict] = []
+    arm_specs = [
+        ("mate-LeftShoulderPitch",  -38.0),
+        ("mate-RightShoulderPitch",  38.0),
+        ("mate-LeftShoulderRoll",    14.0),
+        ("mate-RightShoulderRoll",  -14.0),
+        ("mate-LeftElbowPitch",     -72.0),
+        ("mate-RightElbowPitch",     72.0),
+        ("mate-LeftWristRoll",      -52.0),
+        ("mate-RightWristRoll",      52.0),
+        ("mate-LeftWristPitch",     -10.0),
+        ("mate-RightWristPitch",     10.0),
+    ]
+    for mid, hold_val in arm_specs:
+        tracks.append({
+            "mateId": mid,
+            "easing": "smooth",
+            "keyframes": [
+                {"t": 0, "angle": 0.0},
+                {"t": 900, "angle": hold_val},
+                {"t": 7200, "angle": hold_val},
+                {"t": dur_ms, "angle": 0.0},
+            ],
+        })
+
+    def map_time(t_orig: float, t0: int, t1: int, t2: int, t3: int) -> int:
+        if t_orig <= 1000.0:
+            return round(t0 + (t_orig / 1000.0) * (t1 - t0))
+        if t_orig <= 1400.0:
+            return round(t1 + ((t_orig - 1000.0) / 400.0) * (t2 - t1))
+        return round(t2 + ((t_orig - 1400.0) / 1000.0) * (t3 - t2))
+
+    # Collect union of valid hand mateIds and each mate's open-hand (t=0) keyframe.
+    valid_mids = set(hand_mate_maps["Right"].keys())
+    clip_map = {cl["name"]: {tr["mateId"]: tr["keyframes"] for tr in cl["tracks"]} for cl in hd["animations"]}
+    open_kf: dict[str, dict] = {}
+    all_hand_mids: list[str] = []
+    seen_mids: set[str] = set()
+    for cname, *_ in schedule:
+        for mid, kfs in clip_map[cname].items():
+            if mid not in valid_mids or not kfs:
+                continue
+            if mid not in seen_mids:
+                seen_mids.add(mid)
+                all_hand_mids.append(mid)
+            if mid not in open_kf:
+                open_kf[mid] = copy.deepcopy(kfs[0])
+
+    def _emit_kf(kf: dict, t_new: int, mirror: bool) -> dict:
+        out = {"t": int(t_new)}
+        if "angle" in kf:
+            val = float(kf["angle"])
+            out["angle"] = round(-val if (mirror and val != 0.0) else val, 4)
+        else:
+            p = kf["position"]
+            r = kf["rotation"]
+            if mirror:
+                out["position"] = [round(-float(p[0]), 4) if float(p[0]) != 0.0 else 0.0, round(float(p[1]), 4), round(float(p[2]), 4)]
+                out["rotation"] = _mirror_euler_x(r[0], r[1], r[2])
+            else:
+                out["position"] = [round(float(x), 4) for x in p]
+                out["rotation"] = [round(float(x), 4) for x in r]
+        return out
+
+    for orig_mid in all_hand_mids:
+        neutral = open_kf[orig_mid]
+        pts_raw: dict[int, dict] = {0: neutral, 900: neutral, 7200: neutral, dur_ms: neutral}
+        for cname, t0, t1, t2, t3 in schedule:
+            kfs = clip_map[cname].get(orig_mid)
+            if kfs:
+                keep_idxs = {i for i in range(0, len(kfs), 2)} | {0, len(kfs) - 1}
+                for i, kf in enumerate(kfs):
+                    if i not in keep_idxs and int(round(float(kf["t"]))) not in (1000, 1400):
+                        continue
+                    tn = map_time(float(kf["t"]), t0, t1, t2, t3)
+                    if tn not in pts_raw or tn in (t0, t3):
+                        pts_raw[tn] = kf
+            else:
+                pts_raw.setdefault(t0, neutral)
+                pts_raw.setdefault(t3, neutral)
+        ts_sorted = sorted(pts_raw.keys())
+        for side, mirror in (("Right", False), ("Left", True)):
+            tracks.append({
+                "mateId": hand_mate_maps[side][orig_mid],
+                "easing": "linear",
+                "keyframes": [_emit_kf(pts_raw[t], t, mirror) for t in ts_sorted],
+            })
+
+    return {
+        "id": "anim-hand-demo",
+        "name": "HandDemo",
+        "durationMs": dur_ms,
+        "tracks": tracks,
+    }
+
+
 def main() -> int:
-    for p in (PUPPYCAD_BIN, BASE_PCAD, DEEP_CONCEPT_IR, A1_IR, POWER_DETAIL_IR):
+    for p in (PUPPYCAD_BIN, BASE_PCAD, DEEP_CONCEPT_IR, A1_IR, POWER_DETAIL_IR, HAND_OPT12_IR):
         if not p.is_file():
             sys.exit(f"Missing required file: {p}")
 
@@ -731,6 +1291,7 @@ def main() -> int:
     deep_doc = dump_pcad(DEEP_CONCEPT_IR)
     a1_doc = dump_pcad(A1_IR)
     power_detail_doc = dump_pcad(POWER_DETAIL_IR)
+    hand_doc = dump_pcad(HAND_OPT12_IR)
 
     upgrade_power_board_models(base_doc, power_detail_doc)
     integrate_real_a1_pcb(base_doc, a1_doc)
@@ -783,8 +1344,12 @@ def main() -> int:
         bd,
         downsample_clip(retimed_step, 5, "Walk", "anim-walk", [2000]),
     )
+    _ensure_passive_home_servos(bd)
+    hand_mate_maps = integrate_optimal12_hands(base_doc, hand_doc)
+    mate_ids = {m["id"] for m in bd["mates"]}
+    hand_demo = build_hand_demo_clip(hand_doc, hand_mate_maps)
 
-    ordered = [ass_to_grass, walk, copy.deepcopy(service), copy.deepcopy(gpu_exchange), copy.deepcopy(head_sweep)]
+    ordered = [ass_to_grass, walk, hand_demo, copy.deepcopy(service), copy.deepcopy(gpu_exchange), copy.deepcopy(head_sweep)]
     for clip in ordered:
         missing = [tr["mateId"] for tr in clip.get("tracks", []) if tr["mateId"] not in mate_ids]
         if missing:

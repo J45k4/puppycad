@@ -279,6 +279,8 @@ def classify_shepherd_sub(inst: dict) -> str:
         return "Head"
     if iid == "Pelvis" or iid.startswith("WaistYaw") or iid.startswith("WaistGuard"):
         return "Hip"
+    if g in ("Left hand", "Right hand") or iid in ("LeftGrip", "RightGrip"):
+        return "Hands"
     if g in ("Left arm", "Right arm"):
         return "Arms"
     if g in ("Left leg", "Right leg"):
@@ -299,11 +301,47 @@ def normalize_unit(iid: str) -> tuple[str, int]:
     return u, side
 
 
+_HAND_VIZ_EXPLODE_CACHE: dict[str, list[float]] | None = None
+
+
+def _hand_local_explode_map() -> dict[str, list[float]]:
+    global _HAND_VIZ_EXPLODE_CACHE
+    if _HAND_VIZ_EXPLODE_CACHE is not None:
+        return _HAND_VIZ_EXPLODE_CACHE
+    cand = pathlib.Path("/home/teppo/Work/my/designs/shepherd/hand/Shepherd-Hand-Optimal12.viz.json")
+    try:
+        if cand.is_file():
+            data = json.loads(cand.read_text(encoding="utf-8"))
+            _HAND_VIZ_EXPLODE_CACHE = dict(data.get("explode") or {})
+            return _HAND_VIZ_EXPLODE_CACHE
+    except Exception:
+        pass
+    _HAND_VIZ_EXPLODE_CACHE = {}
+    return _HAND_VIZ_EXPLODE_CACHE
+
+
+def _rot_hand_offset(vec: list[float], side: int) -> list[float]:
+    # Right (side=-1): R_right=(180,0,90) @ [lx, ly, lz] = [-ly, -lx, -lz]
+    # Left (side=+1): R_left=(180,0,-90) @ [-lx, ly, lz] = [ly, -lx, -lz]
+    lx, ly, lz = float(vec[0]), float(vec[1]), float(vec[2])
+    if side > 0:
+        return [ly, -lx, -lz]
+    return [-ly, -lx, -lz]
+
+
 def shepherd_explode_offset(inst: dict) -> list[float]:
     iid = inst["id"]
     g = inst["group"]
     cx, cy, cz = inst["c"]
     base_id = iid.split("@")[0]
+
+    if base_id.startswith("LeftHand_") or base_id.startswith("RightHand_"):
+        side = 1 if base_id.startswith("LeftHand_") else -1
+        sub_id = base_id.split("_", 1)[1]
+        loc = _hand_local_explode_map().get(sub_id, [0.0, 0.0, 0.0])
+        dx, dy, dz = _rot_hand_offset(loc, side)
+        return [side * 702.0 + dx * 1.4, dy * 1.4, -378.0 + dz * 1.4]
+
     unit, side = normalize_unit(base_id)
 
     def mirror(vec: list[float]) -> list[float]:
@@ -357,7 +395,30 @@ def shepherd_explode_offset(inst: dict) -> list[float]:
     return [0.0, 0.0, 0.0]
 
 
-def build_viz_meta(insts: list[dict]) -> dict:
+def auto_viz_meta_path(input_path: pathlib.Path) -> pathlib.Path | None:
+    name = input_path.name
+    for suffix in (".pcad.ir", ".pcad"):
+        if name.endswith(suffix):
+            cand = input_path.with_name(name[: -len(suffix)] + ".viz.json")
+            if cand.is_file():
+                return cand
+    cand = input_path.with_suffix(".viz.json")
+    return cand if cand.is_file() else None
+
+
+def build_viz_meta(insts: list[dict], meta_path: pathlib.Path | None = None) -> dict:
+    if meta_path is not None:
+        raw = json.loads(meta_path.read_text(encoding="utf-8"))
+        return {
+            "isShepherd": bool(raw.get("isShepherd", False)),
+            "subNames": list(raw.get("subNames") or []),
+            "subs": dict(raw.get("subs") or {}),
+            "explode": dict(raw.get("explode") or {}),
+            "actions": list(raw.get("actions") or []),
+            "resetLabel": str(raw.get("resetLabel") or "Stand"),
+            "heroZoom": raw.get("heroZoom", raw.get("isShepherd", False)),
+        }
+
     if not insts:
         return {"isShepherd": False, "subs": {}, "explode": {}}
 
@@ -376,6 +437,10 @@ def build_viz_meta(insts: list[dict]) -> dict:
                 explode[inst["id"]] = [round(v, 1) for v in off]
         if len(seen_subs) < 2:
             subs = {}
+            sub_names: list[str] = []
+        else:
+            sub_names = [s for s in ("Head", "Torso", "Hip", "Arms", "Hands", "Legs") if s in seen_subs]
+        return {"isShepherd": is_shepherd, "subNames": sub_names, "subs": subs, "explode": explode}
     elif len(insts) >= 2:
         # Radial fallback for non-Shepherd assemblies.
         mx = sum(i["c"][0] for i in insts) / len(insts)
@@ -546,7 +611,7 @@ __HOST_JS__
   const WASM_B64 = "__WASM_B64__";
   const PCAD_B64 = "__PCAD_B64__";
 
-  const SUB_NAMES = ["Head", "Torso", "Hip", "Arms", "Legs"];
+  const SUB_NAMES = (CFG.subNames && CFG.subNames.length) ? CFG.subNames : ["Head", "Torso", "Hip", "Arms", "Legs"];
 
   const stage = document.getElementById("stage");
   const canvas = document.getElementById("puppycad-canvas");
@@ -581,6 +646,7 @@ __HOST_JS__
     activeSubs: new Set(SUB_NAMES),
     activeAnim: -1,
     activeAction: "",
+    activeActionStopAt: -1,
     stopAtMs: -1,
     resetOnStop: false,
     anims: [],
@@ -690,9 +756,10 @@ __HOST_JS__
   }
 
   function applyHeroZoom() {
-    if (!ex || !CFG.isShepherd) return;
+    if (!ex || !(CFG.heroZoom || CFG.isShepherd)) return;
     if (!state.exploded && state.activeSubs.size === SUB_NAMES.length) {
-      ex.puppy_web_zoom(4n);
+      const z = (typeof CFG.heroZoom === "number" && CFG.heroZoom > 0) ? Math.round(CFG.heroZoom) : 4;
+      ex.puppy_web_zoom(BigInt(z));
     }
   }
 
@@ -715,6 +782,19 @@ __HOST_JS__
       setActiveViewBtn(key);
       wake();
     });
+  }
+
+  function buildSubButtons() {
+    if (!(CFG.subNames && CFG.subNames.length >= 2)) return;
+    subGroup.innerHTML = "";
+    for (const nm of ["All", ...SUB_NAMES]) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.sub = nm;
+      btn.setAttribute("aria-pressed", String(nm === "All"));
+      btn.textContent = nm;
+      subGroup.appendChild(btn);
+    }
   }
 
   function syncSubUi() {
@@ -835,6 +915,7 @@ __HOST_JS__
     runGuarded("stop", () => {
       state.activeAnim = -1;
       state.activeAction = "";
+      state.activeActionStopAt = -1;
       state.stopAtMs = -1;
       state.resetOnStop = false;
       ex.puppy_web_anim_stop();
@@ -866,6 +947,7 @@ __HOST_JS__
     runGuarded("anim", () => {
       state.activeAnim = idx;
       state.activeAction = "";
+      state.activeActionStopAt = -1;
       state.stopAtMs = -1;
       state.resetOnStop = false;
       const clip = state.anims[idx];
@@ -891,6 +973,56 @@ __HOST_JS__
   function runAction(actionId, seekMs) {
     if (!ex || state.fatal || state.contextLost) return;
     const hasSeek = typeof seekMs === "number";
+
+    if (CFG.actions && CFG.actions.length > 0) {
+      const act = CFG.actions.find((a) => a.id === actionId);
+      if (!act) return;
+      if (act.reset) {
+        runGuarded("reset", () => {
+          if (state.activeAnim >= 0 && state.activeActionStopAt > 0) {
+            const curT = Number(ex.puppy_web_anim_time_ms());
+            const dur = state.anims[state.activeAnim].dur;
+            if (curT > 0 && curT < dur) {
+              state.activeAction = actionId;
+              state.stopAtMs = dur;
+              state.resetOnStop = true;
+              const t = hasSeek ? seekMs : curT;
+              if (ex.puppy_web_set_motion_limits) ex.puppy_web_set_motion_limits(1n);
+              ex.puppy_web_anim_set(BigInt(state.activeAnim), BigInt(Math.round(t)), hasSeek ? 0n : 1n);
+              syncActionUi();
+              syncAnimUi();
+              ex.puppy_web_draw_now();
+              wake();
+              return;
+            }
+          }
+          stopAnim();
+        });
+        return;
+      }
+      const idx = findAnimIdx(act.clips || []);
+      if (idx === undefined) return;
+      const clip = state.anims[idx];
+      runGuarded("action", () => {
+        if (ex.puppy_web_set_motion_limits) ex.puppy_web_set_motion_limits(1n);
+        const stopAt = (typeof act.stopAt === "number") ? act.stopAt : -1;
+        state.activeAnim = idx;
+        state.activeAction = actionId;
+        state.activeActionStopAt = stopAt;
+        state.resetOnStop = false;
+        state.stopAtMs = hasSeek ? -1 : stopAt;
+        const t = hasSeek ? seekMs : (typeof act.startMs === "number" ? act.startMs : 0);
+        const playFlag = hasSeek ? 0n : (act.playing === false ? 0n : 1n);
+        showAnimBar(clip, t);
+        ex.puppy_web_anim_set(BigInt(idx), BigInt(Math.round(t)), playFlag);
+        syncActionUi();
+        syncAnimUi();
+        ex.puppy_web_draw_now();
+        wake();
+      });
+      return;
+    }
+
     if (actionId === "raise") {
       runGuarded("raise", () => {
         if (state.activeAnim >= 0) {
@@ -920,6 +1052,7 @@ __HOST_JS__
       sq110: { clips: ["Squat110", "Open110"], startMs: 0, stopAt: 3300, playing: true },
       atg: { clips: ["Open160", "AssToGrass"], startMs: 0, stopAt: 3300, playing: true },
       walk: { clips: ["Walk", "RetimedStep"], startMs: 0, stopAt: -1, playing: true },
+      hands: { clips: ["HandDemo"], startMs: 0, stopAt: -1, playing: true },
       service: { clips: ["Service"], startMs: 0, stopAt: -1, playing: true },
       gpu: { clips: ["GPUExchange"], startMs: 0, stopAt: -1, playing: true },
     };
@@ -947,11 +1080,25 @@ __HOST_JS__
 
   function buildActionButtons() {
     animGroup.innerHTML = "";
+    if (CFG.actions && CFG.actions.length > 0) {
+      for (const act of CFG.actions) {
+        if (!act.reset && findAnimIdx(act.clips || []) === undefined) continue;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.action = act.id;
+        btn.setAttribute("aria-pressed", "false");
+        btn.textContent = act.label;
+        btn.addEventListener("click", () => runAction(act.id));
+        animGroup.appendChild(btn);
+      }
+      return;
+    }
     const cur = [
       ["sq110", "Squat 110°", ["Squat110", "Open110"]],
       ["atg", "Ass-to-Grass", ["Open160", "AssToGrass"]],
       ["raise", "Raise Up", SQUAT_CLIP_NAMES],
       ["walk", "Walk", ["Walk", "RetimedStep"]],
+      ["hands", "Hand Demo", ["HandDemo"]],
       ["service", "Service", ["Service"]],
       ["gpu", "GPU Swap", ["GPUExchange"]],
     ];
@@ -1218,6 +1365,8 @@ __HOST_JS__
         state.anims.push({ name, dur });
         state.animByName[name] = i;
       }
+      buildSubButtons();
+      btnAnimReset.textContent = CFG.resetLabel || "Stand";
       buildActionButtons();
 
       if (CFG.focus && SUB_NAMES.includes(CFG.focus) && state.partCount > 0) {
@@ -1227,9 +1376,15 @@ __HOST_JS__
         setExplode(true, true);
       }
       if (CFG.action) {
-        const seekMs = typeof CFG.seekMs === "number"
-          ? CFG.seekMs
-          : ((CFG.action === "atg" || CFG.action === "sq110") ? 3300 : undefined);
+        let seekMs = typeof CFG.seekMs === "number" ? CFG.seekMs : undefined;
+        if (seekMs === undefined) {
+          if (CFG.actions && CFG.actions.length > 0) {
+            const act = CFG.actions.find((a) => a.id === CFG.action);
+            if (act && typeof act.stopAt === "number" && act.stopAt >= 0) seekMs = act.stopAt;
+          } else if (CFG.action === "atg" || CFG.action === "sq110") {
+            seekMs = 3300;
+          }
+        }
         runAction(CFG.action, seekMs);
       }
 
@@ -1303,9 +1458,10 @@ def main() -> int:
     ap.add_argument("--yaw", type=float, default=-35.0, help="Initial camera yaw in degrees")
     ap.add_argument("--pitch", type=float, default=22.0, help="Initial camera pitch in degrees")
     ap.add_argument("--height", type=int, default=440, help="Desktop stage height in CSS pixels")
-    ap.add_argument("--focus", choices=["Head", "Torso", "Hip", "Arms", "Legs"], default=None, help="Initial subsystem solo focus")
+    ap.add_argument("--meta", type=pathlib.Path, default=None, help="Optional .viz.json sidecar metadata (auto-detected next to input)")
+    ap.add_argument("--focus", default=None, help="Initial subsystem solo focus")
     ap.add_argument("--explode", action="store_true", help="Start in exploded view")
-    ap.add_argument("--action", choices=["atg", "sq110", "walk", "service", "gpu"], default=None, help="Initial motion action")
+    ap.add_argument("--action", default=None, help="Initial motion action id")
     ap.add_argument("--seek-ms", type=int, default=None, help="Optional initial timestamp in ms for --action")
     ap.add_argument("--compresslevel", type=int, default=6, choices=range(1, 10), help="gzip compression level (default 6)")
     args = ap.parse_args()
@@ -1321,14 +1477,21 @@ def main() -> int:
     wasm_b64, wasm_raw, wasm_gz, wasm_cached = b64_gz_cached(args.wasm, compresslevel=args.compresslevel)
     pcad_b64, pcad_raw, pcad_gz = b64_gz(args.input, compresslevel=args.compresslevel)
     host_js = inline_host_js(args.host)
-    meta = build_viz_meta(dump_assembly_instances(args.input))
+    meta_path = args.meta if args.meta is not None else auto_viz_meta_path(args.input)
+    if meta_path is not None and not meta_path.is_file():
+        sys.exit(f"Metadata file not found: {meta_path}")
+    meta = build_viz_meta(dump_assembly_instances(args.input), meta_path=meta_path)
     cfg_json = json.dumps({
         "yaw": args.yaw,
         "pitch": args.pitch,
         "height": args.height,
         "isShepherd": meta["isShepherd"],
+        "heroZoom": meta.get("heroZoom", meta["isShepherd"]),
+        "subNames": meta.get("subNames", []),
         "subs": meta["subs"],
         "explode": meta["explode"],
+        "actions": meta.get("actions", []),
+        "resetLabel": meta.get("resetLabel", "Stand"),
         "focus": args.focus,
         "explodeOn": bool(args.explode),
         "action": args.action,
