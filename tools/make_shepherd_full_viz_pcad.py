@@ -3,6 +3,7 @@
 
 import argparse
 import copy
+import hashlib
 import json
 import math
 import pathlib
@@ -800,6 +801,102 @@ def _cyl_mesh(r: float, a0: float, a1: float, c0: float, c1: float, axis: str = 
     return verts, tris
 
 
+def _shcs_mesh(d: float, length: float) -> tuple[list[list[float]], list[int]]:
+    """Single closed 2-manifold ISO 4762 socket-head cap screw (50 verts, 96 tris).
+
+    Seat plane at z=0; shank extends to z=-length; head extends to z=+k with recessed hex socket.
+    """
+    iso4762 = {
+        2.0: (3.8, 2.0, 1.5, 1.0),
+        3.0: (5.5, 3.0, 2.5, 1.3),
+        4.0: (7.0, 4.0, 3.0, 2.0),
+        5.0: (8.5, 5.0, 4.0, 2.5),
+    }
+    if float(d) not in iso4762:
+        raise ValueError(f"Unsupported ISO 4762 diameter: {d}")
+    dk, k_hd, s_hex, sock_d = iso4762[float(d)]
+    r_sh = float(d) * 0.5
+    r_hd = dk * 0.5
+    r_hx = s_hex / math.sqrt(3.0)
+
+    def pt(x: float, y: float, z: float) -> list[float]:
+        return [round(float(x), 4), round(float(y), 4), round(float(z), 4)]
+
+    verts: list[list[float]] = [pt(0.0, 0.0, -length)]  # 0: shank tip center
+    for k in range(6):
+        ang = 2.0 * math.pi * k / 6.0
+        verts.append(pt(r_sh * math.cos(ang), r_sh * math.sin(ang), -length))  # 1..6: sb
+    for k in range(6):
+        ang = 2.0 * math.pi * k / 6.0
+        verts.append(pt(r_sh * math.cos(ang), r_sh * math.sin(ang), 0.0))  # 7..12: st
+    for j in range(12):
+        ang = 2.0 * math.pi * j / 12.0
+        verts.append(pt(r_hd * math.cos(ang), r_hd * math.sin(ang), 0.0))  # 13..24: hb
+    for j in range(12):
+        ang = 2.0 * math.pi * j / 12.0
+        verts.append(pt(r_hd * math.cos(ang), r_hd * math.sin(ang), k_hd))  # 25..36: ht
+    for k in range(6):
+        ang = 2.0 * math.pi * k / 6.0
+        verts.append(pt(r_hx * math.cos(ang), r_hx * math.sin(ang), k_hd))  # 37..42: xt
+    for k in range(6):
+        ang = 2.0 * math.pi * k / 6.0
+        verts.append(pt(r_hx * math.cos(ang), r_hx * math.sin(ang), k_hd - sock_d))  # 43..48: xb
+    verts.append(pt(0.0, 0.0, k_hd - sock_d))  # 49: socket floor center
+
+    sb = [1 + k for k in range(6)]
+    st = [7 + k for k in range(6)]
+    hb = [13 + j for j in range(12)]
+    ht = [25 + j for j in range(12)]
+    xt = [37 + k for k in range(6)]
+    xb = [43 + k for k in range(6)]
+
+    tris: list[int] = []
+    for k in range(6):
+        kn = (k + 1) % 6
+        j0, j1, j2 = 2 * k, 2 * k + 1, (2 * k + 2) % 12
+        # Shank tip (-Z)
+        tris.extend([0, sb[kn], sb[k]])
+        # Shank wall (+r)
+        tris.extend([sb[k], sb[kn], st[kn], sb[k], st[kn], st[k]])
+        # Head bottom seat annulus (-Z)
+        tris.extend([st[k], hb[j1], hb[j0], st[k], st[kn], hb[j1], st[kn], hb[j2], hb[j1]])
+        # Head top annulus (+Z)
+        tris.extend([xt[k], ht[j0], ht[j1], xt[k], ht[j1], xt[kn], xt[kn], ht[j1], ht[j2]])
+        # Hex socket wall (-r inward)
+        tris.extend([xt[k], xb[kn], xb[k], xt[k], xt[kn], xb[kn]])
+        # Hex socket floor (+Z)
+        tris.extend([49, xb[k], xb[kn]])
+    for j in range(12):
+        jn = (j + 1) % 12
+        # Head outer wall (+r)
+        tris.extend([hb[j], hb[jn], ht[jn], hb[j], ht[jn], ht[j]])
+    return verts, tris
+
+
+def _extrude_yz_prism(
+    x0: float,
+    x1: float,
+    pts_yz: list[tuple[float, float]],
+    cap_tris: list[tuple[int, int, int]],
+) -> tuple[list[list[float]], list[int]]:
+    """Single closed 2-manifold prism extruded along X=[x0..x1] from CCW polygon pts_yz in (Y,Z)."""
+    n = len(pts_yz)
+    verts = [[round(float(x0), 4), round(float(y), 4), round(float(z), 4)] for y, z in pts_yz]
+    verts.extend([[round(float(x1), 4), round(float(y), 4), round(float(z), 4)] for y, z in pts_yz])
+    tris: list[int] = []
+    # -X cap (outward normal -X)
+    for a, b, c in cap_tris:
+        tris.extend([a, c, b])
+    # +X cap (outward normal +X)
+    for a, b, c in cap_tris:
+        tris.extend([n + a, n + b, n + c])
+    # Side quads (outward normals)
+    for k in range(n):
+        kn = (k + 1) % n
+        tris.extend([k, kn, n + kn, k, n + kn, n + k])
+    return verts, tris
+
+
 def _merge_meshes(parts: list[tuple[list[list[float]], list[int]]]) -> tuple[list[list[float]], list[int]]:
     verts: list[list[float]] = []
     tris: list[int] = []
@@ -916,6 +1013,7 @@ def _transform_verts(verts: list[list[float]], m: np.ndarray) -> list[list[float
 
 def _make_faceted_part(part_id: str, name: str, verts: list[list[float]], tris: list[int],
                        color: str, material: str, description: str) -> dict:
+    mesh_bytes = json.dumps({"vertices": verts, "triangles": tris}, separators=(",", ":")).encode("utf-8")
     return {
         "id": part_id,
         "type": "part",
@@ -938,6 +1036,13 @@ def _make_faceted_part(part_id: str, name: str, verts: list[list[float]], tris: 
                         "type": "faceted",
                         "name": name,
                         "operation": "newBody",
+                        "import": {
+                            "format": "step-faceted-v1",
+                            "file": f"{name}.generated",
+                            "sha256": hashlib.sha256(mesh_bytes).hexdigest(),
+                            "entity": 1,
+                            "name": name,
+                        },
                         "vertices": verts,
                         "triangles": tris,
                     }
@@ -985,7 +1090,6 @@ def _ensure_passive_home_servos(bd: dict) -> None:
 
 DROP_HAND_PREFIXES = (
     "OptEncoder", "OptBearing", "OptStatorCore", "OptStatorCoils", "OptNut",
-    "Pin", "Cap", "CoverBolt", "Standoff",
 )
 DROP_HAND_NAMES = {"PalmFOCDrivers", "PalmPowerStage", "PalmConnector"}
 
@@ -1177,6 +1281,350 @@ def integrate_optimal12_hands(base_doc: dict, hand_doc: dict) -> dict[str, dict[
     return mate_maps
 
 
+def add_missing_bolts(base_doc: dict) -> None:
+    """Install all missing ISO 4762 SHCS bolts across structural joints, wrist adapters, and internal PCBs."""
+    bd = base_doc["items"][0]["data"]
+    items_by_id = {it["id"]: it for it in base_doc["items"][1:]}
+    insts_by_id = {i["id"]: i for i in bd["instances"]}
+
+    def ensure_bolt_part(spec: str) -> str:
+        pid = f"part-{spec}"
+        if pid in items_by_id:
+            return pid
+        assert spec.startswith("ISO4762-M") and "x" in spec, f"Unsupported fastener spec: {spec!r}"
+        dim_s, len_s = spec[len("ISO4762-M"):].split("x", 1)
+        verts, tris = _shcs_mesh(float(dim_s), float(len_s))
+        _assert_single_manifold_shell(pid, verts, tris)
+        part = _make_faceted_part(
+            pid,
+            spec,
+            verts,
+            tris,
+            color="#353f49",
+            material="steel",
+            description=f"ISO 4762 {spec} socket-head cap screw (12.9 black oxide)",
+        )
+        part["procurement"] = "purchased"
+        part["part_number"] = spec
+        part["category"] = "Fasteners"
+        part["exclude_from_bom"] = False
+        base_doc["items"].append(part)
+        items_by_id[pid] = part
+        return pid
+
+    def place_bolt(
+        parent_id: str,
+        tag: str,
+        idx: int,
+        spec: str,
+        p_loc: np.ndarray,
+        head_dir_loc: np.ndarray,
+        u_hint_loc: np.ndarray,
+    ) -> None:
+        parent_inst = insts_by_id[parent_id]
+        part_id = ensure_bolt_part(spec)
+
+        z_b = np.asarray(head_dir_loc, dtype=float)
+        z_b = z_b / float(np.linalg.norm(z_b))
+        u_h = np.asarray(u_hint_loc, dtype=float)
+        x_b = u_h - float(np.dot(u_h, z_b)) * z_b
+        if float(np.linalg.norm(x_b)) < 1e-6:
+            alt = np.array([1.0, 0.0, 0.0]) if abs(z_b[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+            x_b = alt - float(np.dot(alt, z_b)) * z_b
+        x_b = x_b / float(np.linalg.norm(x_b))
+        y_b = np.cross(z_b, x_b)
+        r_loc = np.column_stack([x_b, y_b, z_b])
+        ex_l, ey_l, ez_l = _euler_xyz_from_rot(r_loc)
+
+        t_loc = np.eye(4)
+        t_loc[:3, :3] = r_loc
+        t_loc[:3, 3] = p_loc
+        t_parent = _t_from(parent_inst["transform"]["translation"], parent_inst["transform"]["rotation"])
+        t_world = t_parent @ t_loc
+        ex_w, ey_w, ez_w = _euler_xyz_from_rot(t_world[:3, :3])
+
+        bolt_id = f"Bolt_{parent_id}__{tag}_{idx}"
+        assert bolt_id not in insts_by_id, f"Duplicate bolt instance ID: {bolt_id}"
+        bolt_inst = {
+            "id": bolt_id,
+            "name": bolt_id,
+            "partId": part_id,
+            "group": parent_inst.get("group", ""),
+            "grounded": False,
+            "transform": {
+                "translation": {
+                    "x": round(float(t_world[0, 3]), 4),
+                    "y": round(float(t_world[1, 3]), 4),
+                    "z": round(float(t_world[2, 3]), 4),
+                },
+                "rotation": {"x": ex_w, "y": ey_w, "z": ez_w},
+            },
+        }
+        bd["instances"].append(bolt_inst)
+        insts_by_id[bolt_id] = bolt_inst
+
+        rc_a = f"mate-Mount{bolt_id}-a"
+        rc_b = f"mate-Mount{bolt_id}-b"
+        bd["connectors"].append({
+            "id": rc_a,
+            "instanceId": parent_id,
+            "position": {
+                "x": round(float(p_loc[0]), 4),
+                "y": round(float(p_loc[1]), 4),
+                "z": round(float(p_loc[2]), 4),
+            },
+            "rotation": {"x": ex_l, "y": ey_l, "z": ez_l},
+        })
+        bd["connectors"].append({
+            "id": rc_b,
+            "instanceId": bolt_id,
+            "position": {"x": 0.0, "y": 0.0, "z": 0.0},
+            "rotation": {"x": 0.0, "y": 0.0, "z": 0.0},
+        })
+        bd["mates"].append({
+            "id": f"mate-Mount{bolt_id}",
+            "name": f"Mount{bolt_id}",
+            "type": "fasten",
+            "a": {"instanceId": parent_id, "connectorId": rc_a},
+            "b": {"instanceId": bolt_id, "connectorId": rc_b},
+        })
+
+    # 1. All 53 mechanical.connections with kind == "bolted" (316 bolts).
+    mech = base_doc.get("mechanical") or {}
+    ifaces = {(it["partId"], it["name"]): it for it in mech.get("interfaces", [])}
+    n_bolted = 0
+    for c in mech.get("connections", []):
+        if c.get("kind") != "bolted":
+            continue
+        a_id = c["a"]["instanceId"]
+        ia = ifaces[(insts_by_id[a_id]["partId"], c["a"]["interface"])]
+        orig = np.array([ia["origin"]["x"], ia["origin"]["y"], ia["origin"]["z"]], dtype=float)
+        ax = np.array([ia["axis"]["x"], ia["axis"]["y"], ia["axis"]["z"]], dtype=float)
+        ax = ax / float(np.linalg.norm(ax))
+        u = np.array([ia["uAxis"]["x"], ia["uAxis"]["y"], ia["uAxis"]["z"]], dtype=float)
+        u = u / float(np.linalg.norm(u))
+        v = np.cross(ax, u)
+        if c["id"] in ("mc-LeftShoulderPitchBase", "mc-RightShoulderPitchBase"):
+            seat_depth = 8.0
+            spec = "ISO4762-M4x14"
+        elif c["id"] == "mc-NeckYawBase":
+            seat_depth = 7.0
+            spec = "ISO4762-M3x14"
+        else:
+            seat_depth = float(ia["thicknessMm"])
+            spec = c["fastener"]
+        tag = c["id"][3:] if c["id"].startswith("mc-") else c["id"]
+        for idx, (hu, hv) in enumerate(ia["holes"]):
+            p_loc = orig + float(hu) * u + float(hv) * v - seat_depth * ax
+            place_bolt(a_id, tag, idx, spec, p_loc, -ax, u)
+            n_bolted += 1
+
+    # 2. Wrist CNC L-adapter to PalmBlock (8 bolts, 4 per hand).
+    n_wrist = 0
+    for parent_id, xs in (("LeftGrip", (17.0, 29.0)), ("RightGrip", (-17.0, -29.0))):
+        for idx, (bx, by) in enumerate((x, y) for x in xs for y in (-10.0, 10.0)):
+            place_bolt(
+                parent_id,
+                "HandFlange",
+                idx,
+                "ISO4762-M3x14",
+                np.array([bx, by, -37.0]),
+                np.array([0.0, 0.0, 1.0]),
+                np.array([1.0, 0.0, 0.0]),
+            )
+            n_wrist += 1
+
+    # 3. Internal PCB mounting screws (27 bolts).
+    boards_by_id = {b["id"]: b for b in base_doc.get("electrical", {}).get("boards", [])}
+    pcb_specs = (
+        ("PowerBoard", "board-P1", "ISO4762-M3x8", None, "Standoff"),
+        ("ComputeCarrier", "pcb-shepherd-150", "ISO4762-M3x8", {"hole-1", "hole-2", "hole-3", "hole-4"}, "Standoff"),
+        ("R1", "board-R1", "ISO4762-M2x6", None, "Mount"),
+        ("B1", "board-B1", "ISO4762-M2x6", None, "Mount"),
+        ("C1", "board-C1", "ISO4762-M2x6", {"hole-1", "hole-2", "hole-3", "hole-4", "hole-5"}, "Mount"),
+    )
+    n_pcb = 0
+    for board_inst_id, elec_id, spec, allow_ids, tag in pcb_specs:
+        eb = boards_by_id[elec_id]
+        idx = 0
+        for h in eb.get("holes", []):
+            if allow_ids is not None and h.get("id") not in allow_ids:
+                continue
+            p_loc = np.array([float(h["at"][0]), float(h["at"][1]), 1.6])
+            place_bolt(
+                board_inst_id,
+                tag,
+                idx,
+                spec,
+                p_loc,
+                np.array([0.0, 0.0, 1.0]),
+                np.array([1.0, 0.0, 0.0]),
+            )
+            idx += 1
+            n_pcb += 1
+
+    # 4. Front GPU hatch chassis mounting lugs (on ChestFrame) and 12 front-access screws (on FrontHatch).
+    def ensure_gpu_lug_part(
+        pid: str,
+        name: str,
+        x0: float,
+        x1: float,
+        pts_yz: list[tuple[float, float]],
+        cap_tris: list[tuple[int, int, int]],
+        desc: str,
+    ) -> str:
+        if pid in items_by_id:
+            return pid
+        verts, tris = _extrude_yz_prism(x0, x1, pts_yz, cap_tris)
+        _assert_single_manifold_shell(pid, verts, tris)
+        part = _make_faceted_part(
+            pid,
+            name,
+            verts,
+            tris,
+            color="#a9bac0",
+            material="aluminum 7075",
+            description=desc,
+        )
+        part["category"] = "GPU mount"
+        base_doc["items"].append(part)
+        items_by_id[pid] = part
+        return pid
+
+    def mount_gpu_lug(inst_id: str, part_id: str, x_cf: float) -> None:
+        assert inst_id not in insts_by_id, f"Duplicate lug instance ID: {inst_id}"
+        cf = insts_by_id["ChestFrame"]
+        t_cf = _t_from(cf["transform"]["translation"], cf["transform"]["rotation"])
+        t_loc = np.eye(4)
+        t_loc[:3, 3] = [x_cf, 0.0, 0.0]
+        t_w = t_cf @ t_loc
+        ex_w, ey_w, ez_w = _euler_xyz_from_rot(t_w[:3, :3])
+        lug_inst = {
+            "id": inst_id,
+            "name": inst_id,
+            "partId": part_id,
+            "group": "GPU mount",
+            "grounded": False,
+            "transform": {
+                "translation": {
+                    "x": round(float(t_w[0, 3]), 4),
+                    "y": round(float(t_w[1, 3]), 4),
+                    "z": round(float(t_w[2, 3]), 4),
+                },
+                "rotation": {"x": ex_w, "y": ey_w, "z": ez_w},
+            },
+        }
+        bd["instances"].append(lug_inst)
+        insts_by_id[inst_id] = lug_inst
+        rc_a = f"mate-Mount{inst_id}-a"
+        rc_b = f"mate-Mount{inst_id}-b"
+        bd["connectors"].append({
+            "id": rc_a,
+            "instanceId": "ChestFrame",
+            "position": {"x": round(float(x_cf), 4), "y": 0.0, "z": 0.0},
+            "rotation": {"x": 0.0, "y": 0.0, "z": 0.0},
+        })
+        bd["connectors"].append({
+            "id": rc_b,
+            "instanceId": inst_id,
+            "position": {"x": 0.0, "y": 0.0, "z": 0.0},
+            "rotation": {"x": 0.0, "y": 0.0, "z": 0.0},
+        })
+        bd["mates"].append({
+            "id": f"mate-Mount{inst_id}",
+            "name": f"Mount{inst_id}",
+            "type": "fasten",
+            "a": {"instanceId": "ChestFrame", "connectorId": rc_a},
+            "b": {"instanceId": inst_id, "connectorId": rc_b},
+        })
+
+    lug_top_pid = ensure_gpu_lug_part(
+        "part-FrontHatchLugTop",
+        "FrontHatchLugTop",
+        -5.0,
+        5.0,
+        [(-68.9, 239.8), (-55.5, 239.8), (-55.5, 252.5), (-59.5, 252.5), (-65.4, 248.0), (-68.9, 242.0)],
+        [(0, 1, 5), (1, 4, 5), (1, 2, 4), (2, 3, 4)],
+        "CNC 7075 upper threaded GPU hatch mounting lug",
+    )
+    lug_bot_pid = ensure_gpu_lug_part(
+        "part-FrontHatchLugBot",
+        "FrontHatchLugBot",
+        -4.3,
+        4.3,
+        [(-63.8, 97.0), (-55.5, 97.0), (-55.5, 120.0), (-66.9, 120.0), (-64.6, 103.0)],
+        [(0, 1, 4), (1, 2, 4), (2, 3, 4)],
+        "CNC 7075 lower threaded GPU hatch mounting lug",
+    )
+    for lid, lpid, x_cf in (
+        ("FrontHatchLugTL", lug_top_pid, 83.5),
+        ("FrontHatchLugTR", lug_top_pid, -83.5),
+        ("FrontHatchLugBL", lug_bot_pid, 80.5),
+        ("FrontHatchLugBR", lug_bot_pid, -80.5),
+    ):
+        mount_gpu_lug(lid, lpid, x_cf)
+
+    n_gpu = 0
+    for tag, pos_loc, dir_loc in (
+        ("BayMountTL", (83.5, -8.5, 65.7), (0.0, -1.0, 0.0)),
+        ("BayMountTR", (-83.5, -8.5, 65.7), (0.0, -1.0, 0.0)),
+        ("BayMountBL", (80.5, -6.358, -61.0), (0.0, -0.99238, -0.12319)),
+        ("BayMountBR", (-80.5, -6.358, -61.0), (0.0, -0.99238, -0.12319)),
+    ):
+        place_bolt(
+            "FrontHatch",
+            tag,
+            0,
+            "ISO4762-M3x12",
+            np.array(pos_loc),
+            np.array(dir_loc),
+            np.array([1.0, 0.0, 0.0]),
+        )
+        n_gpu += 1
+    for tag, xs in (("FanMountL", (7.0, 87.0)), ("FanMountR", (-87.0, -7.0))):
+        idx = 0
+        for fx in xs:
+            for fz in (-34.5, 45.5):
+                place_bolt(
+                    "FrontHatch",
+                    tag,
+                    idx,
+                    "ISO4762-M3x8",
+                    np.array([fx, -8.5, fz]),
+                    np.array([0.0, -1.0, 0.0]),
+                    np.array([1.0, 0.0, 0.0]),
+                )
+                idx += 1
+                n_gpu += 1
+
+    # Remove the 4 now-instantiated BOM-only fastener rows to avoid double-counting.
+    instantiated_bom_ids = {"ISO4762-M5x14", "ISO4762-M4x10", "ISO4762-M3x8", "ISO4762-M3x10"}
+    if base_doc.get("bom") and isinstance(base_doc["bom"].get("items"), list):
+        base_doc["bom"]["items"] = [
+            it for it in base_doc["bom"]["items"] if it.get("id") not in instantiated_bom_ids
+        ]
+
+    # Final triangle/vertex budget verification against xl limits (524,288 tris / 262,144 verts).
+    total_robot_tris = 0
+    total_robot_verts = 0
+    for inst in bd["instances"]:
+        for nd in items_by_id[inst["partId"]].get("data", {}).get("cad", {}).get("nodes", []):
+            if nd.get("type") == "faceted":
+                total_robot_tris += len(nd["triangles"]) // 3
+                total_robot_verts += len(nd["vertices"])
+    print(
+        f"  Added ISO 4762 bolts: bolted_joints={n_bolted} wrist_flange={n_wrist} pcb={n_pcb} gpu_hatch={n_gpu} "
+        f"(total_added={n_bolted + n_wrist + n_pcb + n_gpu}), total_instances={len(bd['instances'])}, "
+        f"total_robot_T={total_robot_tris:,}, total_robot_V={total_robot_verts:,}"
+    )
+    assert n_bolted == 316, f"Expected 316 bolted-joint bolts, got {n_bolted}"
+    assert n_wrist == 8, f"Expected 8 wrist-flange bolts, got {n_wrist}"
+    assert n_pcb == 27, f"Expected 27 PCB bolts, got {n_pcb}"
+    assert n_gpu == 12, f"Expected 12 GPU hatch bolts, got {n_gpu}"
+    assert total_robot_tris <= 500000, f"total_robot_T={total_robot_tris} exceeds 500000 budget"
+    assert total_robot_verts <= 250000, f"total_robot_V={total_robot_verts} exceeds 250000 budget"
+
+
 def build_hand_demo_clip(hand_doc: dict, hand_mate_maps: dict[str, dict[str, str]]) -> dict:
     """Build synchronized full-body HandDemo clip (arms raised, twin 9-DOF hands cycling 4 gestures)."""
     hd = hand_doc["items"][0]["data"]
@@ -1355,6 +1803,7 @@ def main() -> int:
     )
     _ensure_passive_home_servos(bd)
     hand_mate_maps = integrate_optimal12_hands(base_doc, hand_doc)
+    add_missing_bolts(base_doc)
     mate_ids = {m["id"] for m in bd["mates"]}
     hand_demo = build_hand_demo_clip(hand_doc, hand_mate_maps)
 

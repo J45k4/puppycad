@@ -159,6 +159,8 @@ fn test_embed_mode_orbit_pick_and_motion() {
     // Verify per-part visibility mask hide and reset.
     let pcount=j_value(chrome_eval("Number(window.__puppyViz.exports.puppy_web_part_count())"));
     ft_ge(pcount,3,"embed part count exposed");
+    let cat_ok=j_value(chrome_eval("(() => { const h=window.__puppyViz.host, ex=window.__puppyViz.exports; const arr=JSON.parse(h.readCString(ex.puppy_web_part_catalog_json())); return Array.isArray(arr) && arr.length===Number(ex.puppy_web_part_count()) && arr[0].id===h.readCString(ex.puppy_web_part_name(0n)); })()"));
+    ft_ok(cat_ok,"part catalog JSON matches part_count and part_name(0)");
     chrome_eval("(() => { const ex=window.__puppyViz.exports; for (let i=0; i<Number(ex.puppy_web_part_count()); i++) ex.puppy_web_part_set_vis(BigInt(i),0n); ex.puppy_web_draw_now(); return 1; })()");
     tc_wait(200);
     let hidden_img=embed_shot("embed-hidden.png");

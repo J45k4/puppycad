@@ -274,6 +274,9 @@ def dump_assembly_instances(pcad_path: pathlib.Path) -> list[dict]:
 
 def classify_shepherd_sub(inst: dict) -> str:
     iid = inst["id"]
+    if iid.startswith("Bolt_") and "__" in iid:
+        parent_id = iid[5:].split("__", 1)[0]
+        return classify_shepherd_sub({"id": parent_id, "group": inst["group"], "c": inst["c"]})
     g = inst["group"]
     if g in ("Head", "Neck USB") or iid.startswith("NeckYaw"):
         return "Head"
@@ -334,6 +337,9 @@ def shepherd_explode_offset(inst: dict) -> list[float]:
     g = inst["group"]
     cx, cy, cz = inst["c"]
     base_id = iid.split("@")[0]
+    if base_id.startswith("Bolt_") and "__" in base_id:
+        parent_id = base_id[5:].split("__", 1)[0]
+        return shepherd_explode_offset({"id": parent_id, "group": g, "c": inst["c"]})
 
     if base_id.startswith("LeftHand_") or base_id.startswith("RightHand_"):
         side = 1 if base_id.startswith("LeftHand_") else -1
@@ -1321,9 +1327,26 @@ __HOST_JS__
         const hasSubs = CFG.subs && Object.keys(CFG.subs).length > 0;
         const hasExp = CFG.explode && Object.keys(CFG.explode).length > 0;
         const subSet = new Set();
+        let catalogIds = null;
+        if (ex.puppy_web_part_catalog_json) {
+          try {
+            const cp = ex.puppy_web_part_catalog_json();
+            const raw = cp ? host.readCString(cp) : "";
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed) && parsed.length === state.partCount) {
+                catalogIds = parsed.map((e) => (e && e.id ? String(e.id) : ""));
+              }
+            }
+          } catch (_) {}
+        }
         for (let i = 0; i < state.partCount; i++) {
-          const np = ex.puppy_web_part_name(BigInt(i));
-          const nm = np ? host.readCString(np) : "";
+          const nm = catalogIds
+            ? catalogIds[i]
+            : (() => {
+                const np = ex.puppy_web_part_name(BigInt(i));
+                return np ? host.readCString(np) : "";
+              })();
           state.partNames.push(nm);
           const sub = (hasSubs && CFG.subs[nm]) ? CFG.subs[nm] : "Torso";
           state.partSubs.push(sub);

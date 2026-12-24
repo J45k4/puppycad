@@ -356,6 +356,11 @@ fn puppy_web_part_count() {
     return puppy_vis_mask_n;
 }
 
+fn puppy_web_part_catalog_json() {
+    if puppy_catalog {return puppy_catalog+24;}
+    return "[]";
+}
+
 fn puppy_web_part_name(idx) {
     let mark=m_mark();cg_begin();
     if puppy_web_str_buf {puppy_drop(puppy_web_str_buf);puppy_web_str_buf=0;}
