@@ -20,7 +20,8 @@ fn puppy_text_key(line,key) {
 // indented. Reuse a single JSON line buffer and grow the file separately.
 fn puppy_text_emit(out,line,depth) {
     let n=load64(line+8);let need=load64(out+8)+depth*2+n+1;
-    if need>=PUPPY_FILE_LIMIT {return cg_fail("PCAD text IR exceeds the 32 MiB file limit");}
+    // Let the caller retry an oversized document with compact mesh rows.
+    if need>=PUPPY_FILE_LIMIT {return 0;}
     if need>=8388608 && load64(out+16)<PUPPY_FILE_LIMIT {m_reserve_cad_file(out,PUPPY_FILE_LIMIT);}
     m_append(out,"                                                                ",depth*2);
     m_append(out,m_data(line),n);m_text(out,"\n");store64(line+8,0);
@@ -46,7 +47,7 @@ fn puppy_text_inline(node) {
     }
     return 1;
 }
-fn puppy_text_write(out,line,node,depth) {
+fn puppy_text_write(out,line,node,depth,compact) {
     if depth>=32 && load64(node+16) {return cg_fail("PCAD text IR nesting limit exceeded");}
     let object=j_kind(node)==4;
     let c=load64(node+16);
@@ -59,6 +60,9 @@ fn puppy_text_write(out,line,node,depth) {
     }else {m_text(line,"[");}
     if !puppy_text_emit(out,line,depth) {return 0;}
     let width=12;if m_eq(load64(node+32),"triangles") {width=3;}
+    let indent=depth+1;
+    if compact==2 {indent=1;}
+    let mesh=compact && object && m_eq(j_string(node,"type"),"faceted");
     while c {
         if object {puppy_text_key(line,load64(c+32));}
         if puppy_text_inline(c) {
@@ -70,8 +74,12 @@ fn puppy_text_write(out,line,node,depth) {
                     c=load64(c+24);m_text(line," ");j_write(line,c);count=count+1;
                 }
             }
-            if !puppy_text_emit(out,line,depth+1) {return 0;}
-        }else if !puppy_text_write(out,line,c,depth+1) {return 0;}
+            if !puppy_text_emit(out,line,indent) {return 0;}
+        }else {
+            let mode=compact!=0;
+            if mesh && j_kind(c)==3 && (m_eq(load64(c+32),"vertices") || m_eq(load64(c+32),"triangles")) {mode=2;}
+            if !puppy_text_write(out,line,c,depth+1,mode) {return 0;}
+        }
         c=load64(c+24);
     }
     if object {m_text(line,"}");}else {m_text(line,"]");}
@@ -81,7 +89,18 @@ fn puppy_text_encode(doc) {
     if j_kind(doc)!=4 {return cg_fail("Expected a PCAD document object");}
     let out=m_buffer();let line=m_buffer();
     m_text(line,"pcad-ir 1 ");
-    if !puppy_text_write(out,line,doc,0) {return 0;}
+    if !puppy_text_write(out,line,doc,0,0) {
+        if cg_error {return 0;}
+        // Keep ordinary files byte-stable. At XL scale the indentation of
+        // hundreds of thousands of triples can exceed the remaining budget.
+        // Reuse both allocations. No number, index or row boundary changes.
+        store64(out+8,0);store64(line+8,0);
+        m_text(line,"pcad-ir 1 ");
+        if !puppy_text_write(out,line,doc,0,1) {
+            if cg_error {return 0;}
+            return cg_fail("PCAD text IR exceeds the 32 MiB file limit");
+        }
+    }
     return out;
 }
 

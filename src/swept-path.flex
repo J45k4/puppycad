@@ -824,7 +824,9 @@ fn puppy_path_check(plan,bodies,left,right,p0,p1,command,from,to,issues,hits,pro
                 let b=cg_at(paths,j);
                 if (i<j || !load64(b+8)) && (product || load64(load64(b)+56)) && load64(a+8)!=load64(b+8) {
                     let key=puppy_geo_pair(plan,i,j);
-                    if !(load8(key)&(GEO_EXEMPT|GEO_HIT)) {
+                    let threads=load64(plan+72);
+                    if !(load8(key)&(GEO_EXEMPT|GEO_HIT)) && !(threads && puppy_thread_pair(threads,i,j)
+                        && puppy_thread_stroke(threads,i,j,bodies,p0,a,b)) {
                         let found=puppy_path_check_pair(plan,a,b,key,desc,from,to,issues,hits);
                         if product && found {puppy_path_rc_end();return found;}
                     }

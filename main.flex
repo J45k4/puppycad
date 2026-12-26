@@ -454,7 +454,7 @@ fn puppy_req_cli_invalid(message) {
 
 fn puppy_project_cli(argc,argv) {
     if argc<4 {
-        return puppy_error("Usage: puppycad --project FILE status|inspect|query|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]");
+        return puppy_error("Usage: puppycad --project FILE status|inspect|query|route-cables|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]");
     }
     let proj_path=load64(argv+16);
     let sub=load64(argv+24);
@@ -496,6 +496,48 @@ fn puppy_project_cli(argc,argv) {
         let response=puppy_live_cmd_query(doc,args);
         m_print(1,j_encode(response));m_print(1,"\n");
         if !j_value(j_get(response,"ok")) {return 1;}
+        return 0;
+    }
+    if m_eq(sub,"route-cables") {
+        let target_format=puppy_file_format;
+        let spec=j_object();let do_save=0;let ri=4;
+        while ri<argc {
+            let ra=load64(argv+ri*8);
+            if m_eq(ra,"--save") {do_save=1;}
+            else if m_eq(ra,"-") {
+                let raw_in=puppy_read_stdin();
+                if !raw_in {return puppy_error("Cannot read route-cables spec from stdin");}
+                let ps=j_parse(raw_in);
+                if !ps || j_kind(ps)!=4 {return puppy_error("Expected JSON object spec for route-cables");}
+                spec=ps;
+            }else {
+                let raw_sp=ra;
+                if load8(ra)!=123 {raw_sp=puppy_read(ra);}
+                if !raw_sp {return puppy_error(cg_error);}
+                let ps=j_parse(raw_sp);
+                if !ps || j_kind(ps)!=4 {return puppy_error("Expected JSON object spec for route-cables");}
+                spec=ps;
+            }
+            ri=ri+1;
+        }
+        if j_get(spec,"save") && j_value(j_get(spec,"save"))!=0 {do_save=1;}
+        let report=j_object();
+        let next_doc=puppy_cables_auto_route(doc,spec,report);
+        if !next_doc {return puppy_error(cg_error);}
+        let saved=0;
+        if do_save {
+            if !cad_project_is_studio(next_doc) {cg_j_int(next_doc,"revision",j_integer(next_doc,"revision")+1);}
+            puppy_ehist_inject_into_doc(next_doc);
+            let payload=puppy_serialize_document(next_doc,target_format,0);
+            if !payload {return puppy_error(cg_error);}
+            if !puppy_disk_matches(proj_path) {return puppy_error("File changed on disk");}
+            if !puppy_write(proj_path,load64(payload),load64(payload+8)) {return puppy_error("Cannot write project file");}
+            saved=1;
+        }
+        j_add(report,"saved",j_new(5,saved));
+        let out_txt=j_encode(report);
+        if !puppy_write_all(1,out_txt,m_len(out_txt)) {return 1;}
+        m_print(1,"\n");
         return 0;
     }
     if m_eq(sub,"analyze") {
@@ -618,7 +660,7 @@ fn puppy_project_cli(argc,argv) {
 }
 
 fn puppy_cli_usage() {
-    return "Usage: puppycad FILE.pcad | FILE.pcad.ir | FILE.json | FILE.step\n       puppycad --view-mode FILE.pcad\n       puppycad --project FILE status|inspect|query|analyze KIND [SPEC]|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS] [--cg-overlay|--audit-overlay|--stress-overlay]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --validate-requirements RULES.json\n       puppycad --live [--socket PATH] [--server URL --project SLUG --token TOKEN] status|inspect|query|check-requirements RULES.json|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--requirements RULES.json] [--socket PATH | --server URL --project SLUG --token TOKEN]\n       puppycad --mcp-exec --project FILE --sandbox-dir DIR\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --ir INPUT [OUTPUT.pcad.ir]\n       puppycad --pack INPUT.json|INPUT.pcad.ir OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json|OUTPUT.pcad.ir\n       puppycad --inspect FILE | --dump FILE\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]";
+    return "Usage: puppycad FILE.pcad | FILE.pcad.ir | FILE.json | FILE.step\n       puppycad --view-mode FILE.pcad\n       puppycad --project FILE status|inspect|query|route-cables [SPEC] [--save]|analyze KIND [SPEC]|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS] [--cg-overlay|--audit-overlay|--stress-overlay]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --validate-requirements RULES.json\n       puppycad --live [--socket PATH] [--server URL --project SLUG --token TOKEN] status|inspect|query|check-requirements RULES.json|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--requirements RULES.json] [--socket PATH | --server URL --project SLUG --token TOKEN]\n       puppycad --mcp-exec --project FILE --sandbox-dir DIR\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --ir INPUT [OUTPUT.pcad.ir]\n       puppycad --pack INPUT.json|INPUT.pcad.ir OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json|OUTPUT.pcad.ir\n       puppycad --inspect FILE | --dump FILE\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]";
 }
 
 fn main(argc,argv) {

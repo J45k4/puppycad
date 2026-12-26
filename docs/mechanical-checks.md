@@ -109,6 +109,12 @@ them with the design's agreed requirements.
 - `samples` requests 2 to 4096 nominal positions per joint or clip. Defaults
   are 5 for joint sweeps and 8 for MRC clip sweeps. The separate
   `measure --animation` command defaults to 16 timeline buckets.
+- `checkCables` enables cable validation with optional `minCableBendRadiusMm`
+  (default `6.0 mm`), `cablePortSeatToleranceMm` (default `2.5 mm`),
+  `maxCableGuideOffsetMm` (default `0`, disabled unless set or `anchored: true`
+  on a guide), `strictCableSeating` (bool, default `false` — promotes detached
+  ports and guides to errors), and `strictCableRouting` (bool, default `false`
+  — promotes `cable_forced_wrap` to an error).
 - `checks` adds named checks to the saved list. IDs must be unique across
   both lists. A misspelled field or an unresolved or ambiguous target fails
   the check. Use occurrence names or IDs, not part library names.
@@ -179,6 +185,57 @@ from the ordinary scan. A pinned `mechanical` rule additionally requires all
 instance pairs to be covered. Standalone `rotation` and `electricSlide`
 requirements check moving geometry even for collision-disabled objects.
 
+### Modeled screws and tap drills
+
+A nominal screw overlaps the wall of an unthreaded tap drill in a simplified
+model. Keep the two solids at their design diameters and describe the
+engagement explicitly. Leave the existing `bolted` connection between the
+clamped part and the receiving part in place. Add one `thread_engagement`
+connection per modeled screw.
+
+| Endpoint | Required geometry and interface |
+| --- | --- |
+| `a` | Screw with a single `bolt_pattern` seat, role `external_thread`. The origin is the underside of the head. The axis points toward the tip. Use the under-head length for `thicknessMm`. |
+| `b` | Receiving `bolt_pattern`, role `thru` or `threaded`. The axis points out of the pilot. Provide the tap drill diameter in `holeDiameterMm` and usable thread depth in `thicknessMm`. Use a zero-based `holeIndex` for a multi-hole pattern. |
+
+Both interfaces need the same metric `thread`, an in-plane `uAxis` and
+explicit hole coordinates. For a centred hole use `[[0, 0]]`. An example
+operation for an assembly with those interfaces already defined follows.
+
+```json
+{
+  "op": "add_mech_connection",
+  "name": "Hatch upper left",
+  "kind": "thread_engagement",
+  "a": {"instance": "Bolt_FrontHatch__BayMountTL_0", "interface": "ExternalThread"},
+  "b": {"instance": "FrontHatchLugTL", "interface": "HatchTap", "holeIndex": 0},
+  "withdrawalMm": 6.5
+}
+```
+
+MRC checks the actual shoulder, shank diameter, length, alignment and
+insertion depth. It tests a closed head and grip envelope up to the pilot
+lip and a second gauge inside the tap drill to the screw tip. The core
+gauge uses 98% of the declared diameter to fit a 16-sided bore. Four radial
+probes at mid-engagement check for surrounding stock. Alignment and nominal
+profile tolerances are 0.005 mm. An invalid pair reports
+`invalid_thread_engagement` and still undergoes ordinary collision testing.
+Other parts, including the clamped part, always keep their own checks.
+Do not set `allowOverlap` on these connections.
+
+Optional `withdrawalMm` extends the tested head envelope for service.
+It must be positive and no longer than the shank. During a sweep the
+verified contact applies only within that stroke, with coaxial rotation
+and monotone axial travel. Other relative motions use the full solid test.
+This models clearance and engagement envelopes. It does not evaluate
+thread pitch, fit class, preload, stripping strength or tool access.
+
+`query --mrc` reports `engagementMm` and `holeIndex` on passing connections.
+`measure --mesh` preserves the raw `overlapCount`, splits it into
+`threadContactCount` and `otherOverlapCount`, and lists other overlaps
+first. A measured pair can have both `meshOverlapping: true` and a positive
+`threadEngagementMm`. The latter identifies a verified thread contact.
+
 ### Joint and cable coverage
 
 `jointCoverage` lists the total, specified count and missing mate names for
@@ -193,6 +250,113 @@ Coverage is informational until requested. A missing physical joint then
 produces `unspecified_revolute_joint` or `unspecified_prismatic_joint`.
 `cableConnections` counts declared mechanical cables in the assembly.
 A BOM wiring link alone cannot satisfy that count.
+
+### Cable routing and validation
+
+With `checkCables: true`, flex cable geometry is checked both at home and
+across requested joint/animation sweeps:
+
+- `cable_collision` checks the main body (`[2.5 .. total-2.5 mm]`) against all
+  non-exempt solids and checks each end stub (`[0.5 .. 2.5 mm]`) against all
+  non-exempt solids except that port's own body so close neighbor bodies near a
+  port are caught. Each tested span uses a closed mesh with shared rings at
+  bends and end caps. This lets the solid containment check detect a small
+  part inside the jacket without mistaking a clear part inside the arc of
+  the cable for a collision. As with other faceted geometry, the test
+  approximates the round jacket and the path between curve samples.
+- `cable_port_buried` (error) flags a `cable_port` whose exit probes (`+0.35 mm`
+  and `+1.5 mm` along its axis) stay inside its owner body or whose origin/exit
+  lies inside a neighbor body. `cable_port_detached` (warning, or error with
+  `strictCableSeating: true`) flags a port farther than
+  `cablePortSeatToleranceMm` (default `2.5 mm`) from its owner surface.
+- `cable_guide_missing_instance` (error) flags an unresolved guide `instanceId`.
+  `cable_guide_buried` (error) flags a guide point inside solid geometry.
+  `cable_guide_detached` (warning, or error with `strictCableSeating: true`)
+  checks surface distance whenever the guide sets `maxOffsetMm > 0`, the rules
+  set `maxCableGuideOffsetMm > 0`, or the guide sets `anchored: true` (default
+  `8.0 mm`). Legacy unanchored guides without an offset rule stay allowed.
+- `cable_forced_wrap` (warning, or error with `strictCableRouting: true`) flags
+  a nominal cable route whose interior relied on PBD push-out wrapping around
+  solids (curve stats flag bit `8`).
+
+To generate clean routes automatically, run the pure-Flexscript 3D cable
+autorouter via `auto_route_cables` (`cad_apply` / `--project FILE apply` /
+`--live apply` / MCP) or the standalone CLI:
+
+```sh
+"$cad" --project assembly.pcad route-cables \
+    '{"fixBadPorts":true,"clearanceMm":2.0,"minSlackMm":10.0,"autoLength":true}' --save
+```
+
+The spec accepts stdin (`-`), inline JSON, or a file path, plus optional
+`save: true`. Supported keys are `assembly`, `cables`, `snapPorts`,
+`fixBadPorts` (default `true`), `clearanceMm`, `minSlackMm`, `maxGuides`
+(`1..8`), `anchorToSurface`, `maxGuideOffsetMm`, `animations`, `sweepSamples`
+(`3..33`), `autoLength` (default `true`), and `preserveExisting`. When `autoLength` is enabled, `lengthMm` is sized from `max(worstTautMm + minSlackMm,
+worstArcMm)` rounded up to `0.5 mm` (preserving existing longer `lengthMm` or
+`maxLengthMm` values when valid), with a post-sizing swept-pose fallback if
+adding slack pushes a curve back into a solid. `fixBadPorts` repairs error-level
+buried ports (preferring neighbor-clear exposed faces aligned toward the partner
+port) without disturbing warning-only offset ports (pass `snapPorts: true` to
+also snap detached ports), and `auto_route_cables` rolls back per cable if a
+candidate route would worsen defect counts.
+
+#### Shepherd full assembly
+
+The optional Shepherd visualization generator creates cable ports in each
+owner's local coordinates. For the generated leads it casts a short ray
+through each mounting face and rejects an exit that misses the face by more
+than 0.01 mm along its axis or points into the solid. The saved project also
+enables strict routing and seating with a 0.3 mm maximum seat tolerance.
+These settings belong to this assembly. The global defaults stay unchanged.
+
+With the [local designs checkout](../README.md#local-designs), use the
+Python environment from `designs/shepherd/requirements.txt`. A separate
+output path keeps the current full assembly available during a rebuild.
+
+```sh
+study="$PWD/workdir/shepherd-150/harness-review"
+py="$PWD/workdir/shepherd-150/.venv/bin/python"
+"$py" tools/make_shepherd_full_viz_pcad.py --out "$study/Shepherd-150-Full-Viz.pcad"
+"$cad" --project "$study/Shepherd-150-Full-Viz.pcad" query --mrc --require-joint-specs --bom-usage > "$study/mrc.json"
+"$cad" --project "$study/Shepherd-150-Full-Viz.pcad" measure --mesh > "$study/mesh.json"
+SHEPHERD_BUILD="$study" PUPPYCAD_BIN="$PWD/workdir/flexscript/puppycad" \
+    "$py" designs/shepherd/wrist/harness_check.py --base-only "$study/Shepherd-150-Full-Viz.pcad"
+```
+
+The [mount generator](../tools/shepherd_fasteners.py) cuts the head seats,
+board posts, hatch and lug pilots in the installed screw frames. It registers
+each nominal shank with one pilot. The four service screws follow the
+`GPUExchange` clip, backing out before the hatch moves. The finger pivots
+retain their joint specifications and the passive ankle joints use their
+saved poses and tracks.
+
+`HandDemo` retimes every solved Optimal-12 pose for both hands. The finger
+rods follow curved paths. Dropping alternate samples lets a rod cut through
+a finger between otherwise clear poses, for example at 1,275 ms during
+closure. Rebuild the base and any derived wrist assemblies after changing
+the motion tracks. Check the moving assembly with `--animation HandDemo
+--samples 5` in addition to the static MRC.
+
+Inspect every cable connection's status and the issue list in the full MRC.
+The motion fixtures in `base-cables.json` recheck flexible leads against the
+posed parts. They omit unrelated assembly mates and supports. Use the full
+MRC for those checks and the two rigid head harnesses. The
+[wrist study](../designs/shepherd/wrist/README.md) also checks the replacement
+arms and the complete installed harness. Identical errors in both source and
+derived projects can disappear from a comparison, so the installed cable
+checks must pass independently.
+
+The parallel-wrist assembly adds [physical cable holders](../designs/shepherd/wrist/HOLDERS.md)
+when `integrate.py` installs the replacement arms. Each fixed cable guide
+uses the local coordinates of a mounted clip. The free bends at the elbow
+and knee accommodate movement. In the wrist directory, run
+`"$py" -m unittest -v test_holders` to check the attachment faces, channel
+openings and installation access. After rebuilding the viewer, run
+`"$py" holder_check.py` to check jacket clearance
+against the clips, pads, surrounding hardware and sliding service tray.
+These checks use nominal dimensions. They cannot establish snap force,
+adhesive strength or fatigue life.
 
 ### Named checks
 

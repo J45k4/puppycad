@@ -280,7 +280,7 @@ def classify_shepherd_sub(inst: dict) -> str:
     g = inst["group"]
     if g in ("Head", "Neck USB") or iid.startswith("NeckYaw"):
         return "Head"
-    if iid == "Pelvis" or iid.startswith("WaistYaw") or iid.startswith("WaistGuard"):
+    if iid in ("Pelvis", "PelvisLoomGuide") or iid.startswith("WaistYaw") or iid.startswith("WaistGuard"):
         return "Hip"
     if g in ("Left hand", "Right hand") or iid in ("LeftGrip", "RightGrip"):
         return "Hands"
@@ -337,6 +337,9 @@ def shepherd_explode_offset(inst: dict) -> list[float]:
     g = inst["group"]
     cx, cy, cz = inst["c"]
     base_id = iid.split("@")[0]
+    # Keep each fixed cable guide on its mounting face in the exploded view.
+    if base_id in ("ChestLoomGuide", "PelvisLoomGuide"):
+        return list(TORSO_OFFSETS["Pelvis" if base_id == "PelvisLoomGuide" else "ChestFrame"])
     if base_id.startswith("Bolt_") and "__" in base_id:
         parent_id = base_id[5:].split("__", 1)[0]
         return shepherd_explode_offset({"id": parent_id, "group": g, "c": inst["c"]})
@@ -622,6 +625,12 @@ __HOST_JS__
   const stage = document.getElementById("stage");
   const canvas = document.getElementById("puppycad-canvas");
   const statusEl = document.getElementById("status");
+  const viewer = document.getElementById("puppy-viz");
+  const preview = document.querySelector("[data-puppycad-preview]");
+  const launch = preview?.querySelector("[data-open-3d]");
+  // iPads requesting the desktop site can advertise themselves as Macs.
+  const mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+    (navigator.maxTouchPoints > 0 && (/Mac/.test(navigator.platform) || matchMedia("(pointer: coarse)").matches));
   const pickedEl = document.getElementById("picked");
   const subBar = document.getElementById("sub-bar");
   const btnNormal = document.getElementById("btn-normal");
@@ -678,6 +687,16 @@ __HOST_JS__
     statusEl.classList.add("error");
     statusEl.textContent = msg;
     statusEl.hidden = false;
+    if (preview && launch) {
+      viewer.hidden = true;
+      preview.hidden = false;
+      launch.hidden = true;
+      const notice = preview.querySelector("[data-preview-error]");
+      if (notice) {
+        notice.hidden = false;
+        notice.textContent = "Full 3D unavailable. " + msg;
+      }
+    }
   }
 
   function handleFatal(label, err) {
@@ -710,12 +729,16 @@ __HOST_JS__
   }
 
   async function gunzipB64(b64) {
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    // Keep atob's intermediate strings small even for multi-megabyte assemblies.
+    const bytes = new Uint8Array(b64.length / 4 * 3);
+    let length = 0;
+    for (let start = 0; start < b64.length; start += 65536) {
+      const bin = atob(b64.slice(start, start + 65536));
+      for (let i = 0; i < bin.length; i++) bytes[length++] = bin.charCodeAt(i);
+    }
     if (typeof DecompressionStream === "function") {
       const ds = new DecompressionStream("gzip");
-      const stream = new Blob([bytes]).stream().pipeThrough(ds);
+      const stream = new Blob([bytes.subarray(0, length)]).stream().pipeThrough(ds);
       return new Uint8Array(await new Response(stream).arrayBuffer());
     }
     throw new Error("DecompressionStream('gzip') is required");
@@ -1277,14 +1300,20 @@ __HOST_JS__
 
   window.__puppyVizReady = (async () => {
     try {
+      // Start from the inexpensive preview on every phone navigation. A tab
+      // killed by the OS can't catch an exception or reliably save a flag.
+      if (mobile && launch) {
+        viewer.hidden = true;
+        preview.hidden = false;
+        await new Promise(resolve => launch.addEventListener("click", resolve, {once: true}));
+        preview.hidden = true;
+        viewer.hidden = false;
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
       bindControls();
-      const [wasmBytes, pcadBytes] = await Promise.all([
-        gunzipB64(WASM_B64),
-        gunzipB64(PCAD_B64),
-      ]);
-      const mod = await WebAssembly.compile(wasmBytes);
       host = createPuppyCadHost({
         canvas,
+        lowMemory: mobile,
         webgpu: null,
         onTitle() {},
         onLog(fd, text) {
@@ -1307,13 +1336,48 @@ __HOST_JS__
           return false;
         },
       });
+      const mod = await WebAssembly.compile(await gunzipB64(WASM_B64));
       const inst = await WebAssembly.instantiate(mod, host.imports);
       host.attachInstance(inst);
       ex = inst.exports;
-      host.vfs.writeFile("/design.pcad", pcadBytes);
+      host.vfs.writeFile("/design.pcad", await gunzipB64(PCAD_B64));
       ex.puppy_web_set_embed_mode(1n);
       applyThemeBg();
-      const ok = ex.puppy_web_open(host.allocCString("/design.pcad"));
+      const pathPtr = host.allocCString("/design.pcad");
+      let ok = 0;
+      if (typeof ex.puppy_web_open_stage === "function") {
+        const yieldFrame = () => new Promise((r) => setTimeout(r, 0));
+        const stages = [
+          [0, "Decoding CAD…"],
+          [1, "Solving assembly…"],
+          [2, "Building 3D mesh…"],
+          [3, "Uploading scene…"],
+        ];
+        ok = 1;
+        for (const [st, label] of stages) {
+          let r = 2n;
+          while (r === 2n) {
+            let txt = label;
+            if (st === 2 && typeof ex.puppy_web_open_progress === "function") {
+              const pct = Number(ex.puppy_web_open_progress());
+              if (pct > 0 && pct < 100) txt = `${label} ${pct}%`;
+            }
+            statusEl.textContent = txt;
+            await yieldFrame();
+            if (state.contextLost) return false;
+            r = ex.puppy_web_open_stage(BigInt(st), pathPtr);
+            if (!r) {
+              ok = 0;
+              break;
+            }
+          }
+          if (st === 0) host.vfs.deleteFile("/design.pcad");
+          if (!ok) break;
+        }
+      } else {
+        ok = ex.puppy_web_open(pathPtr);
+        host.vfs.deleteFile("/design.pcad");
+      }
       if (!ok) {
         const errPtr = ex.puppy_web_last_error ? ex.puppy_web_last_error() : 0n;
         throw new Error((errPtr && host.readCString(errPtr)) || "Failed to open embedded PCAD file");
@@ -1459,8 +1523,8 @@ __HOST_JS__
       return true;
     } catch (err) {
       console.error("[PuppyCAD Viz init]", err);
-      statusEl.classList.add("error");
-      statusEl.textContent = String(err && err.message ? err.message : err);
+      showError(String(err && err.message ? err.message : err));
+      if (preview && launch) return false;
       throw err;
     }
   })();

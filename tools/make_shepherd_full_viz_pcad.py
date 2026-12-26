@@ -4,6 +4,7 @@
 import argparse
 import copy
 import hashlib
+import importlib.util
 import json
 import math
 import pathlib
@@ -1070,24 +1071,6 @@ def _is_mesh_x_symmetric(verts: list[list[float]], tol: float = 0.01) -> bool:
     return float(np.max(dists)) <= tol
 
 
-def _ensure_passive_home_servos(bd: dict) -> None:
-    """Add homeDeg=0 servo records for the 12 free ankle revolutes so pc_solve_instances uses O(N) propagation."""
-    existing_servos = {a["mateId"] for a in bd.get("actuators", []) if a.get("type") == "servo"}
-    free_mates = [m for m in bd.get("mates", []) if m.get("type") == "revolute" and m["id"] not in existing_servos]
-    assert len(free_mates) == 12, f"Expected 12 free ankle revolutes, got {len(free_mates)}: {[m['id'] for m in free_mates]}"
-    for m in free_mates:
-        mid = m["id"]
-        bd.setdefault("actuators", []).append({
-            "id": f"act-home-{mid}",
-            "name": f"Home_{m.get('name', mid)}",
-            "type": "servo",
-            "mateId": mid,
-            "homeDeg": 0.0,
-            "exclude_from_bom": True,
-        })
-    print(f"  Added {len(free_mates)} passive-home servo records for free ankle revolutes")
-
-
 DROP_HAND_PREFIXES = (
     "OptEncoder", "OptBearing", "OptStatorCore", "OptStatorCoils", "OptNut",
 )
@@ -1117,7 +1100,8 @@ def integrate_optimal12_hands(base_doc: dict, hand_doc: dict) -> dict[str, dict[
     # Keep 100% unmodified real Shepherd-Hand-Optimal12 CAD meshes; share only exact X-symmetric parts.
     hand_parts_by_id: dict[str, dict] = {}
     shared_hand_pids: set[str] = set()
-    for pid in hand_part_ids:
+    # Keep packed project hashes stable when rebuilding the harness.
+    for pid in sorted(hand_part_ids):
         pc = copy.deepcopy(raw_parts_by_id[pid])
         facs = [nd for nd in pc.get("data", {}).get("cad", {}).get("nodes", []) if nd.get("type") == "faceted"]
         if facs and all(_is_mesh_x_symmetric(nd["vertices"]) for nd in facs):
@@ -1132,6 +1116,8 @@ def integrate_optimal12_hands(base_doc: dict, hand_doc: dict) -> dict[str, dict[
     hand_conn_ids = {m[end]["connectorId"] for m in hand_mates for end in ("a", "b")}
     hand_conns = [copy.deepcopy(c) for c in hd["connectors"] if c["id"] in hand_conn_ids]
     hand_acts = [act for act in hd.get("actuators", []) if act.get("mateId") in hand_mate_ids]
+    hand_ids = {i["id"]: i["partId"] for i in hand_insts}
+    joint_faces = {(f["partId"], f["name"]): f for f in hand_doc["mechanical"]["interfaces"]}
 
     s_mat = np.diag([-1.0, 1.0, 1.0, 1.0])
     mate_maps: dict[str, dict[str, str]] = {}
@@ -1226,6 +1212,30 @@ def integrate_optimal12_hands(base_doc: dict, hand_doc: dict) -> dict[str, dict[
                 ac["commandRange"] = {"minDeg": round(-rhi, 4), "maxDeg": round(-rlo, 4)}
             bd.setdefault("actuators", []).append(ac)
 
+        # Keep each mounted finger's original bearing and retention data.
+        # Even shared, symmetric solids have side-specific joint frames.
+        mech = base_doc["mechanical"]
+        used_faces = {}
+        for joint in hand_doc["mechanical"]["connections"]:
+            if joint["kind"] != "revolute_joint" or joint["mateId"] not in mate_map:
+                continue
+            spec = dict(joint, assemblyId=bd["id"], mateId=mate_map[joint["mateId"]],
+                        id="mc-" + inst_pfx + joint["name"], name=inst_pfx + joint["name"])
+            for end in ("a", "b"):
+                ep = joint[end]
+                pid = hand_ids[ep["instanceId"]]
+                key = (pid, ep["interface"])
+                if key not in used_faces:
+                    face = copy.deepcopy(joint_faces[key])
+                    face.update(partId=part_map[pid], id=inst_pfx + face["id"], name=inst_pfx + face["name"])
+                    if mirror:
+                        for field in ("origin", "axis", "uAxis"):
+                            face[field]["x"] *= -1
+                    mech["interfaces"].append(face)
+                    used_faces[key] = face["name"]
+                spec[end] = dict(instanceId=inst_pfx + ep["instanceId"], interface=used_faces[key])
+            mech["connections"].append(spec)
+
         # Fasten PalmBlock base onto LeftGrip/RightGrip CNC output flange
         rc_a = f"mate-Mount{side}Hand-a"
         rc_b = f"mate-Mount{side}Hand-b"
@@ -1283,12 +1293,23 @@ def integrate_optimal12_hands(base_doc: dict, hand_doc: dict) -> dict[str, dict[
 
 def add_missing_bolts(base_doc: dict) -> None:
     """Install all missing ISO 4762 SHCS bolts across structural joints, wrist adapters, and internal PCBs."""
+    if __package__:
+        from .shepherd_fasteners import MachineMounts
+    else:
+        from shepherd_fasteners import MachineMounts
+
     bd = base_doc["items"][0]["data"]
     items_by_id = {it["id"]: it for it in base_doc["items"][1:]}
     insts_by_id = {i["id"]: i for i in bd["instances"]}
+    hardware = {}
+    source_parts = set(items_by_id)
 
     def ensure_bolt_part(spec: str) -> str:
         pid = f"part-{spec}"
+        # Camera hardware uses a reduced thread core. Preserve its geometry
+        # and give the explicit pilot checks a full nominal shank.
+        if pid in source_parts:
+            pid += "-Nominal"
         if pid in items_by_id:
             return pid
         assert spec.startswith("ISO4762-M") and "x" in spec, f"Unsupported fastener spec: {spec!r}"
@@ -1297,7 +1318,7 @@ def add_missing_bolts(base_doc: dict) -> None:
         _assert_single_manifold_shell(pid, verts, tris)
         part = _make_faceted_part(
             pid,
-            spec,
+            f"{spec} socket head screw",
             verts,
             tris,
             color="#353f49",
@@ -1345,6 +1366,7 @@ def add_missing_bolts(base_doc: dict) -> None:
 
         bolt_id = f"Bolt_{parent_id}__{tag}_{idx}"
         assert bolt_id not in insts_by_id, f"Duplicate bolt instance ID: {bolt_id}"
+        hardware[parent_id, tag, idx] = bolt_id
         bolt_inst = {
             "id": bolt_id,
             "name": bolt_id,
@@ -1404,16 +1426,15 @@ def add_missing_bolts(base_doc: dict) -> None:
         u = np.array([ia["uAxis"]["x"], ia["uAxis"]["y"], ia["uAxis"]["z"]], dtype=float)
         u = u / float(np.linalg.norm(u))
         v = np.cross(ax, u)
-        if c["id"] in ("mc-LeftShoulderPitchBase", "mc-RightShoulderPitchBase"):
-            seat_depth = 8.0
-            spec = "ISO4762-M4x14"
-        elif c["id"] == "mc-NeckYawBase":
-            seat_depth = 7.0
-            spec = "ISO4762-M3x14"
-        else:
-            seat_depth = float(ia["thicknessMm"])
-            spec = c["fastener"]
+        spec = c["fastener"]
         tag = c["id"][3:] if c["id"].startswith("mc-") else c["id"]
+        if tag.endswith("AnkleLowerDriveBase"):
+            # A flush M3 cap just grazes the moving outer rod during Walk.
+            # Spot-face the six seats equally, leaving 3.4 mm of the 4 mm
+            # land and 0.4 mm of unused depth in the 5 mm motor threads.
+            assert ia["thicknessMm"] == 4 and spec == "ISO4762-M3x8"
+            ia["thicknessMm"] = 3.4
+        seat_depth = float(ia["thicknessMm"])
         for idx, (hu, hv) in enumerate(ia["holes"]):
             p_loc = orig + float(hu) * u + float(hv) * v - seat_depth * ax
             place_bolt(a_id, tag, idx, spec, p_loc, -ax, u)
@@ -1427,7 +1448,7 @@ def add_missing_bolts(base_doc: dict) -> None:
                 parent_id,
                 "HandFlange",
                 idx,
-                "ISO4762-M3x14",
+                "ISO4762-M3x8",
                 np.array([bx, by, -37.0]),
                 np.array([0.0, 0.0, 1.0]),
                 np.array([1.0, 0.0, 0.0]),
@@ -1437,11 +1458,11 @@ def add_missing_bolts(base_doc: dict) -> None:
     # 3. Internal PCB mounting screws (27 bolts).
     boards_by_id = {b["id"]: b for b in base_doc.get("electrical", {}).get("boards", [])}
     pcb_specs = (
-        ("PowerBoard", "board-P1", "ISO4762-M3x8", None, "Standoff"),
+        ("PowerBoard", "board-P1", "ISO4762-M3x6", None, "Standoff"),
         ("ComputeCarrier", "pcb-shepherd-150", "ISO4762-M3x8", {"hole-1", "hole-2", "hole-3", "hole-4"}, "Standoff"),
-        ("R1", "board-R1", "ISO4762-M2x6", None, "Mount"),
-        ("B1", "board-B1", "ISO4762-M2x6", None, "Mount"),
-        ("C1", "board-C1", "ISO4762-M2x6", {"hole-1", "hole-2", "hole-3", "hole-4", "hole-5"}, "Mount"),
+        ("R1", "board-R1", "ISO4762-M2x4", None, "Mount"),
+        ("B1", "board-B1", "ISO4762-M2x4", None, "Mount"),
+        ("C1", "board-C1", "ISO4762-M2x4", {"hole-1", "hole-2", "hole-3", "hole-4", "hole-5"}, "Mount"),
     )
     n_pcb = 0
     for board_inst_id, elec_id, spec, allow_ids, tag in pcb_specs:
@@ -1565,19 +1586,21 @@ def add_missing_bolts(base_doc: dict) -> None:
         mount_gpu_lug(lid, lpid, x_cf)
 
     n_gpu = 0
-    for tag, pos_loc, dir_loc in (
-        ("BayMountTL", (83.5, -8.5, 65.7), (0.0, -1.0, 0.0)),
-        ("BayMountTR", (-83.5, -8.5, 65.7), (0.0, -1.0, 0.0)),
-        ("BayMountBL", (80.5, -6.358, -61.0), (0.0, -0.99238, -0.12319)),
-        ("BayMountBR", (-80.5, -6.358, -61.0), (0.0, -0.99238, -0.12319)),
+    # Parallel spot faces let all four fasteners withdraw along the drawer
+    # axis. Move the upper pair away from the bottom edge of the lugs.
+    for tag, pos_loc in (
+        ("BayMountTL", (83.5, -6.9, 67.9)),
+        ("BayMountTR", (-83.5, -6.9, 67.9)),
+        ("BayMountBL", (80.5, -5.85, -61.0)),
+        ("BayMountBR", (-80.5, -5.85, -61.0)),
     ):
         place_bolt(
             "FrontHatch",
             tag,
             0,
-            "ISO4762-M3x12",
+            "ISO4762-M3x10",
             np.array(pos_loc),
-            np.array(dir_loc),
+            np.array([0.0, -1.0, 0.0]),
             np.array([1.0, 0.0, 0.0]),
         )
         n_gpu += 1
@@ -1597,8 +1620,30 @@ def add_missing_bolts(base_doc: dict) -> None:
                 idx += 1
                 n_gpu += 1
 
-    # Remove the 4 now-instantiated BOM-only fastener rows to avoid double-counting.
-    instantiated_bom_ids = {"ISO4762-M5x14", "ISO4762-M4x10", "ISO4762-M3x8", "ISO4762-M3x10"}
+    MachineMounts(base_doc, hardware, _harness_solid, _assert_single_manifold_shell).build()
+
+    # Replace the connection allocations together with their BOM-only
+    # lines. Leaving the uses behind references deleted items and can
+    # charge this hardware to a later subassembly using the same screw.
+    instantiated_bom_ids = set()
+    for inst in bd["instances"]:
+        keep = []
+        for use in inst.get("bomUses", []):
+            tag = use.get("connectionId", "").removeprefix("mc-")
+            keys = [(inst["id"], tag, i) for i in range(use["quantity"])]
+            if use["method"] != "connection" or not keys or keys[0] not in hardware:
+                keep.append(use)
+                continue
+            for key in keys:
+                installed = insts_by_id[hardware[key]]["partId"]
+                assert items_by_id[installed]["part_number"] == use["itemId"]
+            instantiated_bom_ids.add(use["itemId"])
+        if keep:
+            inst["bomUses"] = keep
+        else:
+            inst.pop("bomUses", None)
+    remaining = {u["itemId"] for i in bd["instances"] for u in i.get("bomUses", [])}
+    assert not remaining.intersection(instantiated_bom_ids)
     if base_doc.get("bom") and isinstance(base_doc["bom"].get("items"), list):
         base_doc["bom"]["items"] = [
             it for it in base_doc["bom"]["items"] if it.get("id") not in instantiated_bom_ids
@@ -1623,6 +1668,642 @@ def add_missing_bolts(base_doc: dict) -> None:
     assert n_gpu == 12, f"Expected 12 GPU hatch bolts, got {n_gpu}"
     assert total_robot_tris <= 500000, f"total_robot_T={total_robot_tris} exceeds 500000 budget"
     assert total_robot_verts <= 250000, f"total_robot_V={total_robot_verts} exceeds 250000 budget"
+
+
+def _harness_solid(node: dict):
+    """Use the faceted part stored in the packed assembly, in its own frame."""
+    try:
+        import manifold3d as md
+    except ModuleNotFoundError as e:
+        raise SystemExit("Use the Shepherd Python environment with designs/shepherd/requirements.txt") from e
+
+    solid = md.Manifold(md.Mesh64(
+        np.asarray(node["vertices"], dtype=np.float64),
+        np.asarray(node["triangles"], dtype=np.uint64).reshape(-1, 3),
+    ))
+    if solid.is_empty() or solid.status() != md.Error.NoError:
+        raise ValueError(f"Invalid harness mounting solid {node['name']}")
+    return solid
+
+
+def _neck_lead_slot(node: dict, frame: np.ndarray) -> None:
+    """Let the snap cover slide off over the 3 mm lead without unplugging it."""
+    # The 1.9 mm vents cannot carry this lead. Open the forward skirt from
+    # below, leaving the USB cutout, louvers and the top of the cover intact.
+    # Work in the neutral assembly frame, then restore the part's local frame.
+    hood = _harness_solid(node).transform(frame[:3, :])
+    import manifold3d as md
+
+    slot = md.Manifold.cube((6, 5, 15.9)).translate((13, 39, 1238))
+    relieved = hood - slot
+    removed = hood.volume() - relieved.volume()
+    if abs(removed) < 1e-6:
+        return
+    if abs(removed - 6 * 2 * 13.9) > 0.01:
+        raise ValueError("Check the N1 cover and lead exit before rebuilding the harness")
+    result = relieved.transform(_t_inv(frame)[:3, :]).to_mesh64()
+    vertices = np.round(result.vert_properties[:, :3], 6).tolist()
+    triangles = result.tri_verts.ravel().tolist()
+    _assert_single_manifold_shell("SourceHood", vertices, triangles)
+    node.update(vertices=vertices, triangles=triangles)
+    payload = json.dumps({"vertices": vertices, "triangles": triangles}, separators=(",", ":")).encode()
+    node["import"].update(file="SourceHood-slotted.step", sha256=hashlib.sha256(payload).hexdigest())
+
+
+def _check_wire_exit(solid, name: str, origin: dict, axis: dict) -> None:
+    """A generated terminal must leave a real face within 0.01 mm of its datum."""
+    p = np.array([origin[k] for k in "xyz"])
+    d = np.array([axis[k] for k in "xyz"])
+    hits = solid.ray_cast(p - 0.01 * d, p + 0.01 * d)
+    if not any(d @ hit.normal > 0 for hit in hits):
+        raise ValueError(f"{name} must point out from its mounting surface at {origin}")
+
+
+def _add_waist_guides(doc: dict) -> None:
+    """Seat two three-bore guides on the actual chest and pelvis cable datums."""
+    import manifold3d as md
+
+    assembly = doc["items"][0]["data"]
+    mech = doc["mechanical"]
+    instances = {i["id"]: i for i in assembly["instances"]}
+    cables = {c["name"]: c for c in mech["connections"] if c["kind"] == "cable"}
+    ports = {(p["partId"], p["name"]): p for p in mech["interfaces"] if p["kind"] == "cable_port"}
+    across = np.array([1., 0., 0.])
+
+    def xyz(values) -> dict:
+        return {k: round(float(x), 6) for k, x in zip("xyz", values)}
+
+    def unit(v) -> np.ndarray:
+        return np.asarray(v) / np.linalg.norm(v)
+
+    # The lower guide follows the slope of the pelvis. Angle each set of
+    # through-bores along the moving bundle where it passes the guide lip.
+    for side, label, face, departure in (
+        ("a", "ChestLoomGuide", [0, 0, -1], [0, 0.4, -1]),
+        ("b", "PelvisLoomGuide", [0, 1, 0.1875], [0, 0.84, 1]),
+    ):
+        parent = cables["SpineCanRibbon"][side]["instanceId"]
+        owner = instances[parent]
+        mount = owner["transform"]
+        frame = _t_from(mount["translation"], mount["rotation"])
+        points = []
+        for cable in ("SpinePowerRight", "SpineCanRibbon", "SpinePowerLeft"):
+            end = cables[cable][side]
+            if end["instanceId"] != parent:
+                raise ValueError(f"{cable} no longer shares the {parent} guide")
+            point = ports[owner["partId"], end["interface"]]["origin"]
+            points.append(np.array([point[k] for k in "xyz"]))
+        center = points[1]
+        if not np.allclose(points, center + np.outer([-18, 0, 18], across), atol=0.001, rtol=0):
+            raise ValueError(f"Check {label} spacing against the three cable exits")
+
+        normal = unit(face)
+        basis = np.column_stack([across, np.cross(normal, across), normal])
+        _, dy, dz = basis.T @ unit(departure)
+        angle = math.degrees(math.atan2(-dy, dz))
+
+        def tube(x, z1, z2, r1, r2):
+            return (md.Manifold.cylinder(z2 - z1, r1, r2, 20)
+                    .translate((0, 0, z1)).rotate((angle, 0, 0)).translate((x, 0, 0)))
+
+        pad = md.Manifold.cylinder(1.7, 4.85, 4.8, 20)
+        guide = (pad.translate((-18, 0, 0)) + pad.translate((18, 0, 0))).hull()
+        for x, r in ((-18, 2.9), (0, 2.45), (18, 2.9)):
+            boss = tube(x, -4, 4.1, r + 2.25, r + 1.4) + tube(x, 3.9, 6.1, r + 1.1, r + 0.85)
+            guide = (guide + boss) - tube(x, -6, 8, r, r + 0.2)
+        mesh = guide.trim_by_plane((0, 0, 1), 0).to_mesh64()
+        vertices = np.round(mesh.vert_properties[:, :3] @ basis.T, 6).tolist()
+        triangles = mesh.tri_verts.ravel().tolist()
+        _assert_single_manifold_shell(label, vertices, triangles)
+        pid = "part-" + label
+        part = _make_faceted_part(pid, label, vertices, triangles, "#a8b8bb", "nylon",
+                                  "Waist harness guide with three angled through-bores")
+        part["category"] = "Harness"
+        doc["items"].append(part)
+
+        zero = xyz([0, 0, 0])
+        transform = dict(translation=xyz((frame @ [*center, 1])[:3]), rotation=mount["rotation"])
+        assembly["instances"].append(dict(id=label, name=label, partId=pid, group=owner["group"],
+                                          transform=transform, exclude_from_bom=False))
+        seat = "Seat" + label
+        mate = dict(id="mate-" + seat, name=seat, type="fasten")
+        join = dict(id="mc-" + seat, name=seat, assemblyId=assembly["id"], kind="clamp",
+                    allowContact=True, allowOverlap=False, maxGapMm=0.15)
+        for key, instance, part_id, pos, axis in (
+            ("a", parent, owner["partId"], xyz(center), normal),
+            ("b", label, pid, zero, -normal),
+        ):
+            cid = mate["id"] + "-" + key
+            assembly["connectors"].append(dict(id=cid, instanceId=instance, position=pos, rotation=zero))
+            mate[key] = dict(instanceId=instance, connectorId=cid)
+            mech["interfaces"].append(dict(id=f"if-{seat}-{key}", name=seat, partId=part_id, kind="clamp",
+                                           role="face", origin=pos, axis=xyz(axis), uAxis=xyz(across)))
+            join[key] = dict(instanceId=instance, interface=seat)
+        assembly["mates"].append(mate)
+        mech["connections"].append(join)
+
+
+def add_realistic_wires(base_doc: dict) -> None:
+    """Add realistic flexing 3D electrical harnesses via PuppyCAD mechanical cable_port/cable specs."""
+    bd = base_doc["items"][0]["data"]
+    asm_id = str(bd.get("id") or "asm-shepherd-150-r34-k85-power")
+    insts = {i["id"]: i for i in bd["instances"]}
+
+    mech = base_doc.setdefault("mechanical", {})
+    rules = mech.setdefault("rules", {})
+    rules.update(checkCables=True, strictCableRouting=True, strictCableSeating=True)
+    rules["cablePortSeatToleranceMm"] = min(0.3, rules.get("cablePortSeatToleranceMm", 0.3))
+    ifaces = mech.setdefault("interfaces", [])
+    conns = mech.setdefault("connections", [])
+    mech.setdefault("jointTypes", [])
+
+    # Drop any previous generated wire entries so re-running is idempotent.
+    existing_wire_cids = {c["id"] for c in conns if str(c.get("id", "")).startswith("mc-wire-")}
+    old_ports = {
+        (insts[c[k]["instanceId"]]["partId"], c[k]["interface"])
+        for c in conns if c.get("id") in existing_wire_cids for k in ("a", "b")
+    }
+    if existing_wire_cids:
+        conns[:] = [c for c in conns if c.get("id") not in existing_wire_cids]
+    # Only retire interfaces owned by those generated connections. Imported
+    # cables, including the rigid camera and speaker leads, keep their datums.
+    ifaces[:] = [q for q in ifaces if (q.get("partId"), q.get("name")) not in old_ports]
+
+    used_if_ids = {q["id"] for q in ifaces if "id" in q}
+    next_if_num = 0
+    for q in ifaces:
+        qid = str(q.get("id", ""))
+        if qid.startswith("if-"):
+            try:
+                next_if_num = max(next_if_num, int(qid[3:]) + 1)
+            except ValueError:
+                pass
+
+    def alloc_if_id() -> str:
+        nonlocal next_if_num
+        while f"if-{next_if_num}" in used_if_ids:
+            next_if_num += 1
+        out = f"if-{next_if_num}"
+        used_if_ids.add(out)
+        next_if_num += 1
+        return out
+
+    def t_inst(iid: str) -> np.ndarray:
+        tr = insts[iid]["transform"]
+        return _t_from(tr["translation"], tr["rotation"])
+
+    t_cache = {iid: t_inst(iid) for iid in insts}
+    ti_cache = {iid: _t_inv(m) for iid, m in t_cache.items()}
+
+    parts = {p["id"]: p for p in base_doc["items"][1:]}
+    solids = {}
+
+    def shape(pid: str) -> dict:
+        return next(n for n in parts[pid]["data"]["cad"]["nodes"] if n["type"] == "faceted")
+
+    _neck_lead_slot(shape(insts["SourceHood"]["partId"]), t_cache["SourceHood"])
+
+    def world_to_local_pt(iid: str, pt_w) -> dict:
+        v = np.array([float(pt_w[0]), float(pt_w[1]), float(pt_w[2]), 1.0], dtype=float)
+        lp = (ti_cache[iid] @ v)[:3]
+        return {"x": round(float(lp[0]), 4), "y": round(float(lp[1]), 4), "z": round(float(lp[2]), 4)}
+
+    def world_to_local_pt_list(iid: str, pt_w) -> list[float]:
+        lp = world_to_local_pt(iid, pt_w)
+        return [lp["x"], lp["y"], lp["z"]]
+
+    def world_to_local_dir(iid: str, dir_w) -> dict:
+        v = np.array([float(dir_w[0]), float(dir_w[1]), float(dir_w[2])], dtype=float)
+        nrm = float(np.linalg.norm(v))
+        if nrm < 1e-9:
+            raise ValueError(f"Zero direction vector on {iid}")
+        v /= nrm
+        ld = ti_cache[iid][:3, :3] @ v
+        ld /= float(np.linalg.norm(ld))
+        return {
+            "x": round(float(ld[0]), 6) if abs(ld[0]) > 1e-9 else 0.0,
+            "y": round(float(ld[1]), 6) if abs(ld[1]) > 1e-9 else 0.0,
+            "z": round(float(ld[2]), 6) if abs(ld[2]) > 1e-9 else 0.0,
+        }
+
+    def ortho_u(axis_w, u_hint=None) -> np.ndarray:
+        a = np.array(axis_w, dtype=float)
+        a /= float(np.linalg.norm(a))
+        if u_hint is not None:
+            u = np.array(u_hint, dtype=float)
+        elif abs(a[2]) < 0.9:
+            u = np.array([0.0, 0.0, 1.0], dtype=float)
+        else:
+            u = np.array([1.0, 0.0, 0.0], dtype=float)
+        u = u - float(np.dot(u, a)) * a
+        un = float(np.linalg.norm(u))
+        if un < 1e-6:
+            alt = np.array([0.0, 1.0, 0.0], dtype=float) if abs(a[1]) < 0.9 else np.array([1.0, 0.0, 0.0], dtype=float)
+            u = alt - float(np.dot(alt, a)) * a
+            un = float(np.linalg.norm(u))
+        return u / un
+
+    def add_port(iid: str, port_name: str, conn_type: str, pt_w, axis_w, u_axis_w) -> None:
+        if iid not in insts:
+            raise RuntimeError(f"Wire port references missing instance {iid!r}")
+        pid = insts[iid]["partId"]
+        origin = world_to_local_pt(iid, pt_w)
+        axis = world_to_local_dir(iid, axis_w)
+        if pid not in solids:
+            solids[pid] = _harness_solid(shape(pid))
+        _check_wire_exit(solids[pid], port_name, origin, axis)
+        ifaces.append({
+            "id": alloc_if_id(),
+            "partId": pid,
+            "name": port_name,
+            "kind": "cable_port",
+            "role": "port",
+            "connectorType": conn_type,
+            "required": False,
+            "origin": origin,
+            "axis": axis,
+            "uAxis": world_to_local_dir(iid, u_axis_w),
+        })
+
+    def estimate_poly_len(pts) -> float:
+        total = 0.0
+        for p0, p1 in zip(pts[:-1], pts[1:]):
+            total += float(np.linalg.norm(np.array(p1, dtype=float) - np.array(p0, dtype=float)))
+        return total
+
+    added_names: list[str] = []
+
+    def add_cable(
+        name: str,
+        conn_type: str,
+        dia_mm: float,
+        color: str,
+        inst_a: str,
+        pt_a,
+        ax_a,
+        inst_b: str,
+        pt_b,
+        ax_b,
+        guides=None,
+        length_mm: float | None = None,
+        min_bend_mm: float | None = None,
+        bend_mm: float | None = None,
+        min_slack_mm: float = 0.0,
+        ribbon: bool = False,
+        u_axis_w=None,
+    ) -> None:
+        port_a = f"wire-{inst_a}-{name}-a"
+        port_b = f"wire-{inst_b}-{name}-b"
+        ua = ortho_u(ax_a, u_axis_w)
+        ub = ortho_u(ax_b, u_axis_w)
+        add_port(inst_a, port_a, conn_type, pt_a, ax_a, ua)
+        add_port(inst_b, port_b, conn_type, pt_b, ax_b, ub)
+
+        g_list = guides or []
+        poly_pts = [pt_a] + [gp[1] for gp in g_list] + [pt_b]
+        poly_len = estimate_poly_len(poly_pts)
+        eff_len = round(float(length_mm if length_mm is not None else max(poly_len * 1.16 + 8.0, poly_len + 12.0)), 2)
+        eff_min_bend = round(float(min_bend_mm if min_bend_mm is not None else max(4.0, dia_mm * 2.0)), 2)
+        eff_bend = round(float(bend_mm if bend_mm is not None else max(10.0, min(32.0, poly_len * 0.25))), 2)
+
+        entry = {
+            "id": f"mc-wire-{name}",
+            "assemblyId": asm_id,
+            "name": name,
+            "kind": "cable",
+            "flex": True,
+            "connectorType": conn_type,
+            "diameterMm": round(float(dia_mm), 2),
+            "minBendRadiusMm": eff_min_bend,
+            "bendMm": eff_bend,
+            "color": color,
+            "minSlackMm": round(float(min_slack_mm), 2),
+            "lengthMm": eff_len,
+            "a": {"instanceId": inst_a, "interface": port_a},
+            "b": {"instanceId": inst_b, "interface": port_b},
+        }
+        if ribbon:
+            entry["ribbon"] = True
+        if g_list:
+            entry["guides"] = [
+                {
+                    "instanceId": gi,
+                    "point": world_to_local_pt_list(gi, gp),
+                    "fixed": bool(gf),
+                }
+                for gi, gp, gf in g_list
+            ]
+        conns.append(entry)
+        added_names.append(name)
+
+    def swap_lr(s: str) -> str:
+        if s.startswith("Left"):
+            return "Right" + s[4:]
+        if s.startswith("Right"):
+            return "Left" + s[5:]
+        return s
+
+    def mir_x(v) -> list[float]:
+        return [-float(v[0]) if float(v[0]) != 0.0 else 0.0, float(v[1]), float(v[2])]
+
+    def add_mirrored_cable(
+        base_name: str,
+        conn_type: str,
+        dia_mm: float,
+        color: str,
+        inst_a: str,
+        pt_a,
+        ax_a,
+        inst_b: str,
+        pt_b,
+        ax_b,
+        guides=None,
+        length_mm: float | None = None,
+        min_bend_mm: float | None = None,
+        bend_mm: float | None = None,
+        min_slack_mm: float = 0.0,
+        ribbon: bool = False,
+        u_axis_w=None,
+    ) -> None:
+        add_cable(
+            f"Left{base_name}", conn_type, dia_mm, color,
+            inst_a, pt_a, ax_a, inst_b, pt_b, ax_b,
+            guides=guides, length_mm=length_mm, min_bend_mm=min_bend_mm,
+            bend_mm=bend_mm, min_slack_mm=min_slack_mm, ribbon=ribbon, u_axis_w=u_axis_w,
+        )
+        r_guides = [(swap_lr(gi), mir_x(gp), gf) for gi, gp, gf in (guides or [])]
+        r_u = mir_x(u_axis_w) if u_axis_w is not None else None
+        add_cable(
+            f"Right{base_name}", conn_type, dia_mm, color,
+            swap_lr(inst_a), mir_x(pt_a), mir_x(ax_a),
+            swap_lr(inst_b), mir_x(pt_b), mir_x(ax_b),
+            guides=r_guides, length_mm=length_mm, min_bend_mm=min_bend_mm,
+            bend_mm=bend_mm, min_slack_mm=min_slack_mm, ribbon=ribbon, u_axis_w=r_u,
+        )
+
+    # Color palette matching power/README.md and a1/README.md
+    C_48V = "#c93832"    # Main 48 V power bus
+    C_12V = "#d68424"    # 12 V logic / GPU aux
+    C_BRK = "#d96226"    # Brake / bleed high-temp silicone
+    C_BLK = "#262c34"    # Braided actuator power harness
+    C_DAT = "#2b6b9e"    # Shielded CAN-FD / USB data
+
+    # Coordinates are surveyed on the installed faceted parts in the neutral
+    # pose (mm). Exit vectors follow the terminal or barrel, not the AABB.
+    # --- A. Torso internal power, compute, GPU, brake & neck looms (18 cables) ---
+    # PowerBoard & ComputeCarrier both ride on ServiceTray (+180 mm Y in Service).
+    add_cable(
+        "Logic12VLink", "JST-GH-4-12V", 3.4, C_12V,
+        "PowerBoard", [36, -5, 1074.8], [0, -1, 0],
+        "ComputeCarrier", [36, -11, 1116.8], [0, -1, 0],
+        length_mm=56.0, min_bend_mm=6.0, bend_mm=13.0,
+    )
+    add_cable(
+        "TrayServicePowerTail", "XT30-SVC", 4.0, C_BLK,
+        "PowerBoard", [28, 73, 1075.6], [0, 0.4, 1],
+        "ServiceTray", [50, 91, 1087], [-1, 0, 0],
+        length_mm=32.0, min_bend_mm=5.0, bend_mm=12.0,
+    )
+    add_cable(
+        "TrayServiceCanTail", "JST-GH-CAN", 2.2, C_DAT,
+        "ComputeCarrier", [-22, 83, 1117.6], [0, 0.4, 1],
+        "ServiceTray", [-50, 91, 1125], [1, 0, 0],
+        length_mm=33.0, min_bend_mm=4.0, bend_mm=11.0, ribbon=True, u_axis_w=[1.0, 0.0, 0.0],
+    )
+    # Fixed chest frame power distribution (stays fixed during Service & GPUExchange).
+    # Both pack leads pass between the rear frame lip and the underside
+    # of the drawer. Retain the guides on the stationary frame in Service.
+    add_cable(
+        "PackToFuseBus", "XT60-48V", 5.0, C_48V,
+        "PackMate", [-32, 94, 1054], [-0.65, 0, 1],
+        "FuseBlock", [-82, 74, 1122], [0, 1, -0.3],
+        guides=[
+            ("ChestFrame", [-47, 94, 1063], True),
+            ("ChestFrame", [-65, 88, 1063], True),
+            ("ChestFrame", [-76, 80, 1071], True),
+            ("ChestFrame", [-82, 84, 1107], True),
+        ],
+        length_mm=111.0, min_bend_mm=7.5, bend_mm=16.0,
+    )
+    add_cable(
+        "FuseToControlBus", "RING-M4-48V", 4.6, C_48V,
+        "FuseBlock", [-98, 44, 1123], [-1, 0, 0],
+        "ControlBlock", [-98, 44, 1150], [-1, 0, 0],
+        length_mm=38.0, min_bend_mm=6.0, bend_mm=9.0,
+    )
+    add_cable(
+        "ControlToC1Feed", "XT60-48V", 4.6, C_48V,
+        "ControlBlock", [-76, 12, 1169], [0, 0, 1],
+        "C1", [-41, 12, 1183.9], [0, 0, -1],
+        length_mm=42.0, min_bend_mm=5.0, bend_mm=18.0,
+    )
+    add_cable(
+        "C1ToSupply48V", "XT30-48V", 4.4, C_48V,
+        "C1", [-15, -12, 1183.9], [0, -0.4, -1],
+        "SupplyPCB", [-15, 0, 1147.6], [0, -1, 0.5],
+        length_mm=41.0, min_bend_mm=8.0, bend_mm=14.0,
+    )
+    add_cable(
+        "SupplyToGPU8Pin", "PCIe-8PIN", 4.6, "#242a32",
+        "SupplyPCB", [23, 0, 1147.6], [0, -0.60971, 0.79262],
+        "GPU8PinPlug", [55, -34, 1210], [0, 1, 0],
+        guides=[
+            ("ChestFrame", [29, -10, 1157], True),
+            ("ChestFrame", [74, -9, 1177], True),
+            ("ChestFrame", [74, -9, 1201], True),
+        ],
+        length_mm=124.9, min_bend_mm=5.0, bend_mm=12.0,
+    )
+    # GPU dock tray bridges (all mounted on stationary BridgeTray).
+    add_cable(
+        "GPUModulePowerBridge", "PCIe-AUX", 3.8, C_12V,
+        "DockPowerPort", [68, -39, 1082], [1, 0, 0],
+        "GPUCard", [78, -33, 1095], [0, 0, -1],
+        length_mm=22.0, min_bend_mm=3.5, bend_mm=6.0,
+    )
+    add_cable(
+        "GPUModuleDataBridge", "USB4-DOCK", 2.8, C_DAT,
+        "DockUSBPort", [-66, -42, 1081.5], [-1, 0, 0],
+        "GPUCard", [-78, -34, 1095], [0, 0, -1],
+        length_mm=24.0, min_bend_mm=3.5, bend_mm=6.0,
+    )
+    add_cable(
+        "C1ToBleedBank", "SIL-BRAKE", 3.8, C_BRK,
+        "C1", [28, 60, 1184.7], [1, 0, 0],
+        "BleedBank", [75, 60, 1159], [-0.5, 0, 1],
+        length_mm=57.0, min_bend_mm=6.0, bend_mm=14.0,
+    )
+    add_cable(
+        "PackToR1Link", "XT60-48V", 4.8, C_48V,
+        "PackMate", [15, 96, 1054], [0.65, 0, 1],
+        "R1", [46, 55, 1019.1], [0, 0, 1],
+        guides=[
+            ("ChestFrame", [35, 92, 1063], True),
+            ("ChestFrame", [43, 80, 1062], True),
+            ("ChestFrame", [46, 69, 1052], True),
+        ],
+        length_mm=89.7, min_bend_mm=4.0, bend_mm=14.0,
+    )
+    add_cable(
+        "R1ToRD1Dump", "SIL-BRAKE", 4.2, C_BRK,
+        "R1", [-58, 20, 1019.1], [0, 0, 1],
+        "RD1", [-43.75, 20, 1047], [-1, 0, 0],
+        length_mm=38.0, min_bend_mm=5.0, bend_mm=14.0,
+    )
+    add_cable(
+        "R1ToRD2Dump", "SIL-BRAKE", 4.2, C_BRK,
+        "R1", [58, 20, 1019.1], [0, 0, 1],
+        "RD2", [43.75, 20, 1047], [1, 0, 0],
+        length_mm=38.0, min_bend_mm=5.0, bend_mm=14.0,
+    )
+    add_cable(
+        "ChestToIMURibbon", "JST-SH-I2C", 2.0, C_DAT,
+        "C1", [0, 14, 1185.5], [0, 0, 1],
+        "IMUHeader", [0, 7.5, 1217], [0, 0, -1],
+        length_mm=36.0, min_bend_mm=4.0, bend_mm=10.0, ribbon=True, u_axis_w=[1.0, 0.0, 0.0],
+    )
+    add_cable(
+        "C1ToNeckN1Power", "XT30-NECK", 3.2, C_48V,
+        "C1", [17, 68, 1185.5], [0, 0, 1],
+        "ChestFrame", [17, 68, 1237], [0, 0, -1],
+        length_mm=54.0, min_bend_mm=5.0, bend_mm=12.0,
+    )
+    add_cable(
+        "C1ToNeckN1Data", "JST-GH-CAN", 2.8, C_DAT,
+        "C1", [-6, 68, 1185.5], [0, 0, 1],
+        "ChestFrame", [-6, 68, 1237], [0, 0, -1],
+        length_mm=54.0, min_bend_mm=5.0, bend_mm=12.0,
+    )
+    add_cable(
+        "NeckN1ToNeckYaw", "QDD-60-PWR", 3.0, C_BLK,
+        "NeckN1", [16, 49, 1247.6], [0, -1, 0.8],
+        "NeckYawShell", [15.43585, 25.68957, 1258], [0.45515, 0.68116, -0.57346],
+        length_mm=26.0, min_bend_mm=3.0, bend_mm=12.0,
+    )
+
+    # --- B. Waist spine umbilical (ChestFrame <-> Pelvis, 3 cables) ---
+    # The underside ends at z=995 here, above the center collar. Use a
+    # common line of exits across the curved rear of the pelvis. Keep the
+    # three bows parallel, with room for waist yaw and the guard.
+    add_cable(
+        "SpinePowerLeft", "XT30-BUS", 4.4, C_BLK,
+        "ChestFrame", [18, 71, 995], [0, 0.4, -1],
+        "Pelvis", [18, 66.75, 888], [0, 1, 1],
+        length_mm=113.0, min_bend_mm=8.0, bend_mm=25.0,
+    )
+    add_cable(
+        "SpinePowerRight", "XT30-BUS", 4.4, C_BLK,
+        "ChestFrame", [-18, 71, 995], [0, 0.4, -1],
+        "Pelvis", [-18, 66.75, 888], [0, 1, 1],
+        length_mm=113.0, min_bend_mm=8.0, bend_mm=25.0,
+    )
+    add_cable(
+        "SpineCanRibbon", "JST-GH-CAN", 2.4, C_DAT,
+        "ChestFrame", [0, 71, 995], [0, 0.4, -1],
+        "Pelvis", [0, 66.75, 888], [0, 1, 1],
+        length_mm=113.0, min_bend_mm=6.0, bend_mm=25.0, ribbon=True, u_axis_w=[1.0, 0.0, 0.0],
+    )
+
+    # --- C. Mirrored left & right arm-to-hand harnesses (8 pairs = 16 cables) ---
+    add_mirrored_cable(
+        "ArmTrunk", "QDD-85-PWR", 4.2, C_BLK,
+        "ChestFrame", [125, 48, 1142], [1, 0.3, 0],
+        "LeftShoulderPitchShell", [143, 42.5, 1166], [0, 0.99786, -0.0654],
+        length_mm=45.0, min_bend_mm=6.0, bend_mm=17.0,
+    )
+    add_mirrored_cable(
+        "ShoulderFlex", "QDD-85-PWR", 4.0, C_BLK,
+        "LeftShoulderPitchShell", [155, 38.77245, 1183.26261], [0, 0.89687, 0.44229],
+        "LeftShoulderRollShell", [224.0217, 18, 1204.13388], [-0.44229, 0, 0.89687],
+        length_mm=145.0, min_bend_mm=3.5, bend_mm=35.0,
+    )
+    add_mirrored_cable(
+        "UpperArmFlex", "QDD-60-PWR", 3.8, C_BLK,
+        "LeftShoulderRollShell", [273.49491, 14, 1138.73353], [0.64469, 0.5145, -0.56539],
+        "LeftUpperArmYawShell", [266.54773, 14.74999, 1077], [0.63483, 0.31307, -0.70639],
+        length_mm=96.0, min_bend_mm=8.0, bend_mm=31.0,
+    )
+    add_mirrored_cable(
+        "UpperArmRun", "QDD-85-PWR", 3.8, C_BLK,
+        "LeftUpperArmYawShell", [230.75892, -28.13713, 1066], [-0.24492, -0.7215, -0.64765],
+        "LeftElbowPitchShell", [230, -24.3306, 936.7477], [0, -0.55557, 0.83147],
+        length_mm=155.0, min_bend_mm=8.0, bend_mm=29.0,
+    )
+    add_mirrored_cable(
+        "ElbowFlex", "QDD-60-PWR", 3.6, C_BLK,
+        "LeftElbowPitchShell", [230, 21.25001, 865.19391], [0, 0.55557, -0.83147],
+        "LeftWristRollShell", [235.80047, 29.48798, 754], [-0.16356, 0.82234, 0.54499],
+        length_mm=180.0, min_bend_mm=4.5, bend_mm=18.0,
+    )
+    add_mirrored_cable(
+        "WristRollFlex", "QDD-60-PWR", 3.0, C_BLK,
+        "LeftWristRollShell", [238.39031, 29.82892, 745], [-0.05484, 0.83665, -0.54499],
+        "LeftWristPitchShell", [253, 26.44407, 674.06056], [0, 0.63459, 0.77285],
+        length_mm=80.0, min_bend_mm=4.5, bend_mm=29.0,
+    )
+    add_mirrored_cable(
+        "HandPower", "JST-GH-PWR", 2.6, C_BLK,
+        "LeftWristPitchShell", [253, 22.24851, 639.96735], [-0.41037, 0.68562, -0.60127],
+        "LeftHand_PalmFOC", [238.84, 18, 599], [-1, 0, 0],
+        length_mm=75.0, min_bend_mm=5.0, bend_mm=22.0,
+    )
+    add_mirrored_cable(
+        "HandCanRibbon", "JST-GH-CAN", 2.0, C_DAT,
+        "LeftWristPitchShell", [244, 29.48798, 654.80047], [-0.41036, 0.8944, -0.17789],
+        "LeftHand_PalmFOC", [238.84, 28, 599], [-1, 0, 0],
+        length_mm=90.0, min_bend_mm=5.0, bend_mm=22.0, ribbon=True, u_axis_w=[1.0, 0.0, 0.0],
+    )
+
+    # --- D. Mirrored left & right leg-to-ankle harnesses (7 pairs = 14 cables) ---
+    # Use the exposed rim below the pelvis skin. The nominal rear center of
+    # the hip motor sits behind a solid panel. The pitch jumpers must move
+    # freely as the yoke turns through the full squat.
+    add_mirrored_cable(
+        "PelvisHipBus", "QDD-120-PWR", 4.6, C_BLK,
+        "Pelvis", [45, 68.2, 856], [0.25, 1, 0],
+        "LeftHipPitchShell", [53, 53.85007, 824], [0, 1, -0.7],
+        length_mm=57.0, min_bend_mm=6.5, bend_mm=14.0,
+    )
+    add_mirrored_cable(
+        "HipPitchFlex", "QDD-85-PWR", 4.4, C_BLK,
+        "LeftHipPitchShell", [53, 42.19389, 804], [0, 0.75184, -0.65934],
+        "LeftHipRollShell", [135, 16, 796.43446], [0.05483, 0.54497, 0.83666],
+        length_mm=188.0, min_bend_mm=4.5, bend_mm=28.0,
+    )
+    add_mirrored_cable(
+        "HipRollFlex", "QDD-85-PWR", 4.4, C_BLK,
+        "LeftHipRollShell", [172.40881, 15, 736], [0.89687, 0, -0.44229],
+        "LeftHipYawShell", [176.5, 0, 602], [0.99786, 0.0654, 0],
+        length_mm=158.0, min_bend_mm=9.0, bend_mm=40.0,
+    )
+    add_mirrored_cable(
+        "ThighRun", "QDD-85-PWR", 4.4, C_BLK,
+        "LeftHipYawShell", [175.25068, -10, 588], [0.98078, -0.1951, 0],
+        "LeftKneePitchShell", [141, -9, 440.85681], [0, -0.89687, 0.44229],
+        length_mm=190.0, min_bend_mm=9.0, bend_mm=19.0,
+    )
+    add_mirrored_cable(
+        "ThighCan", "JST-GH-CAN", 2.4, C_DAT,
+        "LeftHipYawShell", [174.37284, 13, 588], [0.73943, 0.25099, -0.6247],
+        "LeftKneePitchShell", [151, 40, 460.08005], [0.42887, 0.13816, 0.89274],
+        length_mm=159.0, min_bend_mm=6.0, bend_mm=19.0,
+    )
+    # The lateral face is behind the thigh plate. Leave the rear rim and
+    # approach the top of the upper ankle drive to clear the folded thigh.
+    add_mirrored_cable(
+        "KneeFlex", "QDD-60-PWR", 4.0, C_BLK,
+        "LeftKneePitchShell", [150, 70.5, 420], [0, 0.99786, 0.0654],
+        "LeftAnkleUpperDriveShell", [124, 35.00002, 325.98079], [0.54499, 0.46582, 0.69713],
+        length_mm=132.0, min_bend_mm=5.0, bend_mm=18.0,
+    )
+    add_mirrored_cable(
+        "AnkleLink", "QDD-60-PWR", 3.4, C_BLK,
+        "LeftAnkleUpperDriveShell", [124, 48.21897, 290], [0, 0.93478, -0.35522],
+        "LeftAnkleLowerDriveShell", [144, 48.21897, 232], [0, 0.93478, 0.35522],
+        length_mm=70.0, min_bend_mm=6.0, bend_mm=16.0,
+    )
+
+    print(f"  Added realistic flex wires: {len(added_names)} cables ({len(conns)} total mechanical connections)")
 
 
 def build_hand_demo_clip(hand_doc: dict, hand_mate_maps: dict[str, dict[str, str]]) -> dict:
@@ -1706,10 +2387,9 @@ def build_hand_demo_clip(hand_doc: dict, hand_mate_maps: dict[str, dict[str, str
         for cname, t0, t1, t2, t3 in schedule:
             kfs = clip_map[cname].get(orig_mid)
             if kfs:
-                keep_idxs = {i for i in range(0, len(kfs), 2)} | {0, len(kfs) - 1}
-                for i, kf in enumerate(kfs):
-                    if i not in keep_idxs and int(round(float(kf["t"]))) not in (1000, 1400):
-                        continue
+                # The rods follow a four-bar linkage. Skipping a saved pose
+                # interpolates a straight chord through the finger at mid-grip.
+                for kf in kfs:
                     tn = map_time(float(kf["t"]), t0, t1, t2, t3)
                     if tn not in pts_raw or tn in (t0, t3):
                         pts_raw[tn] = kf
@@ -1734,10 +2414,21 @@ def build_hand_demo_clip(hand_doc: dict, hand_mate_maps: dict[str, dict[str, str
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--ir-out", type=pathlib.Path, default=None, help="Export canonical text IR instead of OUT_PCAD")
+    outputs = ap.add_mutually_exclusive_group()
+    outputs.add_argument("--ir-out", type=pathlib.Path, help="Export canonical text IR instead of a packed project")
+    outputs.add_argument("--out", type=pathlib.Path, default=OUT_PCAD, help="Destination for the packed project")
     ap.add_argument("--asm-name", default="Shepherd-150-Full-Viz", help="Root assembly display name")
     ap.add_argument("--requirements-out", type=pathlib.Path, default=None, help="Optional present-rule requirements JSON path")
     args = ap.parse_args()
+
+    # The full-view preset may call this script from the system Python.
+    # Reuse the existing Shepherd environment for its geometry kernel.
+    if importlib.util.find_spec("manifold3d") is None:
+        env = pathlib.Path("workdir/shepherd-150/.venv").resolve()
+        python = env / "bin/python"
+        if python.is_file() and pathlib.Path(sys.prefix).resolve() != env:
+            return subprocess.call([str(python), __file__, *sys.argv[1:]])
+        sys.exit("Install designs/shepherd/requirements.txt in the Shepherd Python environment")
 
     base_src = BASE_PCAD if BASE_PCAD.is_file() else BASE_PCAD_IR
     for p in (PUPPYCAD_BIN, base_src, DEEP_CONCEPT_IR, A1_IR, POWER_DETAIL_IR, HAND_OPT12_IR):
@@ -1801,9 +2492,12 @@ def main() -> int:
         bd,
         downsample_clip(retimed_step, 5, "Walk", "anim-walk", [2000]),
     )
-    _ensure_passive_home_servos(bd)
+    # Passive ankle axes already have home frames and motion tracks.
+    # Recording them as servos would also require real torque couplings.
     hand_mate_maps = integrate_optimal12_hands(base_doc, hand_doc)
     add_missing_bolts(base_doc)
+    add_realistic_wires(base_doc)
+    _add_waist_guides(base_doc)
     mate_ids = {m["id"] for m in bd["mates"]}
     hand_demo = build_hand_demo_clip(hand_doc, hand_mate_maps)
 
@@ -1827,9 +2521,9 @@ def main() -> int:
             subprocess.run([str(PUPPYCAD_BIN), "--ir", str(tmp_json), str(args.ir_out)], check=True)
             out_path = args.ir_out
         else:
-            OUT_PCAD.parent.mkdir(parents=True, exist_ok=True)
-            subprocess.run([str(PUPPYCAD_BIN), "--pack", str(tmp_json), str(OUT_PCAD)], check=True)
-            out_path = OUT_PCAD
+            out_path = args.out
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run([str(PUPPYCAD_BIN), "--pack", str(tmp_json), str(out_path)], check=True)
     finally:
         tmp_json.unlink(missing_ok=True)
 

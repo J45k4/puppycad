@@ -1,6 +1,8 @@
 // Exercise the installed CLI, using the same two 5 mm solids that used to
 // pass a 100 mm sweep by jumping over a stop between sampled positions.
 import "support/slider.flex";
+import "cad/project.flex";
+import "../src/sweep-poses.flex";
 
 fn before_all() {return tc_setup();}
 fn after_all() {return tc_cleanup();}
@@ -122,6 +124,86 @@ fn geo_arm_stop() {
     j_add(j_get(data,"instances"),0,tc_json("{\"name\":\"Post\",\"id\":\"post1\",\"partId\":\"post\"}"));
     ground_link(data,"post1","{\"x\":-22,\"y\":37,\"z\":15}");
     return doc;
+}
+
+// A separate passive pivot supports the post. Its solved location comes
+// from the grounded pivot rather than the post's default transform.
+fn geo_free_post() {
+    let doc=geo_arm_stop();let data=tc_data(doc);
+    cg_j_text(data,"meshBudget","xl");
+    cg_j_set(tc_row(data,"mates",3),"type",j_text("revolute"));
+    return doc;
+}
+
+fn test_clip_with_parked_passive_branch_still_detects_between_sample_contact() {
+    let doc=geo_free_post();let data=tc_data(doc);
+    tc_set(data,"animations",tc_json("[{\"name\":\"Turn\",\"id\":\"turn\",\"durationMs\":1000,\"tracks\":[{\"mateId\":\"mate-elbow\",\"easing\":\"linear\",\"keyframes\":[{\"t\":0,\"angle\":0},{\"t\":1000,\"angle\":90}]}]}]"));
+    let rep=geo_report(doc,"--animation Turn --samples 2");
+    tc_fields(rep,"{\"collisionCount\":1,\"sweepSamples\":2,\"sweepComplete\":true}");
+    tc_fields(geo_issue(rep,"mesh_collision"),"{\"instanceA\":\"Forearm\",\"instanceB\":\"Post\",\"betweenSamples\":true}");
+    return 0;
+}
+
+fn test_parked_branch_retains_the_solved_pose_and_propagates_the_drive() {
+    cg_begin();
+    let data=tc_data(geo_free_post());let initial=pc_assembly_poses(data);
+    ft_require(initial,"parked initial assembly");
+    let frame=tc_copy(data);tc_set(frame,"actuators/0/homeDeg",j_number(75));
+    let rows=puppy_sweep_parked(frame,initial,0);ft_require(rows,"independent branch can stay at rest");
+    let post=load64(ca_find(initial,"post1")+24);
+    ft_ok(puppy_motion_pose_eq(load64(ca_find(rows,"post1")+24),post),"post retains the solved pose");
+    ft_ok(!puppy_motion_pose_eq(load64(ca_find(rows,"arm-2")+24),load64(ca_find(initial,"arm-2")+24)),"drive moves");
+    let plain=tc_data(grounded_arm());tc_set(plain,"actuators/0/homeDeg",j_number(75));
+    let forward=pc_assembly_poses(plain);ft_require(forward,"standalone arm solves");
+    ft_ok(puppy_motion_pose_eq(load64(ca_find(rows,"arm-2")+24),load64(ca_find(forward,"arm-2")+24)),"same as isolated driven arm");
+    ft_ok(!puppy_sweep_parked(frame,initial,tc_json("{\"world-post1\":1}")),"edited parent connector requires full solve");
+    ft_ok(!puppy_sweep_parked(frame,initial,tc_json("{\"anchor-post1\":1}")),"edited child connector requires full solve");
+    ft_ok(!puppy_sweep_parked(plain,forward,0),"ordinary driven assemblies use the existing solver");
+    return 0;
+}
+
+fn test_passive_pivot_on_a_moving_parent_requires_full_solve() {
+    cg_begin();
+    let data=tc_data(geo_free_post());
+    tc_set(data,"connectors/6/instanceId",j_text("arm-2"));
+    tc_set(data,"mates/3/a/instanceId",j_text("arm-2"));
+    let initial=pc_assembly_poses(data);ft_require(initial,"passive tool on forearm");
+    let frame=tc_copy(data);tc_set(frame,"actuators/0/homeDeg",j_number(75));
+    ft_ok(!puppy_sweep_parked(frame,initial,0),"passive pivot cannot stay at its original world position");
+    ft_ok(!cg_error,"full solver remains available");
+    let solved=pc_assembly_poses(frame);ft_require(solved,"full solve follows moving pivot");
+    ft_ok(!puppy_motion_pose_eq(load64(ca_find(solved,"post1")+24),load64(ca_find(initial,"post1")+24)),"passive tool moved");
+    return 0;
+}
+
+fn test_parked_branch_rejects_an_unresolved_drive_or_a_conflicting_loop() {
+    cg_begin();
+    let data=tc_data(geo_free_post());
+    // Turn the grounded base into a passive pivot, so the driven forearm
+    // has no grounded parent. Leave the post as the fixed first instance.
+    let instances=j_array();j_add(instances,0,tc_copy(tc_row(data,"instances",3)));
+    let i=0;
+    while i<3 {j_add(instances,0,tc_copy(tc_row(data,"instances",i)));i=i+1;}
+    tc_set(data,"instances",instances);
+    tc_set(data,"mates/2/type",j_text("revolute"));
+    tc_set(data,"mates/3/type",j_text("fasten"));
+    let initial=pc_assembly_poses(data);ft_require(initial,"arm solves from the saved poses");
+    ft_ok(!puppy_sweep_parked(data,initial,0),"a drive below a passive hinge requires the free-mate solver");
+    ft_ok(!cg_error,"declining to reuse a pose leaves no error");
+
+    data=tc_data(geo_free_post());
+    tc_set(data,"actuators/0/homeDeg",j_number(0));
+    ground_link(data,"arm-2","{\"x\":0,\"y\":30,\"z\":15}");
+    // Match the driven placement exactly before commanding the conflict.
+    let plain=tc_data(grounded_arm());tc_set(plain,"actuators/0/homeDeg",j_number(0));
+    let pose=load64(ca_find(pc_assembly_poses(plain),"arm-2")+24);
+    tc_set(data,"connectors/8/position",pc_pose_json(load64(pose+72),load64(pose+80),load64(pose+88)));
+    initial=pc_assembly_poses(data);ft_require(initial,"closed loop at zero degrees");
+    let frame=tc_copy(data);tc_set(frame,"actuators/0/homeDeg",j_number(65));
+    ft_ok(!puppy_sweep_parked(frame,initial,0),"conflicting drive cannot use the parked path");
+    ft_ok(!cg_error,"let the general solver decide the conflict");
+    ft_ok(!pc_assembly_poses(frame) && cg_error,"general solver rejects the impossible command");
+    return 0;
 }
 
 fn test_rotating_path_and_unchanged_full_turn_endpoint() {

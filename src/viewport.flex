@@ -54,6 +54,7 @@ global puppy_custom_bg_g=29;
 global puppy_custom_bg_b=33;
 global puppy_embed_picked_name=0;
 global puppy_web_str_buf=0;
+global puppy_web_stage=0;
 global puppy_vis_mask=0;
 global puppy_vis_mask_n=0;
 global puppy_vis_ranges=0;
@@ -169,7 +170,6 @@ fn puppy_upload(project,mesh) {
     puppy_frame_bounds(low,high);
     let style=puppy_catalog_styles(project,parts);
     puppy_hover_cache_mesh(style,mesh,isolated);
-    if !puppy_cables_upload(project) {return 0;}
     let triangles=j_integer(mesh,"triangles");
     let bytes=triangles*84;let data=0;let at=0;let corner=0;
     if bytes>=16777216 {
@@ -257,6 +257,8 @@ fn puppy_upload(project,mesh) {
         }
     }
     puppy_explode_scale=0;puppy_gpu_xform_active=0;
+    let cmk=m_mark();let cok=puppy_cables_upload(project);m_reset(cmk);
+    if !cok {return 0;}
     puppy_sec3d_mark_dirty();puppy_tree_dirty=1;return 1;
 }
 

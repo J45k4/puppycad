@@ -863,7 +863,7 @@ fn puppy_hover_cache_mesh(styles,mesh,isolated) {
     if !total {return 1;}
     // Keep both bounds in sync with the XL assembly budget. Allocate only
     // the vertices and triangles present in the current document.
-    let cap=total;if cap>262144 {cap=262144;}
+    let cap=total;if cap>524288 {cap=524288;}
     let bytes=cap*24;let buf=alloc(bytes);if buf<=0 {return 0;}
     let p=pc_first(vlist);let i=0;let count=0;
     while p && count<cap {
@@ -883,7 +883,7 @@ fn puppy_hover_cache_mesh(styles,mesh,isolated) {
     puppy_hover_vert_corner=cbuf;puppy_hover_vert_corner_bytes=cbytes;
     let total_tris=j_integer(mesh,"triangles");if !total_tris {return 1;}
     // Cover the complete XL mesh, including its last occurrence.
-    let tcap=total_tris;if tcap>524288 {tcap=524288;}
+    let tcap=total_tris;if tcap>1048576 {tcap=1048576;}
     let tbytes=tcap*72;let tbuf=alloc(tbytes);if tbuf<=0 {return 1;}
     let nbytes=tcap*36;let nbuf=alloc(nbytes);
     if nbuf<=0 {syscall(11,tbuf,tbytes,0,0,0,0);return 1;}
@@ -1059,7 +1059,7 @@ fn puppy_hover_cache_mesh(styles,mesh,isolated) {
                 }
             }
         }
-        if sharp && ((t0>=vis_first && t0<vis_end) || (t1>=vis_first && t1<vis_end)) {
+        if !puppy_embed_mode && sharp && ((t0>=vis_first && t0<vis_end) || (t1>=vis_first && t1<vis_end)) {
             let dir=cg_normal(cg_sub(buf+b*24,buf+a*24));
             if dir {
                 puppy_hover_sharp_dir_add(sdeg,sdir0,sdir1,a,dir,1);
@@ -1073,25 +1073,27 @@ fn puppy_hover_cache_mesh(styles,mesh,isolated) {
         i=i+1;
     }
     // Mark only genuine CAD corner vertices (excluding internal smooth/rim tessellation points).
-    let ccnt=0;
-    i=0;while i<count {
-        let deg=load64(sdeg+i*8);let flag=0;
-        if deg==1 || deg>=3 {flag=1;}
-        else if deg==2 {
-            if cg_dot(sdir0+i*24,sdir1+i*24)> -906307787 {flag=1;}
-        }
-        store8(cbuf+i,flag);
-        if flag {ccnt=ccnt+1;}
-        i=i+1;
-    }
-    if ccnt>0 {
-        let corbytes=ccnt*8;let corbuf=alloc(corbytes);
-        if corbuf>0 {
-            let co=0;i=0;while i<count {
-                if load8(cbuf+i) {store64(corbuf+co*8,i);co=co+1;}
-                i=i+1;
+    if !puppy_embed_mode {
+        let ccnt=0;
+        i=0;while i<count {
+            let deg=load64(sdeg+i*8);let flag=0;
+            if deg==1 || deg>=3 {flag=1;}
+            else if deg==2 {
+                if cg_dot(sdir0+i*24,sdir1+i*24)> -906307787 {flag=1;}
             }
-            puppy_hover_corners=corbuf;puppy_hover_corner_count=co;puppy_hover_corner_bytes=corbytes;
+            store8(cbuf+i,flag);
+            if flag {ccnt=ccnt+1;}
+            i=i+1;
+        }
+        if ccnt>0 {
+            let corbytes=ccnt*8;let corbuf=alloc(corbytes);
+            if corbuf>0 {
+                let co=0;i=0;while i<count {
+                    if load8(cbuf+i) {store64(corbuf+co*8,i);co=co+1;}
+                    i=i+1;
+                }
+                puppy_hover_corners=corbuf;puppy_hover_corner_count=co;puppy_hover_corner_bytes=corbytes;
+            }
         }
     }
     // Accumulate smooth per-(vertex, smooth-group) normals for curved surface shading.
@@ -1153,7 +1155,8 @@ fn puppy_hover_cache_mesh(styles,mesh,isolated) {
     puppy_hover_tris=tbuf;puppy_hover_tri_count=tcount;puppy_hover_tri_bytes=tbytes;
     puppy_hover_tri_norms=nbuf;puppy_hover_tri_norms_bytes=nbytes;puppy_hover_raw_tri_count=raw_idx;
     puppy_hover_vis_first=vis_first;puppy_hover_vis_end=vis_end;
-    let ok=puppy_hover_cache_cad_edges(buf,count,tbuf,edges,ecount,vis_first,vis_end);
+    let ok=1;
+    if !puppy_embed_mode {ok=puppy_hover_cache_cad_edges(buf,count,tbuf,edges,ecount,vis_first,vis_end);}
     syscall(11,edges,edge_bytes,0,0,0,0);
     return ok;
 }

@@ -525,6 +525,14 @@ fn puppy_gpu_xf_eq(a,b) {
     return load64(a)==load64(b) && load64(a+8)==load64(b+8) && load64(a+16)==load64(b+16) && load64(a+24)==load64(b+24);
 }
 
+fn puppy_motion_isqrt(n) {
+    if n<=0 {return 0;}
+    let x=1<<((render_bits(n)>>1)+1);
+    let y=(x+n/x)>>1;
+    while y<x {x=y;y=(x+n/x)>>1;}
+    return x;
+}
+
 fn puppy_gpu_pack_delta(out32,delta) {
     gui__zero(out32,32);
     if puppy_motion_is_ident_pose(delta) {return 0;}
@@ -532,75 +540,79 @@ fn puppy_gpu_pack_delta(out32,delta) {
     let d10=load64(delta+24);let d11=load64(delta+32);let d12=load64(delta+40);
     let d20=load64(delta+48);let d21=load64(delta+56);let d22=load64(delta+64);
     let dtx=load64(delta+72);let dty=load64(delta+80);let dtz=load64(delta+88);
-    let s1e9=f64_from_i64(1000000000);
-    let tx=f64_div(f64_from_i64(dtx),s1e9);
-    let ty=f64_div(f64_from_i64(dty),s1e9);
-    let tz=f64_div(f64_from_i64(dtz),s1e9);
+    let tx=render_f32(dtx,1000000000);
+    let ty=render_f32(dty,1000000000);
+    let tz=render_f32(dtz,1000000000);
     let is_trans=(cg_abs(d00-1000000)<=2 && cg_abs(d11-1000000)<=2 && cg_abs(d22-1000000)<=2
         && cg_abs(d01)<=2 && cg_abs(d02)<=2 && cg_abs(d10)<=2 && cg_abs(d12)<=2
         && cg_abs(d20)<=2 && cg_abs(d21)<=2);
     if is_trans {
         bytes_store32(out32,2);
-        bytes_store32(out32+20,gpu_f32_pack(tx));
-        bytes_store32(out32+24,gpu_f32_pack(ty));
-        bytes_store32(out32+28,gpu_f32_pack(tz));
+        bytes_store32(out32+20,tx);
+        bytes_store32(out32+24,ty);
+        bytes_store32(out32+28,tz);
         return 2;
     }
-    let s1e6=f64_from_i64(1000000);
-    let r00=f64_div(f64_from_i64(d00),s1e6);
-    let r01=f64_div(f64_from_i64(d01),s1e6);
-    let r02=f64_div(f64_from_i64(d02),s1e6);
-    let r10=f64_div(f64_from_i64(d10),s1e6);
-    let r11=f64_div(f64_from_i64(d11),s1e6);
-    let r12=f64_div(f64_from_i64(d12),s1e6);
-    let r20=f64_div(f64_from_i64(d20),s1e6);
-    let r21=f64_div(f64_from_i64(d21),s1e6);
-    let r22=f64_div(f64_from_i64(d22),s1e6);
-    let one=f64_from_i64(1);
-    let two=f64_from_i64(2);
-    let quarter=f64_div(one,f64_from_i64(4));
-    let tr=f64_add(f64_add(r00,r11),r22);
+    let tr=d00+d11+d22;
     let qx=0;let qy=0;let qz=0;let qw=0;
-    if f64_gt(tr,f64_from_i64(0)) {
-        let s=f64_mul(f64_sqrt(f64_add(tr,one)),two);
-        qw=f64_mul(quarter,s);
-        qx=f64_div(f64_sub(r21,r12),s);
-        qy=f64_div(f64_sub(r02,r20),s);
-        qz=f64_div(f64_sub(r10,r01),s);
-    }else if f64_gt(r00,r11) && f64_gt(r00,r22) {
-        let s=f64_mul(f64_sqrt(f64_add(f64_sub(f64_sub(one,r11),r22),r00)),two);
-        qw=f64_div(f64_sub(r21,r12),s);
-        qx=f64_mul(quarter,s);
-        qy=f64_div(f64_add(r01,r10),s);
-        qz=f64_div(f64_add(r02,r20),s);
-    }else if f64_gt(r11,r22) {
-        let s=f64_mul(f64_sqrt(f64_add(f64_sub(f64_sub(one,r00),r22),r11)),two);
-        qw=f64_div(f64_sub(r02,r20),s);
-        qx=f64_div(f64_add(r01,r10),s);
-        qy=f64_mul(quarter,s);
-        qz=f64_div(f64_add(r12,r21),s);
+    if tr>0 {
+        let r=puppy_motion_isqrt((1000000+tr)*10000000000);
+        let s=r*2;
+        if s>0 {
+            qw=r/2;
+            qx=((d21-d12)*10000000000)/s;
+            qy=((d02-d20)*10000000000)/s;
+            qz=((d10-d01)*10000000000)/s;
+        }
+    }else if d00>d11 && d00>d22 {
+        let m=1000000+d00-d11-d22;if m<1 {m=1;}
+        let r=puppy_motion_isqrt(m*10000000000);
+        let s=r*2;
+        if s>0 {
+            qw=((d21-d12)*10000000000)/s;
+            qx=r/2;
+            qy=((d01+d10)*10000000000)/s;
+            qz=((d02+d20)*10000000000)/s;
+        }
+    }else if d11>d22 {
+        let m=1000000+d11-d00-d22;if m<1 {m=1;}
+        let r=puppy_motion_isqrt(m*10000000000);
+        let s=r*2;
+        if s>0 {
+            qw=((d02-d20)*10000000000)/s;
+            qx=((d01+d10)*10000000000)/s;
+            qy=r/2;
+            qz=((d12+d21)*10000000000)/s;
+        }
     }else {
-        let s=f64_mul(f64_sqrt(f64_add(f64_sub(f64_sub(one,r00),r11),r22)),two);
-        qw=f64_div(f64_sub(r10,r01),s);
-        qx=f64_div(f64_add(r02,r20),s);
-        qy=f64_div(f64_add(r12,r21),s);
-        qz=f64_mul(quarter,s);
+        let m=1000000+d22-d00-d11;if m<1 {m=1;}
+        let r=puppy_motion_isqrt(m*10000000000);
+        let s=r*2;
+        if s>0 {
+            qw=((d10-d01)*10000000000)/s;
+            qx=((d02+d20)*10000000000)/s;
+            qy=((d12+d21)*10000000000)/s;
+            qz=r/2;
+        }
     }
-    let qn2=f64_add(f64_add(f64_mul(qx,qx),f64_mul(qy,qy)),f64_add(f64_mul(qz,qz),f64_mul(qw,qw)));
-    if f64_gt(qn2,f64_from_i64(0)) {
-        let qinv=f64_div(one,f64_sqrt(qn2));
-        qx=f64_mul(qx,qinv);qy=f64_mul(qy,qinv);qz=f64_mul(qz,qinv);qw=f64_mul(qw,qinv);
+    while cg_abs(qx)>1000000000 || cg_abs(qy)>1000000000 || cg_abs(qz)>1000000000 || cg_abs(qw)>1000000000 {
+        qx=qx/2;qy=qy/2;qz=qz/2;qw=qw/2;
+    }
+    let qn2=qx*qx+qy*qy+qz*qz+qw*qw;
+    let qn=puppy_motion_isqrt(qn2);
+    if qn>0 {
+        qx=(qx*100000000)/qn;qy=(qy*100000000)/qn;qz=(qz*100000000)/qn;qw=(qw*100000000)/qn;
     }else {
-        qx=f64_from_i64(0);qy=f64_from_i64(0);qz=f64_from_i64(0);qw=one;
+        qx=0;qy=0;qz=0;qw=100000000;
     }
     bytes_store32(out32,3);
-    bytes_store32(out32+4,gpu_f32_pack(qx));
-    bytes_store32(out32+8,gpu_f32_pack(qy));
-    bytes_store32(out32+12,gpu_f32_pack(qz));
-    bytes_store32(out32+16,gpu_f32_pack(qw));
-    bytes_store32(out32+20,gpu_f32_pack(tx));
-    bytes_store32(out32+24,gpu_f32_pack(ty));
-    bytes_store32(out32+28,gpu_f32_pack(tz));
+    bytes_store32(out32+4,render_f32(qx,100000000));
+    bytes_store32(out32+8,render_f32(qy,100000000));
+    bytes_store32(out32+12,render_f32(qz,100000000));
+    bytes_store32(out32+16,render_f32(qw,100000000));
+    bytes_store32(out32+20,tx);
+    bytes_store32(out32+24,ty);
+    bytes_store32(out32+28,tz);
     return 3;
 }
 
@@ -612,14 +624,35 @@ fn puppy_gpu_draw_span(mesh,xf,first,count) {
     return render_studio_draw(puppy_device,puppy_material,mesh,4,first,count);
 }
 
+fn puppy_kin_sin_1e6(ang) {
+    let a=ang%360000000;
+    if a>180000000 {a=a-360000000;}
+    if a< -180000000 {a=a+360000000;}
+    if a==0 || a==180000000 || a== -180000000 {return 0;}
+    if a==90000000 {return 1000000;}
+    if a== -90000000 {return -1000000;}
+    if a>90000000 {a=180000000-a;}
+    if a< -90000000 {a=-180000000-a;}
+    let x=(a*314159265)/18000000000;
+    let sq=(x*x)/1000000;
+    let term=x;let sum=x;let i=1;
+    while i<8 {
+        term=-term*sq/(1000000*(i*2)*(i*2+1));
+        sum=sum+term;
+        i=i+1;
+    }
+    return sum;
+}
+fn puppy_kin_cos_1e6(ang) {return puppy_kin_sin_1e6(ang+90000000);}
+
 fn puppy_kin_euler_pose(pos_nm,rot_mdeg,out96) {
-    let x=pc_radians(load64(rot_mdeg));let y=pc_radians(load64(rot_mdeg+8));let z=pc_radians(load64(rot_mdeg+16));
     let rx=ca_identity();let ry=ca_identity();let rz=ca_identity();
-    let c=pc_sincos_component(f64_cos(x));let s=pc_sincos_component(f64_sin(x));
+    let ax=load64(rot_mdeg);let ay=load64(rot_mdeg+8);let az=load64(rot_mdeg+16);
+    let c=puppy_kin_cos_1e6(ax);let s=puppy_kin_sin_1e6(ax);
     store64(rx+32,c);store64(rx+40,-s);store64(rx+56,s);store64(rx+64,c);
-    c=pc_sincos_component(f64_cos(y));s=pc_sincos_component(f64_sin(y));
+    c=puppy_kin_cos_1e6(ay);s=puppy_kin_sin_1e6(ay);
     store64(ry,c);store64(ry+16,s);store64(ry+48,-s);store64(ry+64,c);
-    c=pc_sincos_component(f64_cos(z));s=pc_sincos_component(f64_sin(z));
+    c=puppy_kin_cos_1e6(az);s=puppy_kin_sin_1e6(az);
     store64(rz,c);store64(rz+8,-s);store64(rz+24,s);store64(rz+32,c);
     let pose=ca_product(rx,ca_product(ry,rz));
     m_copy(out96,pose,72);
@@ -669,6 +702,34 @@ fn puppy_kin_build(data,rows,n) {
     gui__zero(mbuf,m_count*288);
     gui__zero(obuf,n*128);
     let mid_arr=j_array();
+    let inst_sz=16;while inst_sz<n*2+4 {inst_sz=inst_sz*2;}
+    let inst_mask=inst_sz-1;
+    let inst_ht=m_take(inst_sz*32);gui__zero(inst_ht,inst_sz*32);
+    let ri=0;
+    while ri<n {
+        let rid=load64(cg_at(rows,ri));
+        if rid && m_len(rid) {
+            let sl=puppy_cables_str_hash(rid)&inst_mask;
+            while load64(inst_ht+sl*32) && !m_eq(load64(inst_ht+sl*32),rid) {sl=(sl+1)&inst_mask;}
+            let hrec=inst_ht+sl*32;
+            if !load64(hrec) {store64(hrec,rid);store64(hrec+8,ri);}
+        }
+        ri=ri+1;
+    }
+    let conns_node=j_get(data,"connectors");
+    let c_count=cg_j_count(conns_node);
+    let conn_sz=16;while conn_sz<c_count*2+4 {conn_sz=conn_sz*2;}
+    let conn_mask=conn_sz-1;
+    let conn_ht=m_take(conn_sz*24);gui__zero(conn_ht,conn_sz*24);
+    let cn=pc_first(conns_node);
+    while cn {
+        let cid=j_string(cn,"id");let oid=j_string(cn,"instanceId");
+        let sl=puppy_cables_hash_pair(cid,oid)&conn_mask;
+        while load64(conn_ht+sl*24+16) && !(m_eq(load64(conn_ht+sl*24),cid) && m_eq(load64(conn_ht+sl*24+8),oid)) {sl=(sl+1)&conn_mask;}
+        let crec=conn_ht+sl*24;
+        if !load64(crec+16) {store64(crec,cid);store64(crec+8,oid);store64(crec+16,cn);}
+        cn=load64(cn+24);
+    }
     let head=m_take((n+1)*8);
     let j=0;while j<=n {store64(head+j*8,-1);j=j+1;}
     let enext=m_take(m_count*2*8);
@@ -691,18 +752,25 @@ fn puppy_kin_build(data,rows,n) {
             let a_idx=-1;let b_idx=-1;
             if ok {
                 if j_kind(j_get(ra,"instanceId"))!=0 {
-                    a_idx=puppy_kin_find_inst(rows,n,j_string(ra,"instanceId"));
+                    let aid=j_string(ra,"instanceId");
+                    a_idx=puppy_cables_ht_lookup_inst(inst_ht,inst_mask,aid);
+                    if a_idx<0 {a_idx=puppy_kin_find_inst(rows,n,aid);}
                     if a_idx<0 {ok=0;}
                 }
                 if j_kind(j_get(rb,"instanceId"))!=0 {
-                    b_idx=puppy_kin_find_inst(rows,n,j_string(rb,"instanceId"));
+                    let bid=j_string(rb,"instanceId");
+                    b_idx=puppy_cables_ht_lookup_inst(inst_ht,inst_mask,bid);
+                    if b_idx<0 {b_idx=puppy_kin_find_inst(rows,n,bid);}
                     if b_idx<0 {ok=0;}
                 }
                 if a_idx==b_idx {ok=0;}
             }
             let ca=0;let cb=0;
             if ok {
-                ca=puppy_kin_find_conn(data,ra);cb=puppy_kin_find_conn(data,rb);
+                ca=puppy_cables_ht_lookup_iface(conn_ht,conn_mask,j_string(ra,"connectorId"),j_string(ra,"instanceId"));
+                if !ca {ca=puppy_kin_find_conn(data,ra);}
+                cb=puppy_cables_ht_lookup_iface(conn_ht,conn_mask,j_string(rb,"connectorId"),j_string(rb,"instanceId"));
+                if !cb {cb=puppy_kin_find_conn(data,rb);}
                 if !ca || !cb {ok=0;}
             }
             if ok {
@@ -960,9 +1028,8 @@ fn puppy_kin_eval(t_ms,enforce_limits,out_poses) {
                 if enforce_limits && load64(mrec+24) {
                     ang=puppy_limit(ang,load64(mrec+32),load64(mrec+40));
                 }
-                let rad=pc_radians(ang);
                 let rot=ca_identity();
-                let cc=pc_sincos_component(f64_cos(rad));let ss=pc_sincos_component(f64_sin(rad));
+                let cc=puppy_kin_cos_1e6(ang);let ss=puppy_kin_sin_1e6(ang);
                 store64(rot,cc);store64(rot+8,-ss);store64(rot+24,ss);store64(rot+32,cc);
                 link_delta=ca_product(ca_product(mrec+48,rot),mrec+144);
             }else if tkind==2 {
@@ -1092,8 +1159,19 @@ fn puppy_motion_fast_ensure(project) {
     puppy_kin_build(data,rows,n);
 
     // Keep compact JSON graph only as fallback for non-tree assemblies or physics mode.
-    let mini_snap=0;
+    let need_mini=0;
     if !puppy_product_view {
+        if !puppy_kin_valid {need_mini=1;}
+        else {
+            let cl_chk=pc_first(puppy_motion_animations(data));
+            while cl_chk && !need_mini {
+                if m_eq(j_string(cl_chk,"mode"),"physics") {need_mini=1;}
+                cl_chk=load64(cl_chk+24);
+            }
+        }
+    }
+    let mini_snap=0;
+    if need_mini {
         let mini=j_object();
         j_add(mini,"instances",j_parse(j_encode(j_get(data,"instances"))));
         j_add(mini,"connectors",j_parse(j_encode(j_get(data,"connectors"))));
@@ -1132,6 +1210,8 @@ fn puppy_motion_upload_motion(project,new_poses,v,maps) {
     let insts=puppy_motion_fast_insts;
     let exp_delta=m_take(96);
     if !v && puppy_gpu_xforms && puppy_gpu_xforms_n>0 {
+        let dcache=m_take(64*136);
+        gui__zero(dcache,64*136);
         let i=0;
         while i<n {
             let irec=insts+i*160;
@@ -1154,12 +1234,30 @@ fn puppy_motion_upload_motion(project,new_poses,v,maps) {
             if puppy_product_inverse {puppy_product_update_pick(irec,delta,unchanged);}
             store64(irec+128,!unchanged);
             if epid>=0 && epid<puppy_gpu_xforms_n {
-                puppy_gpu_pack_delta(puppy_gpu_xforms+epid*32,delta);
+                let dst32=puppy_gpu_xforms+epid*32;
+                if unchanged {
+                    gui__zero(dst32,32);
+                }else {
+                    let dh=(((load64(delta)>>4)^(load64(delta+32)>>2)^(load64(delta+72)>>8)^(load64(delta+80)>>6)^(load64(delta+88)>>10))&63);
+                    let slot=dcache+dh*136;
+                    if load64(slot)==1
+                        && load64(slot+8)==load64(delta) && load64(slot+16)==load64(delta+8) && load64(slot+24)==load64(delta+16)
+                        && load64(slot+32)==load64(delta+24) && load64(slot+40)==load64(delta+32) && load64(slot+48)==load64(delta+40)
+                        && load64(slot+56)==load64(delta+48) && load64(slot+64)==load64(delta+56) && load64(slot+72)==load64(delta+64)
+                        && load64(slot+80)==load64(delta+72) && load64(slot+88)==load64(delta+80) && load64(slot+96)==load64(delta+88) {
+                        bytes_copy(dst32,slot+104,32);
+                    }else {
+                        puppy_gpu_pack_delta(dst32,delta);
+                        store64(slot,1);
+                        m_copy(slot+8,delta,96);
+                        bytes_copy(slot+104,dst32,32);
+                    }
+                }
             }
             i=i+1;
         }
         puppy_gpu_xform_active=1;
-        if puppy_vis_active || puppy_explode_scale {puppy_cables_dirty=1;}
+        if puppy_explode_scale {puppy_cables_dirty=1;}
         else {puppy_cables_upload_pose_buf(project,new_poses,n);puppy_cables_dirty=0;}
         return 1;
     }
@@ -1226,7 +1324,7 @@ fn puppy_explode_apply(project) {
     if puppy_motion_open {return puppy_motion_apply_preview(project);}
     if !puppy_explode_scale {
         puppy_gpu_xform_active=0;
-        if puppy_cables_dirty && !puppy_vis_active {
+        if puppy_cables_dirty && !puppy_explode_scale {
             puppy_cables_upload(project);puppy_cables_dirty=0;
         }
         return 1;
@@ -1311,7 +1409,7 @@ fn puppy_motion_rewind(project) {
         }
         puppy_motion_cpu_dirty=0;
     }
-    if puppy_vis_active || puppy_explode_scale {puppy_cables_dirty=1;}
+    if puppy_explode_scale {puppy_cables_dirty=1;}
     else {puppy_cables_upload(project);puppy_cables_dirty=0;}
     puppy_toolbar_dirty=1;
     return 1;
@@ -1332,16 +1430,6 @@ fn puppy_motion_restore_preview(project) {
 }
 
 // --- Collision sweep over entire clip ---
-fn puppy_motion_pose_eq(pa,pb) {
-    if !pa || !pb {return 0;}
-    let k=0;
-    while k<12 {
-        if load64(pa+k*8)!=load64(pb+k*8) {return 0;}
-        k=k+1;
-    }
-    return 1;
-}
-
 // A rigid transform leaves every triangle in its original leaf. Refit the
 // leaf boxes from the transformed vertices, then merge up the same tree.
 // Resorting the triangles at every adaptive probe is especially expensive
@@ -1534,6 +1622,7 @@ fn puppy_motion_sweep_clip(project,clip,samples,enforce_limits) {
     while i<samples {store64(buf+i*32,1000000000000);i=i+1;}
     let mech=puppy_mrc_mechanical(project);let asm_id=j_string(item,"id");
     let plan=puppy_geo_plan(bodies,mech,asm_id,puppy_geo_rules(project,0),data);
+    store64(plan+72,puppy_thread_map(bodies,data,poses,mech,asm_id));
     if cg_error || load64(plan+16)<0 || load64(plan+24)<0 {
         puppy_mrc_free_bodies(bodies);return puppy_live_err("Invalid minimum clearance or tolerance");
     }

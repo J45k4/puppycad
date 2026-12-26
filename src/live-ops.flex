@@ -381,7 +381,12 @@ fn puppy_live_measure_doc(project,req) {
                 if b_a && b_b {
                     let distance=puppy_geo_gap(b_a,b_b,1000000000000);
                     j_add(out,"minClearanceMm",cg_json_number(distance));
-                    j_add(out,"meshOverlapping",j_new(5,puppy_geo_overlap(b_a,b_b,PATH_TOL)));
+                    let overlap=puppy_geo_overlap(b_a,b_b,PATH_TOL);
+                    j_add(out,"meshOverlapping",j_new(5,overlap));
+                    if overlap {
+                        let threads=puppy_thread_measure(project,bodies);
+                        if threads {puppy_thread_measure_pair(out,threads,puppy_geo_index(bodies,load64(b_a)),puppy_geo_index(bodies,load64(b_b)));}
+                    }
                 }
                 puppy_mrc_free_bodies(bodies);
             }
@@ -424,7 +429,9 @@ fn puppy_live_measure_doc(project,req) {
     if use_mesh {
         if !mesh {mesh=cad_project_mesh(project);}
         let bodies=puppy_mrc_build_bodies(project,mesh);
+        let contacts=0;let examples=cg_array();
         if bodies {
+            let threads=puppy_thread_measure(project,bodies);
             let bn=cg_count(bodies);let bi=0;
             while bi<bn {
                 let ba=cg_at(bodies,bi);
@@ -437,11 +444,16 @@ fn puppy_live_measure_doc(project,req) {
                             load64(bb+16),load64(bb+32),load64(bb+48),load64(bb+64),load64(bb+72),load64(bb+80),load64(bb+88),load64(bb+96),load64(bb+104),
                             50000) {
                             total=total+1;
-                            if total<=64 {
+                            let contact=threads && puppy_thread_pair(threads,bi,bj);
+                            if contact {contacts=contacts+1;}
+                            if total<=64 || (!contact && total-contacts<=64) {
                                 let row=j_object();
                                 cg_j_text(row,"a",load64(ba));
                                 cg_j_text(row,"b",load64(bb));
-                                j_add(overlaps,0,row);
+                                if contact {
+                                    puppy_thread_measure_pair(row,threads,bi,bj);
+                                    cg_push(examples,row);
+                                }else {j_add(overlaps,0,row);}
                             }
                         }
                         bj=bj+1;
@@ -451,8 +463,15 @@ fn puppy_live_measure_doc(project,req) {
             }
             puppy_mrc_free_bodies(bodies);
         }
+        // Keep the 64-row cap without burying a defect behind good threads.
+        let ex=0;
+        while ex<cg_count(examples) && total-contacts+ex<64 {
+            j_add(overlaps,0,cg_at(examples,ex));ex=ex+1;
+        }
         cg_j_int(out,"objectCount",n);
         cg_j_int(out,"overlapCount",total);
+        cg_j_int(out,"threadContactCount",contacts);
+        cg_j_int(out,"otherOverlapCount",total-contacts);
         j_add(out,"overlaps",overlaps);
         j_add(out,"mesh",j_new(5,1));
         return out;
@@ -1740,6 +1759,11 @@ fn puppy_live_exec_mrc_op(doc,op,flags_out) {
     }
     if m_eq(kind,"remove_joint_type") {
         let next=puppy_mrc_remove_joint_type(doc,op);
+        if !next {return 0;}
+        store64(flags_out,1);return next;
+    }
+    if m_eq(kind,"auto_route_cables") {
+        let next=puppy_cables_auto_route(doc,op,0);
         if !next {return 0;}
         store64(flags_out,1);return next;
     }

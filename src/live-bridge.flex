@@ -606,7 +606,8 @@ fn puppy_live_exec_op(doc,op,flags_out) {
     if m_eq(kind,"set_mech_rules") || m_eq(kind,"add_mount_interface")
         || m_eq(kind,"remove_mount_interface") || m_eq(kind,"add_mech_connection")
         || m_eq(kind,"remove_mech_connection") || m_eq(kind,"add_joint_type")
-        || m_eq(kind,"remove_joint_type") || m_eq(kind,"open_mrc") {
+        || m_eq(kind,"remove_joint_type") || m_eq(kind,"auto_route_cables")
+        || m_eq(kind,"open_mrc") {
         return puppy_live_exec_mrc_op(doc,op,flags_out);
     }
     if m_eq(kind,"set_mesh_budget") || m_eq(kind,"import_step")
@@ -896,6 +897,7 @@ fn puppy_live_handle(req_text) {
             let lbl="Updated by live agent";
             if m_eq(first_kind,"apply_autoroute_race") {lbl="Apply Place+Route";}
             else if m_eq(first_kind,"auto_route_pcb") {lbl="Auto-route PCB";}
+            else if m_eq(first_kind,"auto_route_cables") {lbl="Auto-route cables";}
             else if m_eq(first_kind,"auto_place_pcb") {lbl="Auto-place PCB";}
             else if m_eq(first_kind,"place_footprint") {lbl="Moved footprint";}
             else if m_eq(first_kind,"solve_silkscreen") {lbl="Solved silkscreen";}

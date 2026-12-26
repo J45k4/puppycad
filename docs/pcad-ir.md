@@ -103,7 +103,10 @@ This gives binary files a readable diff. Use `.pcad.ir` for text merges.
   whitespace-separated numbers denote consecutive entries. Long flat triangle
   arrays have three indices per line.
 - Write UTF-8. The reader accepts blank lines, spaces, tabs, LF and CRLF.
-  The writer uses two spaces per level, LF and a final newline. Comments are
+  The writer uses two spaces per level, LF and a final newline. If normal
+  indentation would overflow the 32 MiB file limit, the writer retries with
+  just two leading spaces on each vertex and triangle row of faceted bodies.
+  The coordinate tokens, triangle triples and file limit stay the same. Comments are
   unsupported. Duplicate keys, invalid literals, mismatched blocks and unmerged
   Git markers produce line-numbered errors before a destination is replaced.
 

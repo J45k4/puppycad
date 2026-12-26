@@ -160,3 +160,57 @@ fn test_ir_large_buffer_roundtrip_and_overflow_protection() {
     tc_unchanged(out,"preserve",8);
     return 0;
 }
+
+fn test_ir_compact_faceted_rows_keep_tokens_and_triangle_order() {
+    // At depth 27, whitespace alone would nearly consume the 32 MiB file.
+    // This is a serialization fixture, independent of solid evaluation.
+    let b=m_buffer();m_text(b,"{\"rows\":");
+    let i=0;while i<25 {m_text(b,"[");i=i+1;}
+    let k=0;
+    while k<68 {
+        if k {m_text(b,",");}
+        m_text(b,"{\"type\":\"faceted\",\"vertices\":[");
+        let n=0;
+        while n<3200 {
+            if n {m_text(b,",");}
+            m_text(b,"[-2,1.2300,0]");n=n+1;
+        }
+        m_text(b,"],\"triangles\":[");
+        n=0;
+        while n<3200 {
+            if n {m_text(b,",");}
+            m_text(b,"0,2,1,1,3,0");n=n+1;
+        }
+        m_text(b,"]}");k=k+1;
+    }
+    while i {m_text(b,"]");i=i-1;}
+    m_text(b,"}");
+    let source=tc_write(tc_path("mesh-rows.json"),m_data(b));
+    let ir=tc_convert("--ir",source,tc_path("mesh-rows.pcad.ir"));
+    ft_lt(tc_file_size(ir),8388608,"compact rows fit without raising the file limit");
+    let text=tc_read(ir);
+    ft_str_has(text,"\n  [-2,1.2300,0]\n","exact coordinate tokens");
+    ft_str_has(text,"\n  0 2 1\n  1 3 0\n","one triangle per line");
+    ft_ok(tc_files_same(source,tc_convert("--unpack",ir,tc_path("mesh-copy.json"))),"lossless mesh round trip");
+    return 0;
+}
+
+// A string table just below 8 MiB + its IR01 node stream used to abort
+// in the UI response writer before reaching the larger CAD file limit.
+fn test_large_binary_pcad_string_table_roundtrip() {
+    let path=tc_path("many-strings.json");
+    let p=m_take(9000000);let n=1;store8(p,91);
+    let i=0;
+    while i<8192 {
+        if i {store8(p+n,44);n=n+1;}
+        store8(p+n,34);n=n+1;
+        let s=m_int(i);let k=m_len(s);m_copy(p+n,s,k);n=n+k;
+        while k<1021 {store8(p+n,97);n=n+1;k=k+1;}
+        store8(p+n,34);n=n+1;i=i+1;
+    }
+    store8(p+n,93);store8(p+n+1,0);tc_write(path,p);
+    let packed=tc_convert("--pack",path,tc_path("many-strings.pcad"));
+    ft_gt(tc_file_size(packed),8388608,"IR01 payload exceeds eight MiB");
+    ft_ok(tc_files_same(path,tc_convert("--unpack",packed,tc_path("again.json"))),"all string IDs and bytes restored");
+    return 0;
+}

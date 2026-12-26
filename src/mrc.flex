@@ -1,6 +1,7 @@
 import "assembly-members.flex";
 import "mrc-sweep.flex";
 import "geometry-checks.flex";
+import "cable-autorouter.flex";
 
 // Mechanical Connection Spec & Mechanical Rules Check (MRC) verifier + UI panel.
 // Stores mechanical mount interfaces, connections, and rules at top-level `project.mechanical`.
@@ -331,6 +332,24 @@ fn puppy_mrc_set_rules(doc,op) {
         let br=cg_number(j_get(op,"minCableBendRadiusMm"));
         if !cg_error && br>=0 {cg_j_set(rules,"minCableBendRadiusMm",cg_json_number(br));} else {cg_error=0;}
     }
+    if j_get(op,"cablePortSeatToleranceMm") {
+        let st=cg_number(j_get(op,"cablePortSeatToleranceMm"));
+        if cg_error || st<0 {return cg_fail("Invalid rule value for cablePortSeatToleranceMm");}
+        cg_j_set(rules,"cablePortSeatToleranceMm",cg_json_number(st));
+    }
+    if j_get(op,"maxCableGuideOffsetMm") {
+        let go=cg_number(j_get(op,"maxCableGuideOffsetMm"));
+        if cg_error || go<0 {return cg_fail("Invalid rule value for maxCableGuideOffsetMm");}
+        cg_j_set(rules,"maxCableGuideOffsetMm",cg_json_number(go));
+    }
+    if j_get(op,"strictCableSeating") {
+        if j_kind(j_get(op,"strictCableSeating"))!=5 {return cg_fail("strictCableSeating must be boolean");}
+        cg_j_set(rules,"strictCableSeating",j_new(5,j_value(j_get(op,"strictCableSeating"))));
+    }
+    if j_get(op,"strictCableRouting") {
+        if j_kind(j_get(op,"strictCableRouting"))!=5 {return cg_fail("strictCableRouting must be boolean");}
+        cg_j_set(rules,"strictCableRouting",j_new(5,j_value(j_get(op,"strictCableRouting"))));
+    }
     return doc;
 }
 
@@ -589,6 +608,15 @@ fn puppy_mrc_add_connection(doc,op) {
     if m_len(piv) {cg_j_text(obj,"pivot",piv);}
     let ea=j_object();cg_j_text(ea,"instanceId",j_string(ia,"id"));cg_j_text(ea,"interface",j_string(if_a,"name"));
     let eb=j_object();cg_j_text(eb,"instanceId",j_string(ib,"id"));cg_j_text(eb,"interface",j_string(if_b,"name"));
+    if m_eq(kind,"thread_engagement") && j_get(jb,"holeIndex") {
+        if j_kind(j_get(jb,"holeIndex"))!=1 || j_integer(jb,"holeIndex")<0 {return cg_fail("Expected a non-negative pilot holeIndex");}
+        cg_j_int(eb,"holeIndex",j_integer(jb,"holeIndex"));
+    }
+    if m_eq(kind,"thread_engagement") && j_get(op,"withdrawalMm") {
+        let travel=cg_number(j_get(op,"withdrawalMm"));
+        if cg_error || travel<=0 {return cg_fail("Expected a positive withdrawalMm");}
+        j_add(obj,"withdrawalMm",cg_json_number(travel));
+    }
     j_add(obj,"a",ea);j_add(obj,"b",eb);
     puppy_mrc_copy_joint_fields(obj,op);
     if j_get(op,"lengthMm") {
@@ -637,6 +665,11 @@ fn puppy_mrc_add_connection(doc,op) {
                 j_add(parr,0,cg_json_number(load64(gpt+16)));
                 j_add(gobj,"point",parr);
                 if j_get(g,"fixed") && j_value(j_get(g,"fixed")) {j_add(gobj,"fixed",j_new(5,1));}
+                if j_get(g,"anchored") && j_value(j_get(g,"anchored")) {j_add(gobj,"anchored",j_new(5,1));}
+                if j_get(g,"maxOffsetMm") {
+                    let gmo=cg_number(j_get(g,"maxOffsetMm"));
+                    if !cg_error && gmo>0 {j_add(gobj,"maxOffsetMm",cg_json_number(gmo));} else {cg_error=0;}
+                }
                 j_add(garr,0,gobj);
             }
             g=load64(g+24);
@@ -964,43 +997,110 @@ fn puppy_mrc_cable_exempts_body(mech,asm_id,inst_id,iface_name,body_id) {
     return 0;
 }
 
-fn puppy_mrc_check_flex_cable_bvh(c,pts_f64,npts,rad_mm_nm,bodies,label,issues,col_rows) {
-    if !bodies || npts<3 {return 0;}
+fn puppy_mrc_tube_tri(dst,a,b,c) {
+    puppy_col_store_tri(dst,load64(a),load64(a+8),load64(a+16),
+        load64(b),load64(b+8),load64(b+16),load64(c),load64(c+8),load64(c+16));
+    return dst+144;
+}
+
+// The mesh containment test counts ray crossings. Independent open sleeves
+// leak rays at bends. Share one ring at each station and close both ends of
+// each contiguous arc (including the separately checked connector stubs).
+fn puppy_mrc_tube_mesh(tbuf,pts,act,nseg,radius,sides) {
+    let mil=f64_from_i64(1000000);
+    let points=m_take((nseg+1)*8);
+    store64(points,pts+load64(act)*24);
+    let count=1;let i=0;
+    while i<nseg {
+        let p=pts+(load64(act+i*8)+1)*24;
+        let length=puppy_cables_dist_f3(load64(points+(count-1)*8),p);
+        if f64_to_i64_round(f64_mul(length,mil))>0 {
+            store64(points+count*8,p);count=count+1;
+        }
+        i=i+1;
+    }
+    if count<2 {return 0;}
+
+    let ca=m_take(sides*8);let sa=m_take(sides*8);
+    puppy_cables_trig_tab(sides,ca,sa);
+    let ring=m_take(sides*24);let prev=m_take(sides*24);
+    let dir=m_take(24);let u=m_take(24);let v=m_take(24);
+    let dst=tbuf;
+    let r=f64_div(f64_from_i64(radius),mil);
+    i=0;
+    while i<count {
+        let p=load64(points+i*8);
+        let a=p;let b=p;
+        if i>0 {a=load64(points+(i-1)*8);}
+        if i+1<count {b=load64(points+(i+1)*8);}
+        let j=0;
+        while j<24 {store64(dir+j,f64_sub(load64(b+j),load64(a+j)));j=j+8;}
+        if !puppy_cables_norm_f3(dir) {
+            // Complete reversal at a guide. Use the incoming direction.
+            j=0;while j<24 {store64(dir+j,f64_sub(load64(p+j),load64(a+j)));j=j+8;}
+            puppy_cables_norm_f3(dir);
+        }
+        // Project the previous ring's radial axis onto the new normal plane.
+        if i==0 {
+            gui__zero(u,24);
+            if count>2 {
+                let c=load64(points+16);
+                j=0;while j<24 {store64(u+j,f64_sub(load64(c+j),load64(b+j)));j=j+8;}
+            }
+        }
+        puppy_cables_cross_f3(v,dir,u);
+        if !puppy_cables_norm_f3(v) {
+            gui__zero(u,24);
+            let dz=f64_to_i64_round(f64_mul(load64(dir+16),f64_from_i64(1000)));
+            if dz>900 || dz< -900 {store64(u,f64_from_i64(1));}
+            else {store64(u+16,f64_from_i64(1));}
+            puppy_cables_cross_f3(v,dir,u);puppy_cables_norm_f3(v);
+        }
+        puppy_cables_cross_f3(u,v,dir);puppy_cables_norm_f3(u);
+        let k=0;
+        while k<sides {
+            let x=f64_mul(r,f64_from_i64(load64(ca+k*8)));
+            let y=f64_mul(r,f64_from_i64(load64(sa+k*8)));
+            j=0;
+            while j<24 {
+                let d=f64_add(f64_mul(load64(u+j),x),f64_mul(load64(v+j),y));
+                store64(ring+k*24+j,f64_to_i64_round(f64_add(f64_mul(load64(p+j),mil),d)));
+                j=j+8;
+            }
+            k=k+1;
+        }
+        if i>0 {
+            k=0;
+            while k<sides {
+                let next=k+1;if next==sides {next=0;}
+                dst=puppy_mrc_tube_tri(dst,prev+k*24,prev+next*24,ring+next*24);
+                dst=puppy_mrc_tube_tri(dst,prev+k*24,ring+next*24,ring+k*24);
+                k=k+1;
+            }
+        }
+        if i==0 || i==count-1 {
+            k=1;
+            while k+1<sides {
+                if i==0 {dst=puppy_mrc_tube_tri(dst,ring,ring+(k+1)*24,ring+k*24);}
+                else {dst=puppy_mrc_tube_tri(dst,ring,ring+k*24,ring+(k+1)*24);}
+                k=k+1;
+            }
+        }
+        let tmp=prev;prev=ring;ring=tmp;
+        i=i+1;
+    }
+    return (dst-tbuf)/144;
+}
+
+fn puppy_mrc_test_cable_tube(c,pts_f64,act,nseg,rad_mm_nm,bodies,label,issues,col_rows,skip_a,skip_b,reported_ids) {
+    if !bodies || nseg<=0 {return 0;}
     let cname=j_string(c,"name");
     let cid=j_string(c,"cableInstanceId");
     let pida=j_string(c,"plugInstanceAId");
     let pidb=j_string(c,"plugInstanceBId");
 
-    // Compute cumulative arc length (mm) to trim 2.5mm at each plug exit
-    let arc=m_take(npts*8);
-    store64(arc,f64_from_i64(0));
-    let s=1;
-    while s<npts {
-        let prev=load64(arc+(s-1)*8);
-        let d=puppy_cables_dist_f3(pts_f64+(s-1)*24,pts_f64+s*24);
-        store64(arc+s*8,f64_add(prev,d));
-        s=s+1;
-    }
-    let total_arc=load64(arc+(npts-1)*8);
-    let trim=f64_div(f64_from_i64(25),f64_from_i64(10)); // 2.5 mm
-    let max_t=f64_sub(total_arc,trim);
-
-    let act=m_take(npts*8);
-    let nseg=0;
-    s=0;
-    while s<npts-1 {
-        let a0=load64(arc+s*8);let a1=load64(arc+(s+1)*8);
-        if f64_to_i64_round(f64_mul(a0,f64_from_i64(100)))>=f64_to_i64_round(f64_mul(trim,f64_from_i64(100)))
-            && f64_to_i64_round(f64_mul(a1,f64_from_i64(100)))<=f64_to_i64_round(f64_mul(max_t,f64_from_i64(100))) {
-            store64(act+nseg*8,s);
-            nseg=nseg+1;
-        }
-        s=s+1;
-    }
-    if nseg<=0 {return 0;}
-
-    let sides=6;
-    let tcount=nseg*sides*2;
+    let sides=10;
+    let tcount=nseg*sides*2+2*(sides-2);
     let tbytes=tcount*144;
     let bbytes=tcount*2*64;
     let tbuf=alloc(tbytes);
@@ -1011,88 +1111,34 @@ fn puppy_mrc_check_flex_cable_bvh(c,pts_f64,npts,rad_mm_nm,bodies,label,issues,c
         return 0;
     }
 
-    let frad=f64_div(f64_from_i64(rad_mm_nm),f64_from_i64(1000000));
-    let mil=f64_from_i64(1000000);
-    let two_pi=0x401921fb54442d18;
-    let fsides=f64_from_i64(sides);
-    let dvec=m_take(24);let uvec=m_take(24);let vvec=m_take(24);let up=m_take(24);
-    let r0=m_take(sides*24);let r1=m_take(sides*24);
-    let ti=0;
-    let minx=1000000000000;let miny=1000000000000;let minz=1000000000000;
-    let maxx=-1000000000000;let maxy=-1000000000000;let maxz=-1000000000000;
-
-    let si=0;
-    while si<nseg {
-        let idx=load64(act+si*8);
-        let p0=pts_f64+idx*24;let p1=pts_f64+(idx+1)*24;
-        let k=0;
-        while k<3 {store64(dvec+k*8,f64_sub(load64(p1+k*8),load64(p0+k*8)));k=k+1;}
-        if puppy_cables_norm_f3(dvec) {
-            let dz_abs=f64_to_i64_round(f64_mul(load64(dvec+16),f64_from_i64(1000)));
-            if dz_abs<0 {dz_abs=-dz_abs;}
-            if dz_abs>900 {
-                store64(up,f64_from_i64(1));store64(up+8,f64_from_i64(0));store64(up+16,f64_from_i64(0));
-            }else {
-                store64(up,f64_from_i64(0));store64(up+8,f64_from_i64(0));store64(up+16,f64_from_i64(1));
-            }
-            puppy_cables_cross_f3(uvec,up,dvec);puppy_cables_norm_f3(uvec);
-            puppy_cables_cross_f3(vvec,dvec,uvec);puppy_cables_norm_f3(vvec);
-
-            k=0;
-            while k<sides {
-                let ang=f64_div(f64_mul(two_pi,f64_from_i64(k)),fsides);
-                let ca=f64_cos(ang);let sa=f64_sin(ang);
-                let ox=f64_mul(f64_add(f64_mul(load64(uvec),ca),f64_mul(load64(vvec),sa)),frad);
-                let oy=f64_mul(f64_add(f64_mul(load64(uvec+8),ca),f64_mul(load64(vvec+8),sa)),frad);
-                let oz=f64_mul(f64_add(f64_mul(load64(uvec+16),ca),f64_mul(load64(vvec+16),sa)),frad);
-                let x0=f64_to_i64_round(f64_mul(f64_add(load64(p0),ox),mil));
-                let y0=f64_to_i64_round(f64_mul(f64_add(load64(p0+8),oy),mil));
-                let z0=f64_to_i64_round(f64_mul(f64_add(load64(p0+16),oz),mil));
-                let x1=f64_to_i64_round(f64_mul(f64_add(load64(p1),ox),mil));
-                let y1=f64_to_i64_round(f64_mul(f64_add(load64(p1+8),oy),mil));
-                let z1=f64_to_i64_round(f64_mul(f64_add(load64(p1+16),oz),mil));
-                store64(r0+k*24,x0);store64(r0+k*24+8,y0);store64(r0+k*24+16,z0);
-                store64(r1+k*24,x1);store64(r1+k*24+8,y1);store64(r1+k*24+16,z1);
-                if x0<minx {minx=x0;}if x0>maxx {maxx=x0;}
-                if y0<miny {miny=y0;}if y0>maxy {maxy=y0;}
-                if z0<minz {minz=z0;}if z0>maxz {maxz=z0;}
-                if x1<minx {minx=x1;}if x1>maxx {maxx=x1;}
-                if y1<miny {miny=y1;}if y1>maxy {maxy=y1;}
-                if z1<minz {minz=z1;}if z1>maxz {maxz=z1;}
-                k=k+1;
-            }
-            k=0;
-            while k<sides {
-                let k2=k+1;if k2>=sides {k2=0;}
-                let a0=r0+k*24;let a1=r0+k2*24;let b0=r1+k*24;let b1=r1+k2*24;
-                puppy_col_store_tri(tbuf+ti*144,
-                    load64(a0),load64(a0+8),load64(a0+16),
-                    load64(b0),load64(b0+8),load64(b0+16),
-                    load64(b1),load64(b1+8),load64(b1+16));
-                ti=ti+1;
-                puppy_col_store_tri(tbuf+ti*144,
-                    load64(a0),load64(a0+8),load64(a0+16),
-                    load64(b1),load64(b1+8),load64(b1+16),
-                    load64(a1),load64(a1+8),load64(a1+16));
-                ti=ti+1;
-                k=k+1;
-            }
-        }
-        si=si+1;
-    }
-
+    let mark=m_mark();
+    let ti=puppy_mrc_tube_mesh(tbuf,pts_f64,act,nseg,rad_mm_nm,sides);
+    m_reset(mark);
     let hits=0;
     if ti>0 {
         let next_node=m_take(8);store64(next_node,0);
         let root=puppy_col_bvh_build(tbuf,0,ti,bbuf,next_node,0);
+        let bounds=bbuf+root*64;
+        let minx=load64(bounds);let miny=load64(bounds+8);let minz=load64(bounds+16);
+        let maxx=load64(bounds+24);let maxy=load64(bounds+32);let maxz=load64(bounds+40);
         let bi=0;let bn=cg_count(bodies);
         while bi<bn {
             let bb=cg_at(bodies,bi);
             let bid=load64(bb);
-            if load64(bb+56) && !(m_len(cid) && m_eq(bid,cid))
-                && !(m_len(pida) && m_eq(bid,pida)) && !(m_len(pidb) && m_eq(bid,pidb)) {
+            let already=0;
+            if reported_ids {
+                let ri=0;let rn=cg_count(reported_ids);
+                while ri<rn && !already {
+                    if m_eq(bid,cg_at(reported_ids,ri)) {already=1;}
+                    ri=ri+1;
+                }
+            }
+            if !already && load64(bb+56) && !(m_len(cid) && m_eq(bid,cid))
+                && !(m_len(pida) && m_eq(bid,pida)) && !(m_len(pidb) && m_eq(bid,pidb))
+                && !(m_len(skip_a) && m_eq(bid,skip_a)) && !(m_len(skip_b) && m_eq(bid,skip_b)) {
                 if puppy_col_mesh_pair_overlap(tbuf,bbuf,root,minx,miny,minz,maxx,maxy,maxz,
                     load64(bb+16),load64(bb+32),load64(bb+48),load64(bb+64),load64(bb+72),load64(bb+80),load64(bb+88),load64(bb+96),load64(bb+104),50000) {
+                    if reported_ids {cg_push(reported_ids,bid);}
                     let bnm=load64(bb+8);if !m_len(bnm) {bnm=bid;}
                     let msg="";
                     if m_len(label) {msg=m_cat(cname,m_cat(" (",m_cat(label,m_cat("): flex cable intersects ",bnm))));}
@@ -1113,6 +1159,245 @@ fn puppy_mrc_check_flex_cable_bvh(c,pts_f64,npts,rad_mm_nm,bodies,label,issues,c
     syscall(11,bbuf,bbytes,0,0,0,0);
     syscall(11,tbuf,tbytes,0,0,0,0);
     return hits;
+}
+
+fn puppy_mrc_check_flex_cable_bvh(c,pts_f64,npts,rad_mm_nm,bodies,label,issues,col_rows,inst_a_id,inst_b_id) {
+    if !bodies || npts<3 {return 0;}
+    // Compute cumulative arc length (mm): trim 2.5mm for the full-body scan,
+    // and scan [0.5..2.5mm] / [total-2.5..total-0.5mm] against neighbor bodies.
+    let arc=m_take(npts*8);
+    store64(arc,f64_from_i64(0));
+    let s=1;
+    while s<npts {
+        let prev=load64(arc+(s-1)*8);
+        let d=puppy_cables_dist_f3(pts_f64+(s-1)*24,pts_f64+s*24);
+        store64(arc+s*8,f64_add(prev,d));
+        s=s+1;
+    }
+    let total_arc_c=f64_to_i64_round(f64_mul(load64(arc+(npts-1)*8),f64_from_i64(100)));
+    let trim_c=250;
+    let stub_lo_c=50;
+    let max_t_c=total_arc_c-trim_c;
+    let stub_hi_c=total_arc_c-stub_lo_c;
+
+    let act=m_take(npts*8);
+    let act_a=m_take(npts*8);
+    let act_b=m_take(npts*8);
+    let act_ab=m_take(npts*8);
+    let nseg=0;let nseg_a=0;let nseg_b=0;let nseg_ab=0;
+    s=0;
+    while s<npts-1 {
+        let a0_c=f64_to_i64_round(f64_mul(load64(arc+s*8),f64_from_i64(100)));
+        let a1_c=f64_to_i64_round(f64_mul(load64(arc+(s+1)*8),f64_from_i64(100)));
+        if a0_c>=trim_c && a1_c<=max_t_c {
+            store64(act+nseg*8,s);nseg=nseg+1;
+        }else {
+            let near_a=(a1_c>stub_lo_c && a0_c<trim_c);
+            let near_b=(a1_c>max_t_c && a0_c<stub_hi_c);
+            if near_a && near_b {
+                store64(act_ab+nseg_ab*8,s);nseg_ab=nseg_ab+1;
+            }else if near_a {
+                store64(act_a+nseg_a*8,s);nseg_a=nseg_a+1;
+            }else if near_b {
+                store64(act_b+nseg_b*8,s);nseg_b=nseg_b+1;
+            }
+        }
+        s=s+1;
+    }
+    let reported_ids=cg_array();
+    let hits=0;
+    if nseg>0 {
+        hits=hits+puppy_mrc_test_cable_tube(c,pts_f64,act,nseg,rad_mm_nm,bodies,label,issues,col_rows,"","",reported_ids);
+    }
+    if nseg_a>0 {
+        hits=hits+puppy_mrc_test_cable_tube(c,pts_f64,act_a,nseg_a,rad_mm_nm,bodies,label,issues,col_rows,inst_a_id,"",reported_ids);
+    }
+    if nseg_b>0 {
+        hits=hits+puppy_mrc_test_cable_tube(c,pts_f64,act_b,nseg_b,rad_mm_nm,bodies,label,issues,col_rows,"",inst_b_id,reported_ids);
+    }
+    if nseg_ab>0 {
+        hits=hits+puppy_mrc_test_cable_tube(c,pts_f64,act_ab,nseg_ab,rad_mm_nm,bodies,label,issues,col_rows,inst_a_id,inst_b_id,reported_ids);
+    }
+    return hits;
+}
+
+fn puppy_mrc_check_cable_port_geom(c,inst,iface,pose,bodies,rules,cname,inst_name,other_name,warn_ptr,issues) {
+    if !bodies || !inst || !iface || !pose {return 0;}
+    let errs=0;
+    let iid=j_string(inst,"id");
+    let pname=j_string(iface,"name");
+    let cid=j_string(c,"cableInstanceId");
+    let pida=j_string(c,"plugInstanceAId");
+    let pidb=j_string(c,"plugInstanceBId");
+    let strict=puppy_mrc_rule_bool(rules,"strictCableSeating",0);
+    let seat_tol_nm=puppy_mrc_rule_nm(rules,"cablePortSeatToleranceMm",2500000);
+
+    let oa=puppy_mrc_world_pt(pose,cg_number(j_get(j_get(iface,"origin"),"x")),cg_number(j_get(j_get(iface,"origin"),"y")),cg_number(j_get(j_get(iface,"origin"),"z")));
+    let da=puppy_mrc_world_dir(pose,cg_number(j_get(j_get(iface,"axis"),"x")),cg_number(j_get(j_get(iface,"axis"),"y")),cg_number(j_get(j_get(iface,"axis"),"z")));
+    let df=m_take(24);
+    puppy_cables_write_f3_from_dir(df,da);
+    let has_d=puppy_cables_norm_f3(df);
+    let mil=f64_from_i64(1000000);
+    let dx=0;let dy=0;let dz=0;
+    if has_d {
+        dx=f64_to_i64_round(f64_mul(load64(df),mil));
+        dy=f64_to_i64_round(f64_mul(load64(df+8),mil));
+        dz=f64_to_i64_round(f64_mul(load64(df+16),mil));
+    }
+    let ox=load64(oa);let oy=load64(oa+8);let oz=load64(oa+16);
+    let nx=ox+dx*350000/1000000;let ny=oy+dy*350000/1000000;let nz=oz+dz*350000/1000000;
+    let sx=ox+dx*1500000/1000000;let sy=oy+dy*1500000/1000000;let sz=oz+dz*1500000/1000000;
+
+    let ba=puppy_mrc_find_body(bodies,iid);
+    if ba {
+        if has_d && (puppy_mrc_point_in_body(ba,nx,ny,nz) || puppy_mrc_point_in_body(ba,sx,sy,sz)) {
+            puppy_mrc_add_issue(issues,"error","cable_port_buried",
+                m_cat(cname,m_cat(": cable port '",m_cat(pname,m_cat("' on ",m_cat(inst_name," is buried or exits into solid geometry"))))),
+                cname,inst_name,other_name);
+            errs=errs+1;
+        }
+        if seat_tol_nm>0 && !puppy_mrc_point_in_body(ba,ox,oy,oz) {
+            let inv_mil=f64_div(f64_from_i64(1),mil);
+            let px_mm=f64_mul(f64_from_i64(ox),inv_mil);
+            let py_mm=f64_mul(f64_from_i64(oy),inv_mil);
+            let pz_mm=f64_mul(f64_from_i64(oz),inv_mil);
+            let tol_mm=f64_mul(f64_from_i64(seat_tol_nm),inv_mil);
+            let probe_mm=f64_add(tol_mm,f64_from_i64(25));
+            let q=m_take(24);
+            let found=puppy_col_nearest_surface(px_mm,py_mm,pz_mm,load64(ba+16),load64(ba+32),load64(ba+48),probe_mm,q,0);
+            let detached=0;let gap_nm=seat_tol_nm+1;
+            if !found {detached=1;}
+            else {
+                let p_f=m_take(24);store64(p_f,px_mm);store64(p_f+8,py_mm);store64(p_f+16,pz_mm);
+                let dist_mm=puppy_cables_dist_f3(p_f,q);
+                gap_nm=f64_to_i64_round(f64_mul(dist_mm,mil));
+                if gap_nm>seat_tol_nm {detached=1;}
+            }
+            if detached {
+                let sev="warning";if strict {sev="error";}
+                let gtxt=">25 mm";
+                if found {gtxt=puppy_mrc_fmt_mm(gap_nm);}
+                puppy_mrc_add_issue(issues,sev,"cable_port_detached",
+                    m_cat(cname,m_cat(": cable port '",m_cat(pname,m_cat("' on ",m_cat(inst_name,m_cat(" is ",m_cat(gtxt," from owner surface"))))))),
+                    cname,inst_name,other_name);
+                if strict {errs=errs+1;}else {store64(warn_ptr,load64(warn_ptr)+1);}
+            }
+        }
+    }
+    let bi=0;let bn=cg_count(bodies);
+    while bi<bn {
+        let bb=cg_at(bodies,bi);
+        let bid=load64(bb);
+        if load64(bb+56) && !m_eq(bid,iid)
+            && !(m_len(cid) && m_eq(bid,cid))
+            && !(m_len(pida) && m_eq(bid,pida))
+            && !(m_len(pidb) && m_eq(bid,pidb)) {
+            if puppy_mrc_point_in_body(bb,ox,oy,oz) && (!has_d || puppy_mrc_point_in_body(bb,nx,ny,nz)) {
+                let bnm=load64(bb+8);if !m_len(bnm) {bnm=bid;}
+                puppy_mrc_add_issue(issues,"error","cable_port_buried",
+                    m_cat(cname,m_cat(": cable port '",m_cat(pname,m_cat("' on ",m_cat(inst_name,m_cat(" is buried inside ",bnm)))))),
+                    cname,inst_name,bnm);
+                errs=errs+1;
+            }
+        }
+        bi=bi+1;
+    }
+    return errs;
+}
+
+fn puppy_mrc_check_cable_guides(data,c,poses,bodies,rules,label,cname,na,nb,warn_ptr,issues) {
+    if !bodies || !data || !c {return 0;}
+    let jguides=j_get(c,"guides");
+    if !jguides || j_kind(jguides)!=3 {return 0;}
+    let errs=0;
+    let instances=j_get(data,"instances");
+    let cid=j_string(c,"cableInstanceId");
+    let pida=j_string(c,"plugInstanceAId");
+    let pidb=j_string(c,"plugInstanceBId");
+    let strict=puppy_mrc_rule_bool(rules,"strictCableSeating",0);
+    let rule_max_off=puppy_mrc_rule_nm(rules,"maxCableGuideOffsetMm",0);
+    let mil=f64_from_i64(1000000);
+    let inv_mil=f64_div(f64_from_i64(1),mil);
+    let q=m_take(24);let p_f=m_take(24);
+    let pfx=cname;
+    if m_len(label) {pfx=m_cat(cname,m_cat(" (",m_cat(label,")")));}
+
+    let g=pc_first(jguides);let gi_idx=0;
+    while g {
+        let gid=j_string(g,"instanceId");
+        let gi=0;let pg=0;
+        if m_len(gid) {
+            gi=pc_find(instances,gid);
+            pg=puppy_mrc_pose_for(poses,gid);
+        }
+        let gpt=puppy_mrc_parse_vec_any(j_get(g,"point"),0,0,0);
+        if !m_len(gid) || !gi || !pg {
+            puppy_mrc_add_issue(issues,"error","cable_guide_missing_instance",
+                m_cat(pfx,m_cat(": guide #",m_cat(m_int(gi_idx),m_cat(" references missing instance ",gid)))),
+                cname,na,nb);
+            errs=errs+1;
+        }else if gpt {
+            let wg=puppy_mrc_world_pt(pg,load64(gpt),load64(gpt+8),load64(gpt+16));
+            let wx=load64(wg);let wy=load64(wg+8);let wz=load64(wg+16);
+            let bi=0;let bn=cg_count(bodies);let hit_solid=0;
+            while bi<bn && !hit_solid {
+                let bb=cg_at(bodies,bi);
+                let bid=load64(bb);
+                if load64(bb+56)
+                    && !(m_len(cid) && m_eq(bid,cid))
+                    && !(m_len(pida) && m_eq(bid,pida))
+                    && !(m_len(pidb) && m_eq(bid,pidb)) {
+                    if puppy_mrc_point_in_body(bb,wx,wy,wz) {
+                        let bnm=load64(bb+8);if !m_len(bnm) {bnm=bid;}
+                        puppy_mrc_add_issue(issues,"error","cable_guide_buried",
+                            m_cat(pfx,m_cat(": guide #",m_cat(m_int(gi_idx),m_cat(" is buried inside ",bnm)))),
+                            cname,cname,bnm);
+                        errs=errs+1;hit_solid=1;
+                    }
+                }
+                bi=bi+1;
+            }
+            let max_off_nm=0;
+            if j_get(g,"maxOffsetMm") {
+                let go=cg_number(j_get(g,"maxOffsetMm"));
+                if !cg_error && go>0 {max_off_nm=go;}
+                cg_error=0;
+            }else if rule_max_off>0 {
+                max_off_nm=rule_max_off;
+            }else if j_get(g,"anchored") && j_value(j_get(g,"anchored")) {
+                max_off_nm=8000000;
+            }
+            if max_off_nm>0 && !hit_solid {
+                let bg=puppy_mrc_find_body(bodies,gid);
+                if bg && !puppy_mrc_point_in_body(bg,wx,wy,wz) {
+                    let px_mm=f64_mul(f64_from_i64(wx),inv_mil);
+                    let py_mm=f64_mul(f64_from_i64(wy),inv_mil);
+                    let pz_mm=f64_mul(f64_from_i64(wz),inv_mil);
+                    let off_mm=f64_mul(f64_from_i64(max_off_nm),inv_mil);
+                    let found=puppy_col_nearest_surface(px_mm,py_mm,pz_mm,load64(bg+16),load64(bg+32),load64(bg+48),f64_add(off_mm,f64_from_i64(40)),q,0);
+                    let detached=0;let gap_nm=max_off_nm+1;
+                    if !found {detached=1;}
+                    else {
+                        store64(p_f,px_mm);store64(p_f+8,py_mm);store64(p_f+16,pz_mm);
+                        gap_nm=f64_to_i64_round(f64_mul(puppy_cables_dist_f3(p_f,q),mil));
+                        if gap_nm>max_off_nm {detached=1;}
+                    }
+                    if detached {
+                        let sev="warning";if strict {sev="error";}
+                        let gnm=j_string(gi,"name");if !m_len(gnm) {gnm=gid;}
+                        let gtxt=">40 mm";
+                        if found {gtxt=puppy_mrc_fmt_mm(gap_nm);}
+                        puppy_mrc_add_issue(issues,sev,"cable_guide_detached",
+                            m_cat(pfx,m_cat(": guide #",m_cat(m_int(gi_idx),m_cat(" is ",m_cat(gtxt,m_cat(" from ",gnm)))))),
+                            cname,gnm,nb);
+                        if strict {errs=errs+1;}else if warn_ptr {store64(warn_ptr,load64(warn_ptr)+1);}
+                    }
+                }
+            }
+        }
+        g=load64(g+24);gi_idx=gi_idx+1;
+    }
+    return errs;
 }
 
 fn puppy_mrc_check_cable_conn(data,mech,c,ia,ib,if_a,if_b,pa,pb,poses,bodies,issues,col_rows,cname,na,nb,warn_ptr,col_hits_ptr,min_bend_rule_nm,out_dist_ptr,out_arc_ptr,out_bend_ptr,out_taut_ptr) {
@@ -1137,14 +1422,29 @@ fn puppy_mrc_check_cable_conn(data,mech,c,ia,ib,if_a,if_b,pa,pb,poses,bodies,iss
     let taut_nm=dist_nm;
 
     if is_flex {
+        let rules=j_get(mech,"rules");
+        if bodies {
+            errs=errs+puppy_mrc_check_cable_port_geom(c,ia,if_a,pa,bodies,rules,cname,na,nb,warn_ptr,issues);
+            errs=errs+puppy_mrc_check_cable_port_geom(c,ib,if_b,pb,bodies,rules,cname,nb,na,warn_ptr,issues);
+            errs=errs+puppy_mrc_check_cable_guides(data,c,poses,bodies,rules,"",cname,na,nb,warn_ptr,issues);
+        }
         let pts=m_take(96*24);let tans=m_take(96*24);let stats=m_take(32);
         let instances=j_get(data,"instances");
         let npts=puppy_cable_eval_curve(c,ia,ib,if_a,if_b,pa,pb,instances,0,0,poses,min_bend_rule_nm,pts,tans,stats);
         arc_nm=load64(stats);let min_r_nm=load64(stats+8);taut_nm=load64(stats+16);
+        let cflags=load64(stats+24);
         if out_arc_ptr {store64(out_arc_ptr,arc_nm);}
         if out_bend_ptr {store64(out_bend_ptr,min_r_nm);}
         if out_taut_ptr {store64(out_taut_ptr,taut_nm);}
         if arc_nm>check_len_nm {check_len_nm=arc_nm;}
+        if (cflags&8)!=0 {
+            let strict_rt=puppy_mrc_rule_bool(rules,"strictCableRouting",0);
+            let sev="warning";if strict_rt {sev="error";}
+            puppy_mrc_add_issue(issues,sev,"cable_forced_wrap",
+                m_cat(cname,": nominal cable route intersected solids and relied on PBD push-out wrapping"),
+                cname,na,nb);
+            if strict_rt {errs=errs+1;}else {store64(warn_ptr,load64(warn_ptr)+1);}
+        }
 
         let eff_bend=min_bend_rule_nm;
         if j_get(c,"minBendRadiusMm") {
@@ -1165,7 +1465,7 @@ fn puppy_mrc_check_cable_conn(data,mech,c,ia,ib,if_a,if_b,pa,pb,poses,bodies,iss
                 if !cg_error && d_nm>0 {rad_nm=d_nm/2;}
                 cg_error=0;
             }
-            let chits=puppy_mrc_check_flex_cable_bvh(c,pts,npts,rad_nm,bodies,"",issues,col_rows);
+            let chits=puppy_mrc_check_flex_cable_bvh(c,pts,npts,rad_nm,bodies,"",issues,col_rows,j_string(ia,"id"),j_string(ib,"id"));
             if chits>0 {
                 errs=errs+chits;
                 if col_hits_ptr {store64(col_hits_ptr,load64(col_hits_ptr)+chits);}
@@ -2104,6 +2404,7 @@ fn puppy_mrc_sweep_cables(sdata,mech,asm_id,label,issues,col_rows,bodies,poses) 
                                             cname,na,nb);
                                         hits=hits+1;
                                     }
+                                    hits=hits+puppy_mrc_check_cable_guides(sdata,c,poses,bodies,j_get(mech,"rules"),label,cname,na,nb,0,issues);
                                     if npts>=3 {
                                         let rad_nm=1100000;
                                         if !j_value(j_get(c,"ribbon")) && j_get(c,"diameterMm") {
@@ -2111,7 +2412,7 @@ fn puppy_mrc_sweep_cables(sdata,mech,asm_id,label,issues,col_rows,bodies,poses) 
                                             if !cg_error && d_nm>0 {rad_nm=d_nm/2;}
                                             cg_error=0;
                                         }
-                                        hits=hits+puppy_mrc_check_flex_cable_bvh(c,pts,npts,rad_nm,bodies,label,issues,col_rows);
+                                        hits=hits+puppy_mrc_check_flex_cable_bvh(c,pts,npts,rad_nm,bodies,label,issues,col_rows,j_string(ia,"id"),j_string(ib,"id"));
                                     }
                                 }
                             }
@@ -2676,6 +2977,7 @@ fn puppy_mrc_run_cached(project,asm_wanted,sweep_joints,anim_name,samples,policy
         return res;
     }
 
+    let threads=puppy_thread_map(bodies,data,poses,mech,asm_id);
     let cache_ok=req_cache && !pc_first(j_get(rules,"checks"));
     let rules_key=0;let cache_hit=0;
     if cache_ok {
@@ -2698,7 +3000,7 @@ fn puppy_mrc_run_cached(project,asm_wanted,sweep_joints,anim_name,samples,policy
         floating_cnt=load64(req_cache+80);
         cg_j_int(res,"cableConnections",load64(req_cache+88));
         cg_begin();
-        plan=m_take(72);gui__zero(plan,72);
+        plan=m_take(80);gui__zero(plan,80);store64(plan+72,threads);
         let n=load64(req_cache+112);
         let rows=m_take(n*8);
         let fbuf=load64(req_cache+96);let off=0;let fi=0;
@@ -2727,7 +3029,7 @@ fn puppy_mrc_run_cached(project,asm_wanted,sweep_joints,anim_name,samples,policy
                 let c_errs=0;
                 let na="";let nb="";
                 let has_gap=0;let abs_gap_nm=0;let max_gap_nm=seat_tol;
-                let hca_cnt=0;let th_lbl="";let r_spec=0;
+                let hca_cnt=0;let th_lbl="";let r_spec=0;let engagement=0;
                 let has_cable_dist=0;let cable_dist_nm=0;let cable_arc_nm=0;let cable_bend_nm=0;let cable_taut_nm=0;let cable_ctype="";
                 if !ia || !ib {
                     puppy_mrc_add_issue(issues,"error","missing_instance",m_cat(cname,": instance not found"),cname,"","");
@@ -2740,6 +3042,19 @@ fn puppy_mrc_run_cached(project,asm_wanted,sweep_joints,anim_name,samples,policy
                     if !if_a || !if_b {
                         puppy_mrc_add_issue(issues,"error","missing_interface",m_cat(cname,": referenced mount interface missing"),cname,na,nb);
                         c_errs=c_errs+1;
+                    }else if m_eq(ckind,"thread_engagement") {
+                        th_lbl=j_string(if_a,"thread");hca_cnt=1;
+                        let idx=puppy_geo_index(bodies,j_string(ea,"instanceId"));
+                        let reason="Missing thread geometry";
+                        if idx>=0 && threads {
+                            let row=threads+idx*32;
+                            if load64(row+8) {reason=load64(row+8);}
+                            else if load64(row) {reason=0;engagement=load64(row+16);}
+                        }
+                        if reason {
+                            puppy_mrc_add_issue(issues,"error","invalid_thread_engagement",m_cat(cname,m_cat(": ",reason)),cname,na,nb);
+                            c_errs=c_errs+1;
+                        }
                     }else if m_eq(ckind,"cable") {
                         let pa=puppy_mrc_pose_for(poses,j_string(ia,"id"));
                         let pb=puppy_mrc_pose_for(poses,j_string(ib,"id"));
@@ -2850,6 +3165,11 @@ fn puppy_mrc_run_cached(project,asm_wanted,sweep_joints,anim_name,samples,policy
                 if has_gap {j_add(crow,"gapMm",cg_json_number(abs_gap_nm));}
                 if hca_cnt>0 {cg_j_int(crow,"holeCount",hca_cnt);}
                 if m_len(th_lbl) {cg_j_text(crow,"thread",th_lbl);}
+                if engagement {
+                    cg_j_int(crow,"holeIndex",j_integer(eb,"holeIndex"));
+                    j_add(crow,"engagementMm",cg_json_number(engagement));
+                    if j_get(c,"withdrawalMm") {j_add(crow,"withdrawalMm",cg_json_number(cg_number(j_get(c,"withdrawalMm"))));}
+                }
                 if m_len(j_string(c,"fastener")) {cg_j_text(crow,"fastener",j_string(c,"fastener"));}
                 if m_eq(ckind,"cable") {
                     if has_cable_dist {j_add(crow,"distanceMm",cg_json_number(cable_dist_nm));}
@@ -2990,12 +3310,13 @@ fn puppy_mrc_run_cached(project,asm_wanted,sweep_joints,anim_name,samples,policy
     // 3. Pair policy, exact static mesh intersections and tolerance stack.
     cg_begin();
     plan=puppy_geo_plan(bodies,mech,asm_id,rules,data);
+    store64(plan+72,threads);
     if cg_error || load64(plan+16)<0 || load64(plan+24)<0 {
         puppy_mrc_add_issue(issues,"error","invalid_geometry_rule","Invalid minimum clearance or tolerance","","","");
         cg_begin();store64(plan+16,0);store64(plan+24,0);
     }
     puppy_extra_prepare(plan,rules,mech,asm_id,data,poses,issues,res);
-    checked_pairs=puppy_geo_frame(plan,bodies,"static",issues,col_rows,1,0);
+    checked_pairs=puppy_geo_frame(plan,bodies,poses,"static",issues,col_rows,1,0);
     if chk_sup && chk_phys_contact {
         floating_cnt=puppy_mrc_check_physical_contact(data,bodies,max_contact_gap_nm,issues,floating_rows);
     }

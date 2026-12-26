@@ -1,3 +1,5 @@
+import "sweep-poses.flex";
+
 // Nominal samples remain useful for the constraint solver and cable checks.
 // Keep only the two anchors needed to check the rigid motion between them.
 fn puppy_sweep_context(trace,bodies,poses,data) {
@@ -39,14 +41,17 @@ fn puppy_sweep_free(anchor) {
     return 0;
 }
 
-fn puppy_sweep_frame(parent,data,mech,asm_id,plan,desc,at,anchor,previous,issues,collisions,totals,cache,driver) {
+fn puppy_sweep_frame(parent,data,mech,asm_id,plan,desc,at,anchor,previous,issues,collisions,totals,cache,driver,edited) {
     let problems=j_array();let hits=j_array();
     let base=load64(totals+16);let owned=cg_array();let bodies=0;let poses=0;
     let label=puppy_path_label(desc,at,at,0);
     let trace=load64(totals);let stats=0;
     if trace {stats=cg_v(1000000000000,0,0);}
     if data {
-        poses=puppy_req_poses(data,cache);
+        if !cache && load64(desc+16) && m_eq(j_string(data,"meshBudget"),"xl") {
+            poses=puppy_sweep_parked(data,load64(base+8),edited);
+        }
+        if !poses && !cg_error {poses=puppy_req_poses(data,cache);}
         if poses && anchor && cache {poses=puppy_sweep_snapshot_poses(poses);}
         if poses && !cg_error {bodies=puppy_mrc_frame_bodies(load64(base),load64(base+8),poses,owned);}
     }
@@ -57,7 +62,7 @@ fn puppy_sweep_frame(parent,data,mech,asm_id,plan,desc,at,anchor,previous,issues
         store64(plan+56,load64(plan+56)+1);
         bodies=0;
     }else {
-        puppy_geo_frame(plan,bodies,label,problems,hits,0,stats);
+        puppy_geo_frame(plan,bodies,poses,label,problems,hits,0,stats);
         puppy_mrc_sweep_cables(data,mech,asm_id,label,problems,hits,bodies,poses);
         puppy_mrc_sweep_cable_reach(data,mech,asm_id,label,problems,poses);
         store64(totals+8,load64(totals+8)+1);
@@ -303,7 +308,7 @@ fn puppy_sweep_run(source,mech,asm_id,plan,desc,drives,samples,issues,hits,total
                 at=load64(drive+8)+puppy_path_scalar(load64(drive+16)-load64(drive+8),at);
             }else {at=at/100;}
         }
-        previous=puppy_sweep_frame(parent,data,mech,asm_id,plan,desc,at,load64(row+8),previous,issues,hits,totals,cache,driver);
+        previous=puppy_sweep_frame(parent,data,mech,asm_id,plan,desc,at,load64(row+8),previous,issues,hits,totals,cache,driver,edited);
         s=s+1;
     }
     puppy_sweep_free(previous);

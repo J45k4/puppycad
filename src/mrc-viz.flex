@@ -122,8 +122,14 @@ fn puppy_mrc_fix_hint(code) {
     if m_eq(code,"cable_connector_mismatch") {return "Match connectorType on both cable_port interfaces.";}
     if m_eq(code,"missing_cable_body") {return "Point cableInstanceId to a valid wire/cable part instance in the assembly.";}
     if m_eq(code,"cable_endpoint_detached") {return "Route the physical cable body so its ends reach both connected cable_port origins.";}
-    if m_eq(code,"cable_collision") {return "Add link-attached guide waypoints ('guides') or adjust port orientation so the flex cable clears all parts.";}
+    if m_eq(code,"cable_collision") {return "Add link-attached guide waypoints ('guides') or run auto_route_cables so the flex cable clears all parts.";}
     if m_eq(code,"cable_bend_radius") {return "Increase bendMm or add guide waypoints so the cable avoids sharp hairpin bends.";}
+    if m_eq(code,"cable_port_buried") {return "Move the cable_port origin to the outer surface and point axis outward (or run auto_route_cables with fixBadPorts/snapPorts).";}
+    if m_eq(code,"cable_port_detached") {return "Seat the cable_port origin within cablePortSeatToleranceMm of its owner part surface (or run auto_route_cables with snapPorts).";}
+    if m_eq(code,"cable_guide_buried") {return "Move the guide waypoint outside solid geometry (or re-run auto_route_cables).";}
+    if m_eq(code,"cable_guide_detached") {return "Move the guide waypoint closer to its anchor instance or increase maxOffsetMm / maxCableGuideOffsetMm.";}
+    if m_eq(code,"cable_guide_missing_instance") {return "Set guide instanceId to a valid occurrence in this assembly.";}
+    if m_eq(code,"cable_forced_wrap") {return "Re-route the nominal cable path around obstacles (run auto_route_cables) so it does not rely on PBD push-out wrapping.";}
     if m_eq(code,"insufficient_clearance") || m_eq(code,"tolerance_clearance") {
         return "Increase the separation at the reported pose. Allow for both parts' tolerances. Declare intentional seating on the connection.";
     }

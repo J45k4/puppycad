@@ -2767,7 +2767,13 @@ fn puppy_pcb3d_upload_scene(project,mesh) {
             if !puppy_pcb3d_scene_mesh {ok=0;}
         }
         if ok && !render_mesh_upload(puppy_pcb3d_scene_mesh,load64(buf),count,0x88e4) {ok=0;}
-        if ok {
+        if ok && puppy_embed_mode {
+            // The read-only viewer keeps this mesh for motion. Hand over the
+            // allocation instead of duplicating every board vertex in WASM.
+            puppy_pcb3d_scene_base=load64(buf);
+            puppy_pcb3d_scene_base_bytes=load64(buf+16);
+            store64(buf,0);
+        }else if ok {
             let bbytes=count*28;
             let bcopy=alloc(bbytes);
             if bcopy>0 {

@@ -1,6 +1,7 @@
 import "geometry-scenarios.flex";
 import "geometry-rules.flex";
 import "swept-path.flex";
+import "thread-engagement.flex";
 // One byte per unordered pair. Connections are resolved once, outside the
 // O(n^2) frame loop. Keep the first witness for each defect, even on return
 // strokes. A clearance failure must never suppress a later collision.
@@ -108,9 +109,10 @@ fn puppy_geo_rigid(plan,i,j) {
 }
 
 // Plan layout: home bodies, triangular flags, nominal clearance, per-side
-// tolerance, extra checks, probes, intervals, unresolved paths, rigid groups.
+// tolerance, extra checks, probes, intervals, unresolved paths, rigid groups,
+// installed screw/pilot contacts.
 fn puppy_geo_plan(bodies,mech,asm_id,rules,data) {
-    let plan=m_take(72);gui__zero(plan,72);
+    let plan=m_take(80);gui__zero(plan,80);
     let rows=puppy_geo_flags(cg_count(bodies),0);
     store64(plan,bodies);store64(plan+8,rows);store64(plan+32,cg_array());
     if j_get(rules,"minClearanceMm") {store64(plan+16,cg_number(j_get(rules,"minClearanceMm")));}
@@ -127,7 +129,7 @@ fn puppy_geo_plan(bodies,mech,asm_id,rules,data) {
                 let seated=m_eq(kind,"bolted") || m_eq(kind,"revolute_joint") || m_eq(kind,"prismatic_joint");
                 if puppy_mrc_rule_bool(c,"allowContact",seated) {store8(key,load8(key)|GEO_CONTACT);}
                 else if j_get(c,"allowContact") {store8(key,load8(key)&(255-GEO_FASTEN));}
-                if j_value(j_get(c,"allowOverlap")) {store8(key,load8(key)|GEO_EXEMPT);}
+                if j_value(j_get(c,"allowOverlap")) && !m_eq(kind,"thread_engagement") {store8(key,load8(key)|GEO_EXEMPT);}
             }
         }
         c=load64(c+24);
@@ -223,8 +225,9 @@ fn puppy_geo_visit(key,a,b,label,issues,hits,home,stats,minimum,stack) {
     return 1;
 }
 
-fn puppy_geo_frame(plan,bodies,label,issues,hits,home,stats) {
+fn puppy_geo_frame(plan,bodies,poses,label,issues,hits,home,stats) {
     let n=cg_count(bodies);let i=0;let pairs=0;let base=load64(plan);
+    let threads=load64(plan+72);
     let minimum=load64(plan+16);let stack=load64(plan+24)*2;
     let all=home || stats;
     while i<n {
@@ -242,7 +245,14 @@ fn puppy_geo_frame(plan,bodies,label,issues,hits,home,stats) {
                         a=cg_at(base,i);b=cg_at(base,j);original=1;
                     }
                     if j<i {let tmp=a;a=b;b=tmp;}
-                    pairs=pairs+puppy_geo_visit(puppy_geo_pair(plan,i,j),a,b,label,issues,hits,original,stats,minimum,stack);
+                    // Coaxial withdrawal must stay inside the proven stroke.
+                    // All other relative motion needs the regular solid test.
+                    if threads && puppy_thread_pair(threads,i,j)
+                        && (original || puppy_thread_stroke(threads,i,j,bodies,poses,0,0)) {
+                        pairs=pairs+1;
+                    }else {
+                        pairs=pairs+puppy_geo_visit(puppy_geo_pair(plan,i,j),a,b,label,issues,hits,original,stats,minimum,stack);
+                    }
                 }
                 j=j+1;
             }

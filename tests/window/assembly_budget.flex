@@ -39,20 +39,21 @@ fn test_hover_late_solid_vertex_and_move_camera() {
     return 0;
 }
 
-fn test_pick_last_instance_beyond_262144_triangles() {
-    // Both the last vertex and the last triangle exceed the old XL limits.
-    let doc=tc_cylinder_grid(36,36,64);
+fn test_pick_last_instance_beyond_524288_triangles() {
+    // 2,304 cylinders, 294,912 vertices and 580,608 triangles. Both the
+    // geometry evaluator and the picker must retain the final cylinder.
+    let doc=tc_cylinder_grid(48,48,64);
     let data=j_get(tc_row(doc,"items",1),"data");
     cg_j_text(data,"meshBudget","xl");
     // Put the last instance alone at the centre of the plan view.
-    let last=tc_row(data,"instances",1295);
+    let last=tc_row(data,"instances",2303);
     let pos=j_get(j_get(last,"transform"),"translation");
-    tc_update(pos,"{\"x\":210,\"y\":210}");
+    tc_update(pos,"{\"x\":282,\"y\":282}");
     let path=tc_write(tc_path("xl-grid.json"),j_encode(doc));
     ui_open(path,"Assembly opened",0);
     ui_key("3");ui_verify("Top view");
     ui_click(480,320);
-    ui_verify("Cylinder 1295");
+    ui_verify("Cylinder 2303");
     image_free(ui_frame("xl-last-pick.png"));
     ui_stop();
     return 0;

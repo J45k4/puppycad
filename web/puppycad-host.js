@@ -28,12 +28,12 @@ function translateShaderToES300(src) {
     return "#version 300 es\nprecision highp float;\nprecision highp int;\n" + out;
 }
 
-export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, onResize, shouldIgnoreKey, onLog, onEvent, onContextLost }) {
+export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, onResize, shouldIgnoreKey, onLog, onEvent, onContextLost, lowMemory = false }) {
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
 
     const gl = webgpu ? null : canvas.getContext("webgl2", {
-        antialias: true,
+        antialias: !lowMemory,
         alpha: false,
         depth: true,
         stencil: false,
@@ -272,9 +272,12 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
     let canvasFocused = true;
 
     function updateCanvasPixelSize() {
-        const dpr = window.devicePixelRatio || 1;
         const cw = Math.max(1, Math.round(canvas.clientWidth));
         const ch = Math.max(1, Math.round(canvas.clientHeight));
+        // The embed can run inside another page on a high-DPI phone. Bound
+        // both the scale and the backing store, including on orientation change.
+        const ratio = window.devicePixelRatio || 1;
+        const dpr = lowMemory ? Math.min(ratio, 1.5, Math.sqrt(800000 / (cw * ch))) : ratio;
         const pw = Math.max(1, Math.round(cw * dpr));
         const ph = Math.max(1, Math.round(ch * dpr));
         if (canvas.width !== pw || canvas.height !== ph) {
@@ -676,7 +679,7 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         glBufferData: (target, size, dataPtr, usage) => {
             const t = Number(target), sz = Number(size);
             const curId = boundBuf.get(t) || 0;
-            if (dataPtr && t === 0x8a11 && curId && bufSizes.get(curId) === sz) {
+            if (dataPtr && (t === 0x8a11 || (lowMemory && t === 0x8892)) && curId && bufSizes.get(curId) === sz) {
                 gl.bufferSubData(t, 0, u8().subarray(Number(dataPtr), Number(dataPtr) + sz));
                 return 0n;
             }
