@@ -1,4 +1,5 @@
 import "access-checks.flex";
+import "bearing-checks.flex";
 
 // Runtime state stays in the parent arena. Only numeric observations are
 // carried across scratch frames. Each record contains rule, result, two
@@ -75,6 +76,10 @@ fn puppy_extra_resolve(rule,rec,data,mech,asm_id,poses,bodies,issues) {
         store64(rec+16,drives);
     }else if m_eq(kind,"toolAccess") {
         return puppy_tool_check(rule,result,mech,asm_id,data,poses,bodies,issues);
+    }else if m_eq(kind,"assemblyPath") {
+        return puppy_assembly_path(rule,result,data,bodies,issues);
+    }else if m_eq(kind,"bearingFit") {
+        return puppy_bearing_fit(rule,result,data,bodies,issues);
     }else {
         return puppy_access_path(rule,result,data,bodies,issues);
     }

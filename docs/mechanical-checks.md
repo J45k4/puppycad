@@ -145,6 +145,17 @@ can prove separation even when the radial and axial ranges overlap. The
 same argument works for two drives rotating about a common principal axis,
 including counter-rotation.
 
+On compact mechanisms with parallel Z axes, gears can share a motion
+curve while turning about different pivots. For collision-only checks
+PuppyCAD can bound their relative rotation in short intervals. The
+projection of each moving triangle stays inside the convex hull of its
+two endpoint projections enlarged by a bound on curvature and roundoff.
+Only non-horizontal faces cut the interior of a horizontal slice.
+Starting with separated solids, the slices cannot begin to overlap
+without two such boundaries meeting. This test can prove separation or
+defer to the general 3D search. Clearance checks keep the full distance
+test. No additional pair exemptions are used.
+
 A rolling element can also spin about a tilted axis while a cage carries
 it in a circle. For small assemblies, PuppyCAD bounds all the vertices
 by a sphere around the spin centre. Its orbit projects to a disk in the
@@ -371,7 +382,9 @@ and offsets use world coordinates unless a mounting axis is specified.
 | `ground` | Check the lowest world Z of `targets` above `groundZMm` (default 0) against `minClearanceMm`. Omit `targets` to include all solids and use `exclude` to omit the tires. Include suspension or body movement in a sweep to check dynamic ground clearance. |
 | `insertion` | Move `target` from its installed pose plus `offsetMm: [x,y,z]` to the installed pose. Include `movesWith` for companions and `exclude` for parts installed later. |
 | `removal` | Move from the installed pose to the offset. Use `movesWith` for the service unit and `exclude` for parts already removed. |
-| `toolAccess` | Name a bolted `connection`, choose `side` (`a` or `b`), and specify `diameterMm` and `lengthMm`. The cylinder starts at each hole along the interface axis. Optional `reverse: true` reverses the direction before applying a signed axial `offsetMm`. |
+| `assemblyPath` | Search for a straight insertion of `target` along the specified world `axis`. PuppyCAD computes the stroke and checks both directions by default. |
+| `bearingFit` | Measure coaxial lands and compare the worst-case diametral clearances with the requested intervals. |
+| `toolAccess` | Name a `bolted` or `thread_engagement` connection in `connection`, choose `side` (`a` or `b`), and specify `diameterMm` and `lengthMm`. Check each hole on a bolted pattern, or only the screw seat or selected pilot on a threaded connection. Optional `reverse: true` reverses the interface axis before applying a signed axial `offsetMm`. |
 
 Clearance, pinch and ground checks share the saved pose and all requested
 motion paths. Insertion, removal and tool checks start from the saved model.
@@ -383,6 +396,86 @@ direction. A blocked tool includes the zero-based `holeIndex` and origin.
 A blocked path leaves alternative assembly sequences open.
 The tool cylinder represents axial access for a socket or driver.
 It does not cover a wrench swing or hand clearance.
+The optional `against` list limits a tool check to parts already present
+at that assembly stage. Omit it for access to a fully assembled project.
+
+### Axial assembly and bearing fits
+
+A gear train may rotate freely while its bearing cannot get past either
+shoulder during assembly. Check the stage just before fitting the retainer.
+The following example uses a selected bearing sample in a 50 × 66 × 8 mm
+seat. The dimensions are example drawing limits in millimetres.
+
+```json
+[
+  {
+    "id": "install",
+    "type": "assemblyPath",
+    "axis": "z",
+    "target": "CrossRoller",
+    "against": ["Carrier", "Nose"]
+  },
+  {
+    "id": "fit",
+    "type": "bearingFit",
+    "axis": "z",
+    "centerMm": [0, 0, 46.8],
+    "widthMm": 8,
+    "bearing": "CrossRoller",
+    "shaft": "Carrier",
+    "housing": "Nose",
+    "boreMm": [49.996, 50],
+    "outsideMm": [65.995, 66],
+    "shaftMm": [49.980, 49.991],
+    "housingMm": [66.005, 66.025],
+    "innerClearanceMm": [0.003, 0.023],
+    "outerClearanceMm": [0.005, 0.030],
+    "stops": [
+      {"part": "Carrier", "side": "negative", "radiusMm": 26, "maxGapMm": 0.001},
+      {"part": "InnerClamp", "side": "positive", "radiusMm": 26, "maxGapMm": 0.001},
+      {"part": "Nose", "side": "negative", "radiusMm": 32, "maxGapMm": 0.001},
+      {"part": "Collar", "side": "positive", "radiusMm": 32, "maxGapMm": 0.001}
+    ]
+  }
+]
+```
+
+Both checks accept assembly axes `x`, `y` or `z`. For `assemblyPath`,
+omit `against` to include every other solid or list the parts already in
+place. Add companions to `movesWith` for a preassembled unit such as a
+planet and its sleeve. The solver uses one stroke for the whole unit and
+tests each moving part against every stationary part. Use `side` to
+require `positive` or `negative`. With `either` (the
+default), one clear path suffices. Each offset clears the projected bounds
+by the requested `minClearanceMm` plus 1 mm. Look under each direction for
+the offset, status and blockers. The first clear side is reported as
+`approach`. An inconclusive path cannot pass on its own. The result covers
+one rigid insertion at a time. Use explicit waypoints for a bent path.
+
+For `bearingFit`, supply the bearing centre in assembly coordinates. The
+checker follows one closed contour around the axis at 10%, 50% and 90%
+of the width. Corners must cover all 16 angular sectors and lie within
+the requested diameter band. It measures the shaft OD, both bearing diameters and
+the housing bore independently of mate metadata. Use fine, coaxial surfaces
+with enough angular samples and a straight seat across those sections.
+Centre and width must locate the bearing ends to 0.0002 mm in the model.
+Insufficient coverage or dimensions outside their bands give `bearing_land`.
+
+Optional `stops` check axial retention. Each entry selects one shoulder
+and a radius on the flat bearing end. At 16 equally spaced angles the
+checker looks for the nearest flat faces on that side of the centre
+plane. A missing face, penetration or gap over `maxGapMm` gives
+`bearing_stop`. Select a radius on the intended ring using the supplier
+drawing. These samples check axial location only. They do not predict
+clamp force or contact pressure.
+
+All six intervals are inclusive. For each hole and journal, minimum
+clearance equals the smallest hole minus the largest journal. Maximum
+clearance uses the opposite extremes. Negative limits describe interference.
+A stack outside the clearance interval gives `bearing_fit`. The two
+intervals in the result come from the drawing limits, even when a mesh
+dimension fails. The mesh checks are sampled. Real runout, finish,
+preload, thermal growth and assembly forces need independent assessment.
 
 ### Paths with a change of direction
 
@@ -438,7 +531,8 @@ Clear endpoints alone cannot prove the path between them.
 
 - `sweepSamples` counts solved nominal poses including extra keys.
   `sweepIntervals` counts paths between anchors. `sweepProbes` counts
-  additional adaptive probes, which can be different for every pair.
+  additional adaptive probes and bounded planar intervals, which can be
+  different for every pair.
 - `issues` retains a witness per defect and pair. A gap finding does not
   suppress a later collision. Each named motion has independent witnesses
   tagged with `motionId`. Inspect `pose`, `betweenSamples` and the applicable

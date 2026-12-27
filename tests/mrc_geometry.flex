@@ -502,6 +502,157 @@ fn test_pinch_gap_opens_and_closes_inside_one_interval() {
     return 0;
 }
 
+fn test_assembly_paths_compute_travel_and_accept_the_clear_end_only() {
+    let doc=geo_stop(geo_fixture(),0,20);
+    geo_checks(doc,"[{\"id\":\"fromEnd\",\"type\":\"assemblyPath\",\"axis\":\"z\",\"target\":\"Slide\"}]");
+    let rep=geo_report(doc,"");
+    let r=geo_check(rep,"fromEnd","passed");
+    tc_fields(r,"{\"approach\":\"negative\",\"checkedPairs\":2}");
+    tc_fields(j_get(r,"positive"),"{\"status\":\"blocked\",\"offsetMm\":[0,0,26]}");
+    tc_fields(j_get(r,"negative"),"{\"status\":\"clear\"}");
+    tc_fields(tc_get(r,"positive/issues/0"),"{\"instanceB\":\"Stop\",\"code\":\"insertion_blocked\"}");
+    ft_eq(j_integer(rep,"errorCount"),0,"an alternative is not an error");
+    let check=tc_get(doc,"mechanical/rules/checks/0");
+    cg_j_text(check,"side","positive");
+    tc_fields(geo_issue(geo_report(doc,""),"assembly_blocked"),"{\"instanceB\":\"Stop\"}");
+    cg_j_set(check,"axis",j_text("x"));
+    geo_check(geo_report(doc,""),"fromEnd","passed");
+    cg_j_set(check,"against",tc_json("[\"Stop\",\"stop\"]"));
+    geo_issue(geo_report(doc,""),"invalid_geometry_rule");
+    cg_j_set(check,"against",tc_json("[\"Slide\"]"));
+    geo_issue(geo_report(doc,""),"invalid_geometry_rule");
+    return 0;
+}
+
+fn test_axial_subassembly_uses_one_stroke_and_checks_companion_parts() {
+    let doc=geo_stop(geo_fixture(),70,-10);let data=tc_data(doc);
+    j_add(j_get(data,"instances"),0,tc_json("{\"id\":\"wall\",\"name\":\"Wall\",\"partId\":\"part-arm\"}"));
+    ground_link(data,"wall","{\"x\":70,\"y\":0,\"z\":12}");
+    geo_checks(doc,"[{\"id\":\"group\",\"type\":\"assemblyPath\",\"target\":\"Slide\",\"movesWith\":[\"Stop\"],\"axis\":\"z\"}]");
+    let r=geo_check(geo_report(doc,""),"group","passed");
+    tc_fields(r,"{\"approach\":\"negative\",\"checkedPairs\":4}");
+    tc_fields(j_get(r,"positive"),"{\"status\":\"blocked\",\"offsetMm\":[0,0,28]}");
+    tc_fields(tc_get(r,"positive/issues/0"),"{\"instanceA\":\"Stop\",\"instanceB\":\"Wall\"}");
+    let c=tc_get(doc,"mechanical/rules/checks/0");
+    cg_j_text(c,"side","positive");
+    geo_issue(geo_report(doc,""),"assembly_blocked");
+    cg_j_set(c,"against",tc_json("[\"Stop\",\"Wall\"]"));
+    geo_issue(geo_report(doc,""),"invalid_geometry_rule");
+    cg_j_set(c,"against",tc_json("[\"Wall\"]"));
+    cg_j_set(c,"movesWith",tc_json("[\"Slide\"]"));
+    geo_issue(geo_report(doc,""),"invalid_geometry_rule");
+    return 0;
+}
+
+fn test_pinned_assembly_path_matches_saved_rule_without_overriding_it() {
+    let doc=geo_stop(geo_fixture(),0,20);
+    geo_checks(doc,"[{\"id\":\"entry\",\"type\":\"assemblyPath\",\"axis\":\"z\",\"target\":\"Slide\"}]");
+    let rule=tc_json("{\"id\":\"combined\",\"type\":\"mechanical\"}");
+    j_add(rule,"checks",tc_copy(tc_get(doc,"mechanical/rules/checks")));
+    let rep=geo_rule(doc,rule,0);
+    ft_eq(cg_j_count(j_get(rep,"checks")),1,"one copy of exact match");
+    tc_fields(geo_check(rep,"entry","passed"),"{\"approach\":\"negative\"}");
+    tc_set(rule,"checks/0/axis",j_text("y"));
+    geo_issue(geo_rule(doc,rule,1),"invalid_geometry_rule");
+    return 0;
+}
+
+fn geo_bearing_ring(nodes,inner,outer) {
+    let part=tc_copy(nodes);
+    let circle=tc_json("{\"id\":\"outer\",\"type\":\"sketchPrimitive\",\"sketchId\":\"native-sketch-1\",\"primitive\":{\"id\":\"outer\",\"type\":\"circle\",\"center\":{\"x\":0,\"y\":0},\"radius\":4,\"segments\":32}}");
+    cg_j_set(j_get(circle,"primitive"),"radius",tc_json(outer));tc_replace(tc_at(part,4),circle);
+    if inner {
+        let hole=tc_copy(circle);let extrude=tc_copy(tc_at(part,5));
+        cg_j_set(hole,"id",j_text("inner"));cg_j_set(j_get(hole,"primitive"),"id",j_text("inner"));
+        cg_j_set(j_get(hole,"primitive"),"radius",tc_json(inner));
+        tc_replace(tc_at(part,5),hole);j_add(part,0,extrude);
+    }
+    return part;
+}
+
+// Two eccentric annuli 0.06 mm apart. Their centres translate together
+// when the timing matches. A change to either speed or timing causes a
+// real collision hidden between the two nominal endpoint samples.
+fn test_planar_rotation_bound_respects_phase_and_different_easing() {
+    let doc=geo_stop(geo_fixture(),0,0);let data=tc_data(doc);
+    tc_set(doc,"mechanical/rules/minClearanceMm",j_number(0));
+    tc_set(doc,"mechanical/rules/checkPhysicalContact",j_new(5,0));
+    let nodes=geo_bearing_ring(tc_get(doc,"items/1/data/cad/nodes"),"1","4");
+    tc_set(nodes,"4/primitive/center/x",j_number(10));
+    tc_set(nodes,"5/primitive/center/x",j_number(10));
+    tc_set(doc,"items/1/data/cad/nodes",nodes);
+    tc_set(data,"connectors/2/position/x",tc_json("8.06"));
+    let i=0;
+    while i<2 {
+        tc_update(tc_row(data,"mates",i),"{\"type\":\"revolute\",\"limits\":[0,720]}");
+        i=i+1;
+    }
+    let clip=tc_json("{\"name\":\"Orbit\",\"id\":\"orbit\",\"durationMs\":1000,\"tracks\":[{\"mateId\":\"ground-slide\",\"easing\":\"linear\",\"keyframes\":[{\"t\":0,\"angle\":0},{\"t\":1000,\"angle\":180}]}]}");
+    let second=tc_copy(tc_get(clip,"tracks/0"));cg_j_set(second,"mateId",j_text("ground-stop"));
+    j_add(j_get(clip,"tracks"),0,second);
+    let clips=j_array();j_add(clips,0,clip);tc_set(data,"animations",clips);
+    let opts="--animation Orbit --samples 2";
+    let r=geo_report(doc,opts);
+    tc_fields(r,"{\"sweepComplete\":true,\"collisionCount\":0,\"sweepSamples\":2}");
+    ft_gt(j_integer(r,"sweepProbes"),0,"real intervals are checked");
+    ft_lt(j_integer(r,"sweepProbes"),80,"chord bound handles the close-running pair");
+    // Two full turns have identical end poses. The entire interval matters.
+    tc_set(clip,"tracks/0/keyframes/1/angle",j_number(720));
+    tc_set(second,"keyframes/1/angle",j_number(720));
+    let turns=geo_report(doc,opts);
+    tc_fields(turns,"{\"sweepComplete\":true,\"collisionCount\":0,\"sweepSamples\":2}");
+    ft_gt(j_integer(turns,"sweepProbes"),j_integer(r,"sweepProbes"),"multiple turns retain their travel");
+    ft_lt(j_integer(turns,"sweepProbes"),240,"multi-turn motion stays within the planar bound");
+    tc_set(clip,"tracks/0/keyframes/1/angle",j_number(180));
+    tc_set(second,"keyframes/1/angle",j_number(360));
+    tc_fields(geo_issue(geo_report(doc,opts),"mesh_collision"),"{\"betweenSamples\":true}");
+    tc_set(second,"keyframes/1/angle",j_number(180));
+    tc_set(second,"easing",j_text("smooth"));
+    tc_fields(geo_issue(geo_report(doc,opts),"mesh_collision"),"{\"betweenSamples\":true}");
+    return 0;
+}
+
+fn test_bearing_fit_checks_the_solid_and_the_worst_case_independently() {
+    let doc=geo_stop(geo_fixture(),0,0);let data=tc_data(doc);
+    tc_set(data,"instances/0/partId",j_text("part-base"));
+    let nodes=tc_get(doc,"items/1/data/cad/nodes");
+    let shell=tc_copy(tc_row(doc,"items",1));
+    tc_update(shell,"{\"name\":\"Case\",\"id\":\"part-case\"}");
+    tc_set(shell,"data/cad/nodes",geo_bearing_ring(nodes,"8.01","12"));
+    j_add(j_get(doc,"items"),0,shell);
+    tc_set(doc,"items/0/data/cad/nodes",geo_bearing_ring(nodes,0,"3.99"));
+    tc_set(doc,"items/1/data/cad/nodes",geo_bearing_ring(nodes,"4","8"));
+    j_add(j_get(data,"instances"),0,tc_json("{\"id\":\"case\",\"name\":\"Case\",\"partId\":\"part-case\"}"));
+    ground_link(data,"case","{\"x\":0,\"y\":0,\"z\":0}");
+    tc_set(doc,"mechanical/rules/minClearanceMm",j_number(0));
+    geo_checks(doc,"[{\"id\":\"seat\",\"type\":\"bearingFit\",\"axis\":\"z\",\"centerMm\":[0,0,2.5],\"widthMm\":5,\"shaft\":\"Slide\",\"bearing\":\"Stop\",\"housing\":\"Case\",\"shaftMm\":[7.975,7.985],\"boreMm\":[7.999,8.001],\"outsideMm\":[15.999,16.001],\"housingMm\":[16.01,16.025],\"innerClearanceMm\":[0.014,0.026],\"outerClearanceMm\":[0.009,0.026]}]");
+    let report=geo_report(doc,"");
+    if j_integer(report,"errorCount") {m_print(2,j_encode(report));}
+    tc_fields(geo_check(report,"seat","passed"),"{\"innerClearanceMm\":[0.014,0.026],\"outerClearanceMm\":[0.009,0.026]}");
+    let rule=tc_get(doc,"mechanical/rules/checks/0");
+    j_add(j_get(data,"instances"),0,tc_json("{\"id\":\"clamp\",\"name\":\"Clamp\",\"partId\":\"part-arm\"}"));
+    ground_link(data,"clamp","{\"x\":0,\"y\":0,\"z\":5}");
+    cg_j_set(rule,"stops",tc_json("[{\"part\":\"Clamp\",\"side\":\"positive\",\"radiusMm\":6,\"maxGapMm\":0.001}]"));
+    let stop=geo_check(geo_report(doc,""),"seat","passed");
+    tc_fields(tc_get(stop,"stops/0"),"{\"samples\":16,\"worstGapMm\":0,\"passed\":true}");
+    tc_set(data,"connectors/6/position/z",tc_json("5.25"));
+    tc_fields(geo_issue(geo_report(doc,""),"bearing_stop"),"{\"instanceB\":\"Clamp\",\"worstGapMm\":0.25}");
+    tc_set(rule,"stops/0/radiusMm",j_number(9));
+    geo_issue(geo_report(doc,""),"invalid_geometry_rule");
+    tc_set(rule,"stops/0/radiusMm",j_number(6));
+    tc_set(data,"connectors/6/position/z",j_number(5));
+    cg_j_set(rule,"shaftMm",tc_json("[7.975,7.985001]"));
+    tc_fields(geo_issue(geo_report(doc,""),"bearing_fit"),"{\"minMm\":0.013999,\"dimension\":\"innerClearanceMm\"}");
+    cg_j_set(rule,"shaftMm",tc_json("[7.975,7.985]"));
+    cg_j_set(rule,"centerMm",tc_json("[0.003,0,2.5]"));
+    geo_issue(geo_report(doc,""),"bearing_land");
+    cg_j_set(rule,"centerMm",tc_json("[0,0,2.5]"));cg_j_set(rule,"widthMm",j_number(4));
+    tc_fields(geo_issue(geo_report(doc,""),"bearing_land"),"{\"dimension\":\"widthMm\"}");
+    cg_j_set(rule,"boreMm",tc_json("[8.01,8]"));
+    geo_issue(geo_report(doc,""),"invalid_geometry_rule");
+    return 0;
+}
+
 fn test_assembly_and_maintenance_paths_use_real_meshes() {
     let doc=geo_stop(geo_fixture(),1,20);
     geo_checks(doc,"[{\"id\":\"install\",\"type\":\"insertion\",\"target\":\"Slide\",\"offsetMm\":[0,0,100]},{\"id\":\"service\",\"type\":\"removal\",\"target\":\"Slide\",\"offsetMm\":[0,0,100]}]");

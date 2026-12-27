@@ -1,4 +1,5 @@
 import "swept-bars.flex";
+import "swept-planar.flex";
 // Sweep rigid triangle meshes along a chain of joint motions. Fractions use
 // 1e8 units per interval, angles use microdegrees and coordinates use nm.
 // A segment is split at every keyframe, so each input is monotone. Each step
@@ -493,6 +494,13 @@ fn puppy_path_probe(a,b,lo,hi,limit,evidence) {
 // unwrapped angles and the absolute witness time. Bound total work and
 // propagate the first collision or inconclusive span without skipping it.
 fn puppy_path_search(a,b,lo,hi,limit,evidence) {
+    if !limit && !lo && hi==PATH_ONE {
+        let intervals=puppy_planar_intervals(a,b);
+        if intervals {
+            store64(evidence+16,load64(evidence+16)+intervals);
+            return 0;
+        }
+    }
     let p=load64(a+8);let q=load64(b+8);
     if !p && q {return puppy_path_probe(b,a,lo,hi,limit,evidence);}
     if !p || !q || load64(p) || load64(q) || !load64(p+16) || !load64(q+16) {

@@ -141,6 +141,9 @@ fn puppy_mrc_fix_hint(code) {
     if m_eq(code,"pinch_unverified") {return "Run Sweep Joints or define a motion that changes the gap between the two parts.";}
     if m_eq(code,"tool_access_blocked") {return "Check tool diameter, reach and approach direction at the reported hole. Move the obstruction or change the mount.";}
     if m_eq(code,"insertion_blocked") || m_eq(code,"removal_blocked") {return "Try a different approach, split the assembly or change the order of operations.";}
+    if m_eq(code,"assembly_blocked") || m_eq(code,"assembly_unverified") {return "Check the reported approach sides, seated parts and installation order.";}
+    if m_eq(code,"bearing_land") || m_eq(code,"bearing_fit") {return "Check the bearing axis, seat diameters and worst-case clearance limits.";}
+    if m_eq(code,"bearing_stop") {return "Check the axial location and radius of the retaining shoulder.";}
     if m_eq(code,"sweep_unverified") || m_eq(code,"sweep_failed") {return "Review joint limits and constraints, and split complex motion into shorter keyframed segments.";}
     if m_eq(code,"invalid_geometry_rule") {return "Verify the named check, referenced parts, joint limits and dimensions.";}
     if m_eq(code,"mesh_collision") {return "Separate intersecting parts or adjust joint limits / animation keyframes.";}

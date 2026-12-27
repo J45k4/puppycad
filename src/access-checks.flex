@@ -110,7 +110,9 @@ fn puppy_tool_check(rule,result,mech,asm_id,data,poses,bodies,issues) {
         }
         c=load64(c+24);
     }
-    if !conn || !m_eq(j_string(conn,"kind"),"bolted") {return cg_fail("Expected a bolted tool connection");}
+    if !conn {return cg_fail("Missing tool connection");}
+    let threaded=m_eq(j_string(conn,"kind"),"thread_engagement");
+    if !threaded && !m_eq(j_string(conn,"kind"),"bolted") {return cg_fail("Expected a bolted or threaded tool connection");}
     let end=j_get(conn,j_string(rule,"side"));let id=j_string(end,"instanceId");
     let inst=pc_find(j_get(data,"instances"),id);
     let iface=puppy_mrc_find_iface(mech,j_string(inst,"partId"),j_string(end,"interface"));
@@ -129,13 +131,30 @@ fn puppy_tool_check(rule,result,mech,asm_id,data,poses,bodies,issues) {
     let radius=(cg_number(j_get(rule,"diameterMm"))+1)/2;let length=cg_number(j_get(rule,"lengthMm"));
     let offset=0;if j_get(rule,"offsetMm") {offset=cg_number(j_get(rule,"offsetMm"));}
     let buf=m_take(13*24);let h=0;let hit=0;
-    while h<cg_count(holes) {
+    let mask=0;let against=j_get(rule,"against");
+    if against {
+        mask=m_take(cg_count(bodies));gui__zero(mask,cg_count(bodies));
+        if !puppy_access_mark(data,bodies,mask,against,1) {return 0;}
+    }
+    let stop=cg_count(holes);
+    // One screw in a shared tapping pattern is one tool approach.
+    if threaded {
+        let index=j_get(end,"holeIndex");
+        if m_eq(j_string(rule,"side"),"b") {
+            if (stop>1 && !index) || (index && j_kind(index)!=1) {return cg_fail("Expected a threaded tool holeIndex");}
+            h=j_integer(end,"holeIndex");
+        }else if stop!=1 {return cg_fail("Expected one screw seat");}
+        if h<0 || h>=stop {return cg_fail("Invalid threaded tool holeIndex");}
+        stop=h+1;
+    }
+    let first=h;
+    while h<stop {
         let p=cg_at(holes,h);let origin=m_take(24);let k=0;
         while k<24 {store64(origin+k,load64(p+k)+load64(axis+k)*offset/1000000);k=k+8;}
         let j=0;
         while j<cg_count(bodies) {
             let b=cg_at(bodies,j);
-            if puppy_tool_hits(b,origin,basis,radius,length,buf) {
+            if (!mask || load8(mask+j)) && puppy_tool_hits(b,origin,basis,radius,length,buf) {
                 let msg=m_cat(name,m_cat(" tool approach blocked by ",load64(b+8)));
                 let issue=puppy_mrc_add_issue(issues,"error","tool_access_blocked",msg,name,j_string(inst,"name"),load64(b+8));
                 cg_j_text(issue,"checkId",j_string(rule,"id"));cg_j_int(issue,"holeIndex",h);
@@ -146,7 +165,7 @@ fn puppy_tool_check(rule,result,mech,asm_id,data,poses,bodies,issues) {
         }
         h=h+1;
     }
-    cg_j_int(result,"holesChecked",h);
+    cg_j_int(result,"holesChecked",h-first);
     return !hit;
 }
 

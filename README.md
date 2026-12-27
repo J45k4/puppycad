@@ -90,6 +90,10 @@ also checks a door moving with its window, physical joint specifications,
 tolerances, assembly and service paths, tool access, pinch points and ground
 clearance. Its dimensions are example design targets.
 
+Generate [involute spur gear profiles](docs/gear-profiles.md) with
+`--gear-profile`. Check [bearing fits and axial assembly paths](docs/mechanical-checks.md#axial-assembly-and-bearing-fits)
+against the saved 3D geometry before closing a housing.
+
 ## Local designs
 
 Keep product files in a separate Git checkout under `designs/`. PuppyCAD

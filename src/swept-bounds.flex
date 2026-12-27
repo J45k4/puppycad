@@ -246,9 +246,20 @@ fn puppy_path_span_near(x,y,pad) {
         && load64(x+24)+pad>=load64(y+16) && load64(y+24)+pad>=load64(x+16);
 }
 
+// Axial spins preserve height exactly. A shoulder ending at the other
+// solid's end face cannot penetrate that solid while turning. Use the
+// full opposite solid here, not a local triangle (which could be an
+// interior step). Keep the old padding for clearance and tilted axes.
+fn puppy_path_flush_end(a,b,x,y,axis) {
+    if !axis || !load64(axis+160) {return 0;}
+    let k=load64(axis+8);
+    return load64(x+24)<=load64(b+64+k) || load64(x+16)>=load64(b+88+k)
+        || load64(y+24)<=load64(a+64+k) || load64(y+16)>=load64(a+88+k);
+}
+
 fn puppy_path_radial_bvh(a,b,ia,ib,ra,rb,pad,axis) {
     let x=ra+ia*32;let y=rb+ib*32;
-    if !puppy_path_span_near(x,y,pad) {return 0;}
+    if !puppy_path_span_near(x,y,pad) || puppy_path_flush_end(a,b,x,y,axis) {return 0;}
     let na=load64(a+32)+ia*64;let nb=load64(b+32)+ib*64;
     let ca=load64(na+48);let cb=load64(nb+48);
     if ca<0 && cb<0 {
@@ -257,7 +268,7 @@ fn puppy_path_radial_bvh(a,b,ia,ib,ra,rb,pad,axis) {
             let sa=ra+load64(a+40)/2+(load64(na+56)+i)*32;let j=0;
             while j< -cb {
                 let sb=rb+load64(b+40)/2+(load64(nb+56)+j)*32;
-                if puppy_path_span_near(sa,sb,pad)
+                if puppy_path_span_near(sa,sb,pad) && !puppy_path_flush_end(a,b,sa,sb,axis)
                     && puppy_path_cone_candidate(load64(a+16)+(load64(na+56)+i)*144,
                         load64(b+16)+(load64(nb+56)+j)*144,axis,pad) {return 1;}
                 j=j+1;
@@ -411,7 +422,7 @@ fn puppy_path_radial_candidate(a,b,limit) {
     let mark=m_mark();
     if !rb {rb=puppy_path_radial_buffer(cb,center,k,frame);}
     let axis=0;
-    if !frame {axis=m_take(160);store64(axis,center);store64(axis+8,k);}
+    if !frame {axis=m_take(168);store64(axis,center);store64(axis+8,k);store64(axis+160,!limit);}
     let ok=!rb || puppy_path_radial_bvh(ca,cb,load64(ca+48),load64(cb+48),ra,rb,pad,axis);
     m_reset(mark);
     if ra_temp {m_reset(ra_mark);}

@@ -188,7 +188,9 @@ ACTUATOR_SUFFIX_RE = re.compile(r"(Shell|Nose|Liner|Collar|CrossRoller|PilotBear
 
 def b64_gz(path: pathlib.Path, compresslevel: int = 6) -> tuple[str, int, int]:
     raw = path.read_bytes()
-    gz = gzip.compress(raw, compresslevel=compresslevel)
+    # A packed page can key a native loading preview. The current wall
+    # time must not change that key when neither geometry nor viewer changed.
+    gz = gzip.compress(raw, compresslevel=compresslevel, mtime=0)
     return base64.b64encode(gz).decode("ascii"), len(raw), len(gz)
 
 
@@ -200,6 +202,7 @@ def b64_gz_cached(path: pathlib.Path, compresslevel: int = 6) -> tuple[str, int,
             cached = json.loads(sidecar.read_text(encoding="utf-8"))
             if (
                 cached.get("size") == st.st_size
+                and cached.get("gzip_mtime") == 0
                 and cached.get("mtime_ns") == st.st_mtime_ns
                 and cached.get("level") == compresslevel
                 and isinstance(cached.get("b64"), str)
@@ -214,6 +217,7 @@ def b64_gz_cached(path: pathlib.Path, compresslevel: int = 6) -> tuple[str, int,
             json.dumps(
                 {
                     "size": st.st_size,
+                    "gzip_mtime": 0,
                     "mtime_ns": st.st_mtime_ns,
                     "level": compresslevel,
                     "raw": raw_len,

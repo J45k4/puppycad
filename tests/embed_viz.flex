@@ -112,6 +112,12 @@ fn test_embed_mode_orbit_pick_and_motion() {
     ft_vec_push(viz_args,"22");
     tc_run(viz_args,0);
 
+    // Both gzip streams use a zero modification time, so repacking the
+    // same input later can reuse the matching native preview.
+    let packed=tc_read(html_path);
+    ft_ok(ft_p_has(packed,"const PCAD_B64 = \"H4sIAAAAAAA"),"stable project gzip header");
+    ft_ok(ft_p_has(packed,"const WASM_B64 = \"H4sIAAAAAAA"),"stable viewer gzip header");
+
     let url=m_cat("file://",ft_path_abs(html_path));
     chrome_open(exe,"embed",url);
     embed_wait_ready();

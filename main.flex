@@ -6,6 +6,7 @@ import "cad/author.flex";
 import "cad/project-access.flex";
 import "cad/studio-edit.flex";
 import "src/files.flex";
+import "src/gear-profile.flex";
 import "src/editor.flex";
 import "src/web-entry.flex";
 import "src/mcp-server.flex";
@@ -660,10 +661,16 @@ fn puppy_project_cli(argc,argv) {
 }
 
 fn puppy_cli_usage() {
-    return "Usage: puppycad FILE.pcad | FILE.pcad.ir | FILE.json | FILE.step\n       puppycad --view-mode FILE.pcad\n       puppycad --project FILE status|inspect|query|route-cables [SPEC] [--save]|analyze KIND [SPEC]|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS] [--cg-overlay|--audit-overlay|--stress-overlay]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --validate-requirements RULES.json\n       puppycad --live [--socket PATH] [--server URL --project SLUG --token TOKEN] status|inspect|query|check-requirements RULES.json|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--requirements RULES.json] [--socket PATH | --server URL --project SLUG --token TOKEN]\n       puppycad --mcp-exec --project FILE --sandbox-dir DIR\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --ir INPUT [OUTPUT.pcad.ir]\n       puppycad --pack INPUT.json|INPUT.pcad.ir OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json|OUTPUT.pcad.ir\n       puppycad --inspect FILE | --dump FILE\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]";
+    return "Usage: puppycad FILE.pcad | FILE.pcad.ir | FILE.json | FILE.step\n       puppycad --view-mode FILE.pcad\n       puppycad --project FILE status|inspect|query|route-cables [SPEC] [--save]|analyze KIND [SPEC]|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS] [--cg-overlay|--audit-overlay|--stress-overlay]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --gear-profile SPEC.json|-\n       puppycad --validate-requirements RULES.json\n       puppycad --live [--socket PATH] [--server URL --project SLUG --token TOKEN] status|inspect|query|check-requirements RULES.json|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--requirements RULES.json] [--socket PATH | --server URL --project SLUG --token TOKEN]\n       puppycad --mcp-exec --project FILE --sandbox-dir DIR\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --ir INPUT [OUTPUT.pcad.ir]\n       puppycad --pack INPUT.json|INPUT.pcad.ir OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json|OUTPUT.pcad.ir\n       puppycad --inspect FILE | --dump FILE\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]";
 }
 
 fn main(argc,argv) {
+    if argc>=2 && m_eq(load64(argv+8),"--gear-profile") {
+        if argc!=3 {return puppy_error("Expected a gear file or -");}
+        let gear=puppy_gear_profile(puppy_req_input(load64(argv+16)));
+        if !gear {return puppy_error(cg_error);}
+        m_print(1,j_encode(gear));m_print(1,"\n");return 0;
+    }
     if argc==2 && (m_eq(load64(argv+8),"--help") || m_eq(load64(argv+8),"-h")) {
         m_print(1,puppy_cli_usage());m_print(1,"\n");return 0;
     }

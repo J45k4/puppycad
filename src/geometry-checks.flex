@@ -394,8 +394,16 @@ fn puppy_geo_rules(project,policy) {
     if checks {
         let combined=j_get(out,"checks");
         if !combined {combined=j_array();j_add(out,"checks",combined);}
-        let row=pc_first(checks);
-        while row {j_add(combined,0,j_parse(j_encode(row)));row=load64(row+24);}
+        // A pinned copy of an identical saved check is the same obligation.
+        // A different check with the same ID must still fail validation.
+        let by_id=j_object();let row=pc_first(combined);
+        while row {j_add(by_id,j_string(row,"id"),j_text(j_encode(row)));row=load64(row+24);}
+        row=pc_first(checks);
+        while row {
+            let text=j_encode(row);
+            if !m_eq(j_string(by_id,j_string(row,"id")),text) {j_add(combined,0,j_parse(text));}
+            row=load64(row+24);
+        }
     }
     return out;
 }

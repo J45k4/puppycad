@@ -119,9 +119,20 @@ fn test_control_obeys_command_range_and_rejects_disconnected_hardware() {
 
 // Use the authored camera and verify the picked occurrence before every
 // click. Screen positions here are for a 1440 x 900 rendered viewport.
+fn view_hover_at(x,y,id,label) {
+    // XSync confirms that X11 received the pointer event. The renderer
+    // can still be presenting the previous frame on a busy or capped host.
+    ui_pointer(x,y);ui_sync(45);
+    let until=ft_proc_now_ms()+6000;let v=view_state();
+    while !m_eq(j_string(v,"hoveredInputId"),id) && ft_proc_now_ms()<until {
+        ui_sync(40);v=view_state();
+    }
+    ft_str_eq(j_string(v,"hoveredInputId"),id,label);
+    return 0;
+}
+
 fn view_press(x,y,id,mid) {
-    ui_pointer(x,y);ui_sync(180);
-    ft_str_eq(j_string(view_state(),"hoveredInputId"),id,ft_p_cat3("modeled control at ",m_int(x),m_cat(", ",m_int(y))));
+    view_hover_at(x,y,id,ft_p_cat3("modeled control at ",m_int(x),m_cat(", ",m_int(y))));
     ui_click(x,y);
     let v=view_state();
     ft_str_eq(j_string(v,"lastInputId"),id,"input occurrence");
@@ -195,8 +206,8 @@ fn test_opencar_switches_handles_and_window_on_open_door() {
     ft_eq(view_moved_z(restored,"inst-124"),view_moved_z(open_down,"inst-124"),"glass returns to pose on rotated door");
     // Reselecting the authored view uses the door's new transform. The
     // original screen positions now line up with the controls again.
-    ui_click(1075,20);ui_sync(280);ui_pointer(817,720);ui_sync(200);
-    ft_str_eq(j_string(view_state(),"hoveredInputId"),"inst-1726","control camera follows the moved switch bank");
+    ui_click(1075,20);ui_verify("Switches view");
+    view_hover_at(817,720,"inst-1726","control camera follows the moved switch bank");
     view_press(865,586,"inst-577","mate-123");
     let closed=view_stopped();
     tc_fields(view_control(closed,"mate-123"),"{\"angleDeg\":0}");

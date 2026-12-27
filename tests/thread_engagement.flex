@@ -66,6 +66,25 @@ fn thread_test_reject(doc) {
     tc_issue(report,"invalid_thread_engagement",1);tc_issue(report,"mesh_collision",1);return 1;
 }
 
+fn test_thread_driver_access_from_head_and_selected_pilot() {
+    let doc=thread_test_fixture();
+    let checks=tc_json("[{\"id\":\"socket\",\"type\":\"toolAccess\",\"connection\":\"Tap\",\"side\":\"a\",\"diameterMm\":3,\"lengthMm\":20,\"reverse\":true,\"offsetMm\":4.01}]");
+    cg_j_set(tc_get(doc,"mechanical/rules"),"checks",checks);
+    tc_fields(tc_row(thread_test_check(doc),"checks",0),"{\"holesChecked\":1,\"status\":\"passed\"}");
+    tc_set(checks,"0/offsetMm",j_number(3));
+    tc_issue(thread_test_check(doc),"tool_access_blocked",1);
+    cg_j_set(tc_at(checks,0),"against",tc_json("[\"B\"]"));
+    tc_fields(tc_row(thread_test_check(doc),"checks",0),"{\"holesChecked\":1,\"status\":\"passed\"}");
+    tc_set(checks,"0/against",tc_json("[\"A\",\"B\"]"));
+    tc_issue(thread_test_check(doc),"tool_access_blocked",1);
+    tc_set(doc,"mechanical/interfaces/1/holes",tc_json("[[4,0],[0,0]]"));
+    tc_set(doc,"mechanical/connections/0/b/holeIndex",j_number(1));
+    tc_set(checks,"0/side",j_text("b"));tc_set(checks,"0/reverse",j_new(5,0));
+    tc_set(checks,"0/offsetMm",j_number(10));
+    tc_fields(tc_row(thread_test_check(doc),"checks",0),"{\"holesChecked\":1,\"status\":\"passed\"}");
+    return 0;
+}
+
 fn test_thread_contact_is_explicit_and_pair_specific() {
     let doc=thread_test_fixture();
     tc_fields(thread_test_check(doc),"{\"checkedPairs\":1,\"passedConnections\":1,\"errorCount\":0,\"collisionCount\":0}");
@@ -104,6 +123,21 @@ fn thread_test_sweep(doc,samples) {
     let path=tc_write(tc_path("service.json"),j_encode(doc));
     let args=m_cat("query --mrc --animation Service --samples ",m_int(samples));
     return j_get(tc_output(tc_project(path,args),0),"mrc");
+}
+
+fn test_axial_rotation_can_reject_flush_shoulder_but_not_intruding_shank() {
+    let doc=thread_test_fixture();let m=tc_get(doc,"mechanical");
+    tc_set(m,"connections",j_array());tc_set(m,"interfaces",j_array());
+    tc_update(j_get(m,"rules"),"{\"minClearanceMm\":0,\"checkPhysicalContact\":false}");
+    let part=tc_row(doc,"items",1);
+    thread_test_solid(part,"[[2.15,11],[2.15,0],[8,0],[8,14]]");
+    let data=tc_data(doc);
+    tc_update(tc_row(data,"mates",0),"{\"type\":\"revolute\",\"name\":\"Spin\",\"limits\":[0,360]}");
+    tc_set(data,"animations",tc_json("[{\"name\":\"Service\",\"id\":\"test\",\"durationMs\":1000,\"tracks\":[{\"mateId\":\"ground-a\",\"easing\":\"linear\",\"keyframes\":[{\"t\":0,\"angle\":0},{\"t\":1000,\"angle\":360}]}]}]"));
+    tc_fields(thread_test_sweep(doc,2),"{\"sweepComplete\":true,\"sweepProbes\":0,\"collisionCount\":0}");
+    thread_test_solid(part,"[[1.65,11],[1.65,0],[8,0],[8,14]]");
+    tc_issue(thread_test_sweep(doc,2),"mesh_collision",1);
+    return 0;
 }
 
 fn test_thread_withdrawal_checks_axis_stroke_and_intermediate_motion() {
