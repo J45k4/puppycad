@@ -77,6 +77,77 @@ fn test_render_orbit_z_and_y_up() {
     return 0;
 }
 
+fn test_render_ortho_zoom_keeps_front_and_back_pickable() {
+    let v=render_view();let o=render_orbit(RENDER_UP_Z);
+    let ro=alloc(24);let rd=alloc(24);let xyd=alloc(24);let pt=alloc(24);
+    render_orbit_set_radius(o,200);
+    render_orbit_standard_view(o,2);
+    render_orbit_set_ortho(o,1);
+    render_orbit_set_zoom(o,40);
+    ft_require(render_orbit_sync_view(o,v,801,601),"sync top view");
+    ft_require(render_view_unproject_ray(v,513,263,ro,rd),"cursor before zoom");
+    let x=load64(ro);let y=load64(ro+8);
+    ft_require(render_orbit_zoom_wheel(o,v,8,513,263,801,601,1),"zoom to the limit");
+    ft_eq(render_view_distance(v),26,"retain the full ortho magnification");
+    ft_eq(load64(render_orbit_pan(o)+16),0,"cursor zoom does not move along the optical axis");
+    ft_require(render_view_project_nm(v,x,y,0,xyd),"project the cursor anchor");
+    ft_le(rv_abs(load64(xyd)-513),1,"anchored X");
+    ft_le(rv_abs(load64(xyd+8)-263),1,"anchored Y");
+    ft_require(render_view_in_frustum(v,x/1000000,y/1000000,100,0),"front face inside the near plane");
+    ft_require(render_view_in_frustum(v,x/1000000,y/1000000,-100,0),"back face inside the far plane");
+    ft_require(render_view_unproject_ray(v,513,263,ro,rd),"close-up pick ray");
+    ft_gt(load64(ro+16),101000000,"pick starts in front of the assembly");
+    ft_require(render_view_project_nm(v,x,y,100000000,xyd),"project the front face");
+    ft_require(render_ray_point(pt,ro,rd,load64(xyd+16)),"unproject the front face");
+    ft_le(rv_abs(load64(pt+16)-100000000),1000,"pick and display depths agree");
+
+    // An axial offset can arise when orbiting around a part away from the centre.
+    render_orbit_shift_pan(o,16,-400000000);
+    ft_require(render_orbit_sync_view(o,v,801,601),"sync panned top view");
+    ft_require(render_view_in_frustum(v,x/1000000,y/1000000,100,0),"axial pan cannot cut the front");
+    render_orbit_standard_view(o,5);
+    ft_require(render_orbit_sync_view(o,v,801,601),"sync panned bottom view");
+    ft_require(render_view_in_frustum(v,x/1000000,y/1000000,100,0),"reverse view keeps the far face");
+
+    render_orbit_shift_pan(o,16,400000000);
+    render_orbit_set_ortho(o,0);
+    ft_require(render_orbit_sync_view(o,v,801,601),"switch to perspective");
+    ft_eq(load64(render_view_eye(v)+16),-26,"perspective still moves the eye with zoom");
+    syscall(11,v,render_view_bytes(),0,0,0,0);syscall(11,o,render_orbit_bytes(),0,0,0,0);
+    syscall(11,ro,24,0,0,0,0);syscall(11,rd,24,0,0,0,0);syscall(11,xyd,24,0,0,0,0);syscall(11,pt,24,0,0,0,0);
+    return 0;
+}
+
+fn test_render_ortho_closeup_orbits_about_displaced_hit() {
+    let v=render_view();let o=render_orbit(RENDER_UP_Z);
+    let hit=alloc(24);let xyd=alloc(24);
+    render_orbit_set_radius(o,318);
+    render_orbit_set_angles(o,66000,52000,67000);
+    render_orbit_set_ortho(o,1);
+    render_orbit_shift_pan(o,16,85000000);
+    store64(hit,0);store64(hit+8,0);store64(hit+16,85000000);
+    ft_require(render_orbit_sync_view(o,v,801,601),"sync rolled view of exploded part");
+    ft_require(render_view_project_nm(v,0,0,85000000,xyd),"project displaced hit");
+    let depth=load64(xyd+16);
+    ft_require(render_orbit_zoom_wheel(o,v,8,400,300,801,601,1),"magnify displaced hit");
+    ft_require(render_view_project_nm(v,0,0,85000000,xyd),"project magnified hit");
+    ft_le(rv_abs(load64(xyd+16)-depth),1,"ortho zoom leaves hit depth unchanged");
+    ft_require(render_orbit_begin(o,v,RENDER_DRAG_ORBIT,400,300,hit,801,601),"orbit about hit");
+    let i=1;
+    while i<=5 {
+        ft_require(render_orbit_move(o,v,400+53*i,300+29*i,801,601),"orbit at maximum zoom");
+        ft_require(render_view_in_frustum(v,0,0,85,0),"pivot stays visible");
+        ft_require(render_view_project_nm(v,0,0,85000000,xyd),"project orbit pivot");
+        ft_le(rv_abs(load64(xyd)-400),1,"pivot X remains centred");
+        ft_le(rv_abs(load64(xyd+8)-300),1,"pivot Y remains centred");
+        i=i+1;
+    }
+    render_orbit_end(o);
+    syscall(11,v,render_view_bytes(),0,0,0,0);syscall(11,o,render_orbit_bytes(),0,0,0,0);
+    syscall(11,hit,24,0,0,0,0);syscall(11,xyd,24,0,0,0,0);
+    return 0;
+}
+
 fn test_render_view_in_frustum() {
     let v=render_view();
     ft_require(render_view_look_at_xyz(v,0,0,5000,0,0,0,0,1000000,0,800,600,1900000,100,10000),"frustum setup");

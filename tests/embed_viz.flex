@@ -33,6 +33,19 @@ fn embed_mouse(kind,btn,x,y) {
     return 0;
 }
 
+// DevTools acknowledges pointer events before the next animation frame
+// delivers them to the editor. An empty pick is meaningful only afterwards.
+fn embed_wait_input() {
+    let deadline=ft_proc_now_ms()+10000;
+    while ft_proc_now_ms()<deadline {
+        let idle=chrome_eval("!window.__puppyViz.host.hasQueuedEvents && !window.__puppyViz.host.isPointerDown");
+        if j_value(idle) {return 0;}
+        tc_wait(25);
+    }
+    ft_require(0,"embedded viewer did not finish processing pointer input");
+    return 0;
+}
+
 fn embed_shot(name) {
     let shot=chrome_call("Page.captureScreenshot",tc_json("{\"format\":\"png\"}"));
     let path=tc_path(name);
@@ -464,6 +477,66 @@ fn embed_faceted_html(doc) {
     ft_vec_push(viz_args,"25");
     tc_run(viz_args,0);
     return html_path;
+}
+
+fn test_embed_exploded_ortho_closeup() {
+    let exe=chrome_executable();
+    if !exe {ft_skip("headless Chromium unavailable, set CHROME_BIN");return 0;}
+    if !ft_isreg("workdir/flexscript/web/puppycad.wasm") {ft_skip("puppycad.wasm not built");return 0;}
+    let path=embed_faceted_html(embed_faceted_doc());
+    chrome_open(exe,"embed-closeup",m_cat("file://",ft_path_abs(path)));
+    embed_wait_ready();
+    // Both parts move outside the original bounds. Looking down X, the
+    // orange arm covers the blue base even at a zoom distance inside the gap.
+    chrome_eval("(() => {const e=window.__puppyViz.exports; e.puppy_web_part_set_vis(2n,0n); e.puppy_web_set_explode_offset(0n,0n,60000000n,0n); e.puppy_web_set_explode_offset(1n,60000000n,60000000n,0n); e.puppy_web_set_explode(1000000n);})()");
+    chrome_eval("(() => {const e=window.__puppyViz.exports; e.puppy_web_set_ortho(1n); e.puppy_web_standard_view(1n); e.puppy_web_vis_fit(); e.puppy_web_zoom(8n); e.puppy_web_draw_now();})()");
+    let centre=chrome_eval("(() => {const r=document.querySelector('#puppycad-canvas').getBoundingClientRect(); return {x:Math.floor(r.x+r.width/2),y:Math.floor(r.y+r.height/2)};})()");
+    let x=j_integer(centre,"x");let y=j_integer(centre,"y");
+    let img=embed_shot("embed-exploded-closeup.png");
+    let rgb=tc_pixel(img,x,y);
+    image_free(img);
+    ft_gt(rgb>>16,(rgb&255)+20,"nearest orange face remains visible at maximum zoom");
+    // Exercise the packed host's touch mapping as well as native picking.
+    chrome_eval("window.touchAt=(type,id,dx)=>{const c=document.querySelector('#puppycad-canvas'), r=c.getBoundingClientRect(); c.dispatchEvent(new PointerEvent('pointer'+type,{pointerType:'touch',pointerId:id,clientX:r.x+r.width/2+dx,clientY:r.y+r.height/2}));}; touchAt('down',1,0); touchAt('up',1,0)");
+    embed_wait_input();
+    let label=j_value(chrome_eval("window.__puppyViz.host.readCString(window.__puppyViz.exports.puppy_web_picked_label())"));
+    ft_str_eq(label,"ArmBox","pick hits the visible face of the exploded part");
+    let before=j_value(chrome_eval("(() => {const e=window.__puppyViz.exports; e.puppy_web_clear_pick(); e.puppy_web_vis_fit(); e.puppy_web_zoom(5n); e.puppy_web_draw_now(); return Number(e.puppy_zoom_val());})()"));
+    chrome_eval("touchAt('down',1,-10); touchAt('down',2,10); touchAt('move',1,-70); touchAt('move',2,70); touchAt('up',2,70); touchAt('up',1,-70)");
+    embed_wait_input();
+    ft_lt(j_value(chrome_eval("Number(window.__puppyViz.exports.puppy_zoom_val())")),before,"pinch zooms while panning");
+    ft_str_eq(j_value(chrome_eval("window.__puppyViz.host.readCString(window.__puppyViz.exports.puppy_web_picked_label())")),"","pinch never selects the first contact");
+    return 0;
+}
+
+fn test_embed_exploded_pcb_pick() {
+    let exe=chrome_executable();
+    if !exe {ft_skip("headless Chromium unavailable, set CHROME_BIN");return 0;}
+    if !ft_isreg("workdir/flexscript/web/puppycad.wasm") {ft_skip("puppycad.wasm not built");return 0;}
+    let doc=embed_faceted_doc();
+    cg_j_set(doc,"electrical",tc_load(tc_fixture("project/netlist.json")));
+    cg_j_text(tc_get(doc,"items/0"),"pcbBoardId","board-1");
+    tc_set(doc,"items/0/data/cad/nodes/1/vertices",tc_json("[[0,0,0],[60,0,0],[60,40,0],[0,40,0],[0,0,1.6],[60,0,1.6],[60,40,1.6],[0,40,1.6]]"));
+    tc_set(doc,"electrical/boards/0/placements/1/at",tc_json("[30,20]"));
+    let path=embed_faceted_html(doc);
+    chrome_open(exe,"embed-pcb-pick",m_cat("file://",ft_path_abs(path)));
+    embed_wait_ready();
+    // Hide the other boards and move the visible one 120 mm during explosion.
+    chrome_eval("(() => {const e=window.__puppyViz.exports; e.puppy_web_part_set_vis(0n,0n); e.puppy_web_part_set_vis(2n,0n); e.puppy_web_set_explode_offset(1n,240000000n,0n,0n); e.puppy_web_set_explode(500000n);})()");
+    chrome_eval("(() => {const e=window.__puppyViz.exports; e.puppy_web_set_ortho(1n); e.puppy_web_standard_view(2n); e.puppy_web_vis_fit(); e.puppy_web_zoom(8n); e.puppy_web_draw_now();})()");
+    let centre=chrome_eval("(() => {const r=document.querySelector('#puppycad-canvas').getBoundingClientRect();return {x:Math.floor(r.x+r.width/2),y:Math.floor(r.y+r.height/2)};})()");
+    let x=j_integer(centre,"x");let y=j_integer(centre,"y");
+    embed_mouse("mousePressed","left",x,y);
+    embed_mouse("mouseReleased","left",x,y);
+    embed_wait_input();
+    let label=j_value(chrome_eval("window.__puppyViz.host.readCString(window.__puppyViz.exports.puppy_web_picked_label())"));
+    ft_ok(ft_p_starts(label,"U1"),m_cat("component follows exploded board, got ",label));
+    chrome_eval("(() => {const e=window.__puppyViz.exports; e.puppy_web_clear_pick(); e.puppy_web_part_set_vis(1n,0n); e.puppy_web_draw_now();})()");
+    embed_mouse("mousePressed","left",x,y);
+    embed_mouse("mouseReleased","left",x,y);
+    embed_wait_input();
+    ft_str_eq(j_value(chrome_eval("window.__puppyViz.host.readCString(window.__puppyViz.exports.puppy_web_picked_label())")),"","hidden board ignores the tap");
+    return 0;
 }
 
 fn test_embed_mode_faceted_staged_open() {

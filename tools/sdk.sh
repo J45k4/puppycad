@@ -93,6 +93,10 @@ pcad_stage_app_sdk() {
     if ! grep -Fq 'innerDiameterMm' "$FLEXSCRIPT_LIB/cad/project.flex"; then
         "${apply[@]}" < patches/cad-hollow-pipe-sweep.patch
     fi
+    # Keep orthographic zoom independent of clipping and picking depth in both builds.
+    if ! grep -Fq 'fn render__orbit_eye_distance(' "$FLEXSCRIPT_LIB/render/view.flex"; then
+        "${apply[@]}" < patches/render-ortho-depth.patch
+    fi
     if ! grep -Fq '(sw_v3 == 3)' "$FLEXSCRIPT_LIB/render/shaders-compiled.flex"; then
         "${apply[@]}" < patches/render-studio-rigid-quat.patch
     fi

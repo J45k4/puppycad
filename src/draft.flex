@@ -711,7 +711,7 @@ fn puppy_draft_bind_3d_uniforms(camera,distance) {
         i=i+8;
     }
     return render_sketch_set_3d(puppy_sketch_material,camera,distance,puppy_radius_mm(),
-        puppy_is_ortho(),puppy_pan,puppy_draft_frame,axes,axes+24);
+        puppy_is_ortho(),render_view_pan(puppy_view),puppy_draft_frame,axes,axes+24);
 }
 fn puppy_draft_point(x,y) {
     if puppy_draft_3d && puppy_draft_frame {

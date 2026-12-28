@@ -974,8 +974,14 @@ fn puppy_embed_event(event) {
         if puppy_button {puppy_view_end(0);}
         return 1;
     }
-    if kind==GUI_WHEEL && !puppy_button {
+    // The Web host sends pinch steps while the two-finger pan is held.
+    if kind==GUI_WHEEL && (!puppy_button || puppy_button==2) {
         puppy_zoom_wheel(gui_event_dy(event));
+        if puppy_button==2 && !puppy_is_ortho() {
+            // A perspective zoom changes the depth of the active pan plane.
+            let win=load64(puppy_device);
+            render_orbit_begin(puppy_orbit,puppy_view,RENDER_DRAG_PAN,puppy_pointer_x,puppy_pointer_y,0,gui_width(win),gui_height(win));
+        }
         return 1;
     }
     if kind==GUI_KEY_DOWN {

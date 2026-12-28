@@ -599,30 +599,6 @@ fn puppy_pcb3d_cyl(buf,pose,scale,cx,cy,z0,z1,rad,segs,rgb,mat_id) {
     return 1;
 }
 
-fn puppy_pcb3d_ring(buf,pose,scale,cx,cy,z0,z1,r_in,r_out,segs,rgb,mat_id) {
-    if z1<z0 {let tz=z0;z0=z1;z1=tz;}
-    if r_in<=0 {return puppy_pcb3d_cyl(buf,pose,scale,cx,cy,z0,z1,r_out,segs,rgb,mat_id);}
-    if r_out<=r_in {r_out=r_in+200;}
-    let i=0;
-    while i<segs {
-        let a0=(i*360000)/segs;
-        let a1=(((i+1)%segs)*360000)/segs;
-        let c0=cg_cos(a0);let s0=cg_sin(a0);
-        let c1=cg_cos(a1);let s1=cg_sin(a1);
-        let ix0=cx+(r_in*c0)/1000000;let iy0=cy+(r_in*s0)/1000000;
-        let ix1=cx+(r_in*c1)/1000000;let iy1=cy+(r_in*s1)/1000000;
-        let ox0=cx+(r_out*c0)/1000000;let oy0=cy+(r_out*s0)/1000000;
-        let ox1=cx+(r_out*c1)/1000000;let oy1=cy+(r_out*s1)/1000000;
-        // Top, bottom, outer wall, inner wall
-        puppy_pcb3d_quad(buf,pose,scale,ix0,iy0,z1, ox0,oy0,z1, ox1,oy1,z1, ix1,iy1,z1, rgb,mat_id);
-        puppy_pcb3d_quad(buf,pose,scale,ix0,iy0,z0, ix1,iy1,z0, ox1,oy1,z0, ox0,oy0,z0, rgb,mat_id);
-        puppy_pcb3d_quad(buf,pose,scale,ox0,oy0,z0, ox1,oy1,z0, ox1,oy1,z1, ox0,oy0,z1, rgb,mat_id);
-        puppy_pcb3d_quad(buf,pose,scale,ix1,iy1,z0, ix0,iy0,z0, ix0,iy0,z1, ix1,iy1,z1, rgb,mat_id);
-        i=i+1;
-    }
-    return 1;
-}
-
 fn puppy_pcb3d_ring_exposed(buf,pose,scale,cx,cy,z0,z1,r_in,r_out,segs,is_bottom,rgb,mat_id) {
     if z1<z0 {let tz=z0;z0=z1;z1=tz;}
     if r_in<=0 {return puppy_pcb3d_cyl(buf,pose,scale,cx,cy,z0,z1,r_out,segs,rgb,mat_id);}
@@ -774,6 +750,10 @@ fn puppy_pcb3d_cap_hex(buf,pose,scale,cx,cy,z0,z1,rad,is_bottom,rgb,mat_id) {
 fn puppy_pcb3d_extrude_profile(buf,pose,scale,outline,z0,z1,rgb,material) {
     let profile=m_buffer();
     if puppy_pcb_profile(profile,outline)<0 {return 0;}
+    return puppy_pcb3d_profile_solid(buf,pose,scale,profile,load64(m_data(profile)),0,z0,z1,rgb,material);
+}
+
+fn puppy_pcb3d_profile_solid(buf,pose,scale,profile,outer,sides,z0,z1,rgb,material) {
     let base=m_data(profile);let n=load64(base);let bands=load64(base+8);
     let pts=base+16;let t=pts+n*16;let i=0;
     while i<bands {
@@ -789,19 +769,53 @@ fn puppy_pcb3d_extrude_profile(buf,pose,scale,outline,z0,z1,rgb,material) {
         }
         t=t+48;i=i+1;
     }
-    let area=0;i=0;
-    while i<n {
-        let p=pts+i*16;let q=pts+((i+1)%n)*16;
-        area=area+load64(p)*load64(q+8)-load64(q)*load64(p+8);i=i+1;
-    }
-    if area<0 {let swap=z0;z0=z1;z1=swap;}
-    i=0;
-    while i<n {
-        let p=pts+i*16;let q=pts+((i+1)%n)*16;
-        let x=load64(p);let y=load64(p+8);let u=load64(q);let v=load64(q+8);
-        puppy_pcb3d_quad(buf,pose,scale,x,y,z0,u,v,z0,u,v,z1,x,y,z1,rgb,material);i=i+1;
+    let end=outer;let start=0;
+    while start<n {
+        let area=0;i=start;
+        while i<end {
+            let j=i+1;if j==end {j=start;}
+            let p=pts+i*16;let q=pts+j*16;
+            area=area+load64(p)*load64(q+8)-load64(q)*load64(p+8);i=i+1;
+        }
+        let low=z0;let high=z1;
+        if (area<0)!=(start>0) {low=z1;high=z0;}
+        i=start;
+        while i<end {
+            let j=i+1;if j==end {j=start;}
+            let p=pts+i*16;let q=pts+j*16;
+            let x=load64(p);let y=load64(p+8);let u=load64(q);let v=load64(q+8);
+            puppy_pcb3d_quad(buf,pose,scale,x,y,low,u,v,low,u,v,high,x,y,high,rgb,material);i=i+1;
+        }
+        start=end;end=end+sides;
     }
     return 1;
+}
+
+// The sketch kernel accepts up to 24 perimeter points. For finer imported
+// outlines, keep the same drill containment tests and use the PCB scan fill.
+fn puppy_pcb3d_profile_drills(buf,pose,scale,outline,holes,bw,bh,thick) {
+    let outer=cg_j_count(outline);let sides=64;let count=cg_j_count(holes);
+    if outer<3 || count<1 || count>20 {return 0;}
+    let n=outer+sides*count;let pts=m_take(n*16);let p=pc_first(outline);
+    let loop=cg_array();let i=0;
+    while p {
+        let dst=pts+i*16;
+        if !puppy_pcb_xy_um(p,dst) {return 0;}
+        cg_push(loop,cg_v(load64(dst)*1000,load64(dst+8)*1000,0));
+        i=i+1;p=load64(p+24);
+    }
+    let rings=cg_array();let saved=cg_error;cg_error=0;
+    let valid=cb_hole_rings(holes,bw*1000,bh*1000,sides,1,loop,rings,cg_array());
+    cg_error=saved;
+    if !valid || cg_count(rings)!=count {return 0;}
+    while i<n {
+        let ring=cg_at(rings,(i-outer)/sides);let v=cg_at(ring,(i-outer)%sides);
+        store64(pts+i*16,load64(v)/1000);store64(pts+i*16+8,load64(v+8)/1000);
+        i=i+1;
+    }
+    let profile=m_buffer();
+    if puppy_pcb_profile_loops(profile,pts,n,outer,sides)<0 {return 0;}
+    return puppy_pcb3d_profile_solid(buf,pose,scale,profile,outer,sides,0,thick,0x1b5239,5);
 }
 
 // Build real drilled FR-4 board substrate using CAD's `drilled-board` primitive
@@ -853,7 +867,8 @@ fn puppy_pcb3d_drilled_substrate(buf,pose,scale,bw,bh,thick,board) {
     let ok=mesh && !j_get(mesh,"error") && pc_first(j_get(mesh,"vertices"));
     if !ok {
         cg_error=saved_err;
-        // Preserve the perimeter even when the SDK cannot mesh every drill.
+        if outline && j_kind(outline)==3 && puppy_pcb3d_profile_drills(buf,pose,scale,outline,jholes,bw,bh,thick) {return 1;}
+        // Preserve the perimeter even when a drill is invalid.
         if puppy_pcb3d_extrude_profile(buf,pose,scale,outline,0,thick,0x1b5239,5) {return 1;}
         return puppy_pcb3d_box(buf,pose,scale,0,0,0,bw,bh,thick,0x1b5239,5);
     }
@@ -1260,25 +1275,9 @@ fn puppy_pcb3d_append_board_layers(buf,elec,board,pose,scale,include_substrate,i
         puppy_pcb3d_drilled_substrate(buf,pose,scale,bw,bh,thick,board);
     }
 
-    // 2. Plated mounting hole ENIG gold collars
+    // Board holes are unplated cuts in the substrate (NPTH drill file).
+    // Only vias and actual through-hole pads contribute plated material.
     let xy=m_take(16);let xy2=m_take(16);
-    if lmask&4 {
-        let hsegs=14;if is_asm {hsegs=8;}
-        let hl=pc_first(j_get(board,"holes"));
-        while hl {
-            if puppy_pcb_xy_um(j_get(hl,"at"),xy) {
-                let hx=load64(xy);let hy=load64(xy+8);
-                let hd=puppy_pcb_mm_to_um(j_get(hl,"diameter"),3000);
-                let r_in=hd/2;let r_out=r_in+700;
-                puppy_pcb3d_ring(buf,pose,scale,hx,hy,thick,thick+60,r_in,r_out,hsegs,0xdcb050,3);
-                puppy_pcb3d_ring(buf,pose,scale,hx,hy,-60,0,r_in,r_out,hsegs,0xdcb050,3);
-                if !is_asm {
-                    puppy_pcb3d_ring(buf,pose,scale,hx,hy,0,thick,r_in,r_in+80,14,0xd0a448,3);
-                }
-            }
-            hl=load64(hl+24);
-        }
-    }
 
     // 3. Copper Zones
     let show_routing=1;
@@ -1753,6 +1752,11 @@ fn puppy_pcb3d_drag_has(gids_first,inst_id) {
     return 0;
 }
 
+fn puppy_pcb3d_scene_visible(pid) {
+    if puppy_vis_active && puppy_vis_mask && pid>=0 && pid<puppy_vis_mask_n {return load8(puppy_vis_mask+pid)!=0;}
+    return 1;
+}
+
 fn puppy_pcb3d_draw_selection(is_scene,dragging) {
     let has_sel=(puppy_pcb3d_sel_kind && puppy_pcb3d_sel_id);
     let has_hov=(!dragging && puppy_pcb3d_hov_kind && puppy_pcb3d_hov_id && puppy_pcb3d_hov_wire_is_scene==is_scene);
@@ -1769,17 +1773,29 @@ fn puppy_pcb3d_draw_selection(is_scene,dragging) {
     render_depth_write(puppy_device,0);
     render_studio_set_selection(puppy_material,0,0x7fffffff);
     render_studio_set_overlay(puppy_material,3);
-    let ok=1;let i=0;
+    let ok=1;let i=0;let bi=0;
     while i<n && ok {
         let rec=items+i*160;
         let rk=load64(rec);let rname=strs+load64(rec+8);
         let match_sel=(has_sel && rk==puppy_pcb3d_sel_kind && m_eq(rname,puppy_pcb3d_sel_id+24));
         let match_hov=(has_hov && rk==puppy_pcb3d_hov_kind && m_eq(rname,puppy_pcb3d_hov_id+24));
         if match_sel || match_hov {
-            let mv=0;
-            if is_scene && dragging && load64(rec+16) && puppy_pcb3d_drag_has(drag_gids,strs+load64(rec+16)) {mv=2;}
-            render_studio_set_motion(puppy_material,mv,0,0,0);
-            if !render_studio_draw(puppy_device,puppy_material,mesh,4,load64(rec+24),load64(rec+32)) {ok=0;}
+            let pid=-1;let first=load64(rec+24);let count=load64(rec+32);
+            if is_scene && !dragging && (puppy_gpu_xform_active || puppy_vis_active) {
+                let bp=puppy_pcb3d_scene_parts+bi*24;
+                while bi<puppy_pcb3d_scene_parts_n && first>=load64(bp)+load64(bp+8) {bi=bi+1;bp=bp+24;}
+                if bi<puppy_pcb3d_scene_parts_n {pid=load64(bp+16);}
+            }
+            if puppy_pcb3d_scene_visible(pid) {
+                if puppy_gpu_xform_active && puppy_gpu_xforms && pid>=0 && pid<puppy_gpu_xforms_n {
+                    ok=puppy_gpu_draw_span(mesh,puppy_gpu_xforms+pid*32,first,count);
+                }else {
+                    let mv=0;
+                    if is_scene && dragging && load64(rec+16) && puppy_pcb3d_drag_has(drag_gids,strs+load64(rec+16)) {mv=2;}
+                    render_studio_set_motion(puppy_material,mv,0,0,0);
+                    ok=render_studio_draw(puppy_device,puppy_material,mesh,4,first,count);
+                }
+            }
         }
         i=i+1;
     }
@@ -1971,6 +1987,28 @@ fn puppy_pcb3d_pick_hover_ray_max(is_scene,ray,max_t,out_kind_ptr,out_id_ptr,out
     let items=puppy_pcb3d_items;let n=puppy_pcb3d_items_n;let strs=puppy_pcb3d_strs;
     if is_scene {
         items=puppy_pcb3d_scene_items;n=puppy_pcb3d_scene_items_n;strs=puppy_pcb3d_scene_strs;
+        if (puppy_explode_scale || puppy_vis_active) && puppy_pcb3d_scene_parts_n>0 && items && strs {
+            // The component and copper records are consecutive for each board.
+            // Intersect visible boards in their original frame and keep the
+            // nearest hit, including boards moved outside the saved scene box.
+            let shifted=m_take(24);let local_ray=cg_v(0,load64(ray+8),0);
+            let depth=m_take(8);let found=0;let i=0;let bi=0;
+            while bi<puppy_pcb3d_scene_parts_n && i<n {
+                let bp=puppy_pcb3d_scene_parts+bi*24;
+                let end=load64(bp)+load64(bp+8);let pid=load64(bp+16);
+                let start=i;
+                while i<n && load64(items+i*160+24)<end {i=i+1;}
+                if i>start && puppy_pcb3d_scene_visible(pid) {
+                    store64(local_ray,puppy_explode_pick_origin(load64(ray),pid,shifted));
+                    if puppy_pcb3d_pick_items(1,items+start*160,i-start,strs,local_ray,max_t,out_kind_ptr,out_id_ptr,out_lbl_ptr,depth) {
+                        found=1;max_t=load64(depth);
+                    }
+                }
+                bi=bi+1;
+            }
+            if found && out_t_ptr {store64(out_t_ptr,max_t);}
+            return found;
+        }
         if puppy_pcb3d_scene_bbox_valid {
             let bt_s=m_take(8);
             if !puppy_pcb3d_ray_hit_aabb(ray,puppy_pcb3d_scene_bminx,puppy_pcb3d_scene_bminy,puppy_pcb3d_scene_bminz,
@@ -1978,6 +2016,9 @@ fn puppy_pcb3d_pick_hover_ray_max(is_scene,ray,max_t,out_kind_ptr,out_id_ptr,out
             if load64(bt_s)>max_t {return 0;}
         }
     }
+    return puppy_pcb3d_pick_items(is_scene,items,n,strs,ray,max_t,out_kind_ptr,out_id_ptr,out_lbl_ptr,out_t_ptr);
+}
+fn puppy_pcb3d_pick_items(is_scene,items,n,strs,ray,max_t,out_kind_ptr,out_id_ptr,out_lbl_ptr,out_t_ptr) {
     if !items || !strs || n<=0 {return 0;}
     let orig=load64(ray);let dir=load64(ray+8);
     let ox_um=load64(orig)/1000;let oy_um=load64(orig+8)/1000;let oz_um=load64(orig+16)/1000;
@@ -2830,11 +2871,7 @@ fn puppy_pcb3d_draw_scene() {
         while bi<puppy_pcb3d_scene_parts_n {
             let bp=puppy_pcb3d_scene_parts+bi*24;
             let bf=load64(bp);let bc=load64(bp+8);let pid=load64(bp+16);
-            let show=1;
-            if puppy_vis_active && puppy_vis_mask && pid>=0 && pid<puppy_vis_mask_n {
-                show=load8(puppy_vis_mask+pid)!=0;
-            }
-            if show && bc>0 {
+            if puppy_pcb3d_scene_visible(pid) && bc>0 {
                 if puppy_gpu_xform_active && puppy_gpu_xforms && pid>=0 && pid<puppy_gpu_xforms_n {
                     if !puppy_gpu_draw_span(puppy_pcb3d_scene_mesh,puppy_gpu_xforms+pid*32,bf,bc) {return 0;}
                 }else {

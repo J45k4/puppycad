@@ -141,6 +141,9 @@ fn puppy_bar_pill(rgb,w,x,width,active,hover_id,label,pad_x) {
 // Blend 16×16 masks into the toolbar texture. The marks . + # encode white coverage,
 // while B/b encode Onshape-style sky-blue anchor rings and o encodes a dark hollow center.
 fn puppy_bar_icon(rgb,w,x,y,mask,tone,mirror) {
+    // Icon rows use cg_push. An interrupted or incomplete mask has no
+    // pixels for the missing rows, so never dereference them.
+    if cg_count(mask)<16 {return 0;}
     let row=0;while row<16 {
         let line=cg_at(mask,row);let col=0;while col<16 && x+col<w {
             let sample=col;if mirror {sample=15-col;}
@@ -2054,7 +2057,12 @@ fn puppy_ui_upload_sub(tex,rgb,w,h) {
 fn puppy_toolbar_draw(w,h) {
     let window=load64(puppy_device);let logical=gui_width(window);
     if logical<=0 || logical>16384 {return 0;}
-    if puppy_toolbar_width!=logical || puppy_toolbar_dirty {puppy_toolbar_build(logical);}
+    if puppy_toolbar_width!=logical || puppy_toolbar_dirty {
+        // A large PCB can take the previous geometry pass past its deadline.
+        // Start UI composition with a fresh work budget for its icon arrays.
+        cg_begin();
+        puppy_toolbar_build(logical);
+    }
     let height=76*h/gui_height(window);
     return render_ui_draw(puppy_device,puppy_toolbar_quad,puppy_toolbar_texture,0,h-height,w,height);
 }

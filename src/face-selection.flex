@@ -1318,12 +1318,14 @@ fn puppy_hover_cache_cad_edges(buf,count,tbuf,edges,ecount,vis_first,vis_end) {
 }
 fn puppy_hover_tri_hit(origin,dir) {
     if !puppy_hover_tri_count {return 0;}
-    if !puppy_product_inverse && puppy_hover_sbox_valid && puppy_ray_box_near(origin,dir,puppy_hover_sminx,puppy_hover_sminy,puppy_hover_sminz,puppy_hover_smaxx,puppy_hover_smaxy,puppy_hover_smaxz,0)<0 {return 0;}
+    let moved=puppy_product_inverse || puppy_explode_scale;
+    if !moved && puppy_hover_sbox_valid && puppy_ray_box_near(origin,dir,puppy_hover_sminx,puppy_hover_sminy,puppy_hover_sminz,puppy_hover_smaxx,puppy_hover_smaxy,puppy_hover_smaxz,0)<0 {return 0;}
     let nearest=200000001;let best=-1;let hit_p=m_take(24);
     let pts=m_take(24);let pt=m_take(24);
     let ox=load64(origin);let oy=load64(origin+8);let oz=load64(origin+16);
     let dx=load64(dir);let dy=load64(dir+8);let dz=load64(dir+16);
     if puppy_hover_part_boxes && puppy_hover_part_count>0 {
+        let shifted=0;if puppy_explode_scale {shifted=m_take(24);}
         let pid=0;
         while pid<puppy_hover_part_count {
             let pvis=1;
@@ -1333,13 +1335,13 @@ fn puppy_hover_tri_hit(origin,dir) {
             if t0<puppy_hover_vis_first {t0=puppy_hover_vis_first;}
             if t1>puppy_hover_vis_end {t1=puppy_hover_vis_end;}
             if pvis && t1>t0 {
-                // The triangles and boxes stay in the saved pose. Transform the
-                // ray into that pose for an occurrence moved in View mode.
+                // Both the bounds and the triangles stay in the saved pose.
+                // View mode's inverse already includes the explosion offset.
                 let o=origin;let d=dir;
                 if puppy_product_inverse {
                     let inv=puppy_product_inverse+pid*104;
                     if load64(inv) {o=ca_point(inv+8,origin);d=cg_sub(ca_point(inv+8,dir),inv+80);}
-                }
+                }else if shifted {o=puppy_explode_pick_origin(origin,pid,shifted);}
                 let bnear=puppy_ray_box_near(o,d,load64(pb),load64(pb+8),load64(pb+16),load64(pb+24),load64(pb+32),load64(pb+40),0);
                 if bnear>=0 && bnear<nearest {
                     ox=load64(o);oy=load64(o+8);oz=load64(o+16);
@@ -1385,7 +1387,7 @@ fn puppy_hover_tri_hit(origin,dir) {
             pid=pid+1;
         }
         if best<0 {return 0;}
-        if puppy_product_inverse {
+        if moved {
             let k=0;
             while k<24 {store64(hit_p+k,load64(origin+k)+nearest*load64(dir+k)/1000000);k=k+8;}
         }

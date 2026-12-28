@@ -1275,13 +1275,7 @@ fn puppy_web_vis_fit() {
         if load8(puppy_vis_mask+i) {
             let pb=puppy_hover_part_boxes+i*64;
             if load64(pb+56)>load64(pb+48) {
-                let ex=0;let ey=0;let ez=0;
-                if puppy_explode_scale && puppy_explode_offsets && i<puppy_explode_n {
-                    let eoff=puppy_explode_offsets+i*24;
-                    ex=load64(eoff)*puppy_explode_scale/1000000;
-                    ey=load64(eoff+8)*puppy_explode_scale/1000000;
-                    ez=load64(eoff+16)*puppy_explode_scale/1000000;
-                }
+                let ex=puppy_explode_axis(i,0);let ey=puppy_explode_axis(i,8);let ez=puppy_explode_axis(i,16);
                 let x0=load64(pb)+ex;let y0=load64(pb+8)+ey;let z0=load64(pb+16)+ez;
                 let x1=load64(pb+24)+ex;let y1=load64(pb+32)+ey;let z1=load64(pb+40)+ez;
                 if !any {

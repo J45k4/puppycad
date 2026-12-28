@@ -323,6 +323,7 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
     }
 
     const activeTouches = new Map();
+    let pendingTouch = false;
     let pinchLastDist = 0;
     let pinchWheelAccum = 0;
     let touchPanActive = false;
@@ -349,12 +350,14 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
                 if (x !== pointerX || y !== pointerY) {
                     enqueueEvent({ kind: 1024, state: mouseButtonsMask, x, y, dx: x - pointerX, dy: y - pointerY });
                 }
-                mouseButtonsMask |= 1;
+                // A second finger can still turn this into a pinch. Sending
+                // down/up now would select whatever lies under the first one.
+                pendingTouch = true;
                 pointerX = x; pointerY = y;
-                enqueueEvent({ kind: 1025, button: 1, x, y });
                 return;
             }
             if (activeTouches.size === 2) {
+                pendingTouch = false;
                 if (mouseButtonsMask & 1) {
                     mouseButtonsMask &= ~1;
                     enqueueEvent({ kind: 1026, button: 1, x: pointerX, y: pointerY });
@@ -407,6 +410,12 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
             if (activeTouches.size === 1) {
                 const dx = x - pointerX;
                 const dy = y - pointerY;
+                if (pendingTouch) {
+                    if (Math.abs(dx) + Math.abs(dy) < 4) return;
+                    pendingTouch = false;
+                    mouseButtonsMask |= 1;
+                    enqueueEvent({ kind: 1025, button: 1, x: pointerX, y: pointerY });
+                }
                 pointerX = x; pointerY = y;
                 enqueueEvent({ kind: 1024, state: mouseButtonsMask, x, y, dx, dy });
                 return;
@@ -424,6 +433,12 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         if (e.pointerType === "touch") {
             try { canvas.releasePointerCapture(e.pointerId); } catch {}
             activeTouches.delete(e.pointerId);
+            if (pendingTouch) {
+                pendingTouch = false;
+                if (e.type === "pointercancel") return;
+                mouseButtonsMask |= 1;
+                enqueueEvent({ kind: 1025, button: 1, x: pointerX, y: pointerY });
+            }
             if (touchPanActive && activeTouches.size < 2) {
                 touchPanActive = false;
                 pinchLastDist = 0;
@@ -485,6 +500,9 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
     };
     const onBlur = () => {
         canvasFocused = false;
+        pendingTouch = false;
+        touchPanActive = false;
+        activeTouches.clear();
         mouseButtonsMask = 0;
         modState = 0;
         enqueueEvent({ kind: 512, action: 13 });

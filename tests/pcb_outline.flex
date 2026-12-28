@@ -67,3 +67,48 @@ fn test_sync_rejects_drilling_the_notch_and_keeps_a_rectangle_editable() {
     ft_eq(cg_j_count(tc_select(nodes,"type","sketchPrimitive")),1,"one drill");
     return 0;
 }
+
+fn test_bare_shaft_cut_has_no_via_plating() {
+    live_close();
+    live_open(tc_path("annulus.pcad"));
+    live_action("{\"op\":\"set_board_outline\",\"width\":44,\"height\":44,\"thickness\":1.2}");
+    live_save();
+    let doc=live_unpack("disc.json");
+    // Match a motor controller's many-sided perimeter. This is above the
+    // SDK sketch limit, so the 3D preview uses the editor's profile mesher.
+    let outline=j_array();let i=0;
+    while i<32 {
+        let v=j_array();
+        j_add(v,0,cg_json_number(22000000+22*cg_cos(i*11250)));
+        j_add(v,0,cg_json_number(22000000+22*cg_sin(i*11250)));
+        j_add(outline,0,v);i=i+1;
+    }
+    tc_set(doc,"electrical/boards/0/outline",outline);
+    tc_set(doc,"electrical/boards/0/holes",tc_json("[{\"id\":\"shaft\",\"at\":[22,22],\"diameter\":12.6},{\"id\":\"mount\",\"at\":[22,10],\"diameter\":4.5}]"));
+    live_close();
+    live_open(tc_convert("--pack",tc_write(tc_path("ring.json"),j_encode(doc)),tc_path("ring.pcad")));
+    // An NPTH is a cut in the substrate. Even with the vias visible, the
+    // annulus next to a shaft can carry parts without an invented metal rim.
+    live_action("{\"op\":\"open_pcb\",\"open\":true,\"view\":\"3d\",\"preset\":\"top\",\"visibleLayers\":[\"Board\"]}");
+    // Also compose the ordinary toolbar after the first mesh build.
+    live_shot("shaft-editor.png","{}",5000);
+    let options="{\"ortho\":true,\"clean\":true}";
+    let bare=live_shot("shaft-board.png",options,2000);
+    let im=tc_image_read(bare);
+    let w=image_width(im);let h=image_height(im);
+    let bg=tc_pixel(im,4,4);
+    ft_ok(tc_color_near(tc_pixel(im,w/2,h/2),bg,2),"shaft hole is open");
+    ft_ok(!tc_color_near(tc_pixel(im,w/2,h/4),bg,2),"substrate surrounds hole");
+    let y=h/2;let transitions=0;let empty=1;
+    while y<h {
+        let open=tc_color_near(tc_pixel(im,w/2,y),bg,2);
+        if open!=empty {transitions=transitions+1;empty=open;}
+        y=y+1;
+    }
+    ft_eq(transitions,4,"separate shaft, substrate, mounting hole, substrate and exterior");
+    image_free(im);
+    live_action("{\"op\":\"open_pcb\",\"open\":true,\"view\":\"3d\",\"preset\":\"top\",\"visibleLayers\":[\"Board\",\"Vias\"]}");
+    let visible=live_shot("shaft-board-vias.png",options,2000);
+    ft_ok(tc_files_same(bare,visible),"an unplated hole adds no metal to either face");
+    return 0;
+}

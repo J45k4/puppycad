@@ -16,10 +16,19 @@ fn puppy_pcb_profile(out,outline) {
         if !puppy_pcb_xy_um(p,vertices+i*16) {return -1;}
         i=i+1;p=load64(p+24);
     }
+    return puppy_pcb_profile_loops(out,vertices,n,n,0);
+}
+
+// A perimeter and disjoint interior drills share one scan. Close each
+// contour independently so there are no edges from the rim to a drill.
+fn puppy_pcb_profile_loops(out,vertices,n,outer,sides) {
+    let i=0;let start_loop=0;let end_loop=outer;
     // Sort non-horizontal edges by their first active row.
     let pending=m_take(n*8);let edges=m_take(n*32);let count=0;i=0;
     while i<n {
-        let a=vertices+i*16;let b=vertices+((i+1)%n)*16;
+        if i==end_loop {start_loop=i;end_loop=i+sides;}
+        let next_vertex=i+1;if next_vertex==end_loop {next_vertex=start_loop;}
+        let a=vertices+i*16;let b=vertices+next_vertex*16;
         if load64(a+8)>load64(b+8) {let swap=a;a=b;b=swap;}
         if load64(a+8)<load64(b+8) {
             let e=edges+count*32;

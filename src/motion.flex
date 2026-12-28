@@ -1202,6 +1202,30 @@ fn puppy_motion_fast_ensure(project) {
     return 1;
 }
 
+// Drawing, framing and hit testing use the same per-part translation in nm.
+fn puppy_explode_axis(pid,k) {
+    if !puppy_explode_scale || !puppy_explode_offsets || pid<0 || pid>=puppy_explode_n {return 0;}
+    return load64(puppy_explode_offsets+pid*24+k)*puppy_explode_scale/1000000;
+}
+fn puppy_explode_pose(delta,pid,scratch) {
+    let ex=puppy_explode_axis(pid,0);let ey=puppy_explode_axis(pid,8);let ez=puppy_explode_axis(pid,16);
+    if !ex && !ey && !ez {return delta;}
+    m_copy(scratch,delta,96);
+    store64(scratch+72,load64(delta+72)+ex);
+    store64(scratch+80,load64(delta+80)+ey);
+    store64(scratch+88,load64(delta+88)+ez);
+    return scratch;
+}
+fn puppy_explode_pick_origin(origin,pid,scratch) {
+    if !puppy_explode_scale {return origin;}
+    let k=0;
+    while k<24 {
+        store64(scratch+k,load64(origin+k)-puppy_explode_axis(pid,k));
+        k=k+8;
+    }
+    return scratch;
+}
+
 // Both the timeline and product controls display poses against the immutable
 // mesh captured on entry. Reusing the baseline avoids incremental drift.
 fn puppy_motion_upload_poses(project,new_poses) {return puppy_motion_upload_motion(project,new_poses,0,0);}
@@ -1217,19 +1241,7 @@ fn puppy_motion_upload_motion(project,new_poses,v,maps) {
             let irec=insts+i*160;
             let delta=ca_product(new_poses+i*96,irec+32);
             let epid=load64(irec+136)-1;
-            if puppy_explode_scale && puppy_explode_offsets && epid>=0 && epid<puppy_explode_n {
-                let eoff=puppy_explode_offsets+epid*24;
-                let ex=load64(eoff)*puppy_explode_scale/1000000;
-                let ey=load64(eoff+8)*puppy_explode_scale/1000000;
-                let ez=load64(eoff+16)*puppy_explode_scale/1000000;
-                if ex || ey || ez {
-                    m_copy(exp_delta,delta,96);
-                    store64(exp_delta+72,load64(exp_delta+72)+ex);
-                    store64(exp_delta+80,load64(exp_delta+80)+ey);
-                    store64(exp_delta+88,load64(exp_delta+88)+ez);
-                    delta=exp_delta;
-                }
-            }
+            if puppy_explode_scale {delta=puppy_explode_pose(delta,epid,exp_delta);}
             let unchanged=puppy_motion_is_ident_pose(delta);
             if puppy_product_inverse {puppy_product_update_pick(irec,delta,unchanged);}
             store64(irec+128,!unchanged);
@@ -1273,19 +1285,7 @@ fn puppy_motion_upload_motion(project,new_poses,v,maps) {
         if v {delta=veh_delta(maps,veh_binding(v,i));}
         else {delta=ca_product(new_poses+i*96,irec+32);}
         let epid=load64(irec+136)-1;
-        if !v && puppy_explode_scale && puppy_explode_offsets && epid>=0 && epid<puppy_explode_n {
-            let eoff=puppy_explode_offsets+epid*24;
-            let ex=load64(eoff)*puppy_explode_scale/1000000;
-            let ey=load64(eoff+8)*puppy_explode_scale/1000000;
-            let ez=load64(eoff+16)*puppy_explode_scale/1000000;
-            if ex || ey || ez {
-                m_copy(exp_delta,delta,96);
-                store64(exp_delta+72,load64(exp_delta+72)+ex);
-                store64(exp_delta+80,load64(exp_delta+80)+ey);
-                store64(exp_delta+88,load64(exp_delta+88)+ez);
-                delta=exp_delta;
-            }
-        }
+        if !v && puppy_explode_scale {delta=puppy_explode_pose(delta,epid,exp_delta);}
         let unchanged=puppy_motion_is_ident_pose(delta);
         if v && veh_mesh_flexible(load64(veh_binding(v,i)+VB_ROLE)) {unchanged=0;}
         if !v && puppy_product_inverse {puppy_product_update_pick(irec,delta,unchanged);}
