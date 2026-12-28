@@ -43,7 +43,7 @@ jobs:
             xvfb xauth xkb-data libxtst6 libsdl2-2.0-0 libegl1 libegl-mesa0 \
             libgl1 libgl1-mesa-dri libvulkan1 libxml2 libpng16-16t64 \
             libturbojpeg libwebp7 libwebpdemux2 fonts-liberation fontconfig \
-            libharfbuzz0b patch unzip ffmpeg
+            libharfbuzz0b unzip ffmpeg
           # Require the runner's browser so the WebGL2 and WebGPU cases run.
           chrome=$(command -v google-chrome || command -v chromium)
           echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"
@@ -57,4 +57,8 @@ jobs:
           test -s "$RUNNER_TEMP/part.stl"
       - name: Run Flexscript regressions
         working-directory: puppycad
-        run: ./build.sh test -v
+        run: |
+          # The launcher test rebuilds the editor with the inherited compiler.
+          sha256sum workdir/flexscript/puppycad > "$RUNNER_TEMP/editor.sha256"
+          ./build.sh test -v
+          sha256sum --check "$RUNNER_TEMP/editor.sha256"

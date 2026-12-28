@@ -886,6 +886,12 @@ fn puppy_mrc_cable_exempts_body(mech,asm_id,inst_id,iface_name,body_id) {
     return 0;
 }
 
+fn puppy_mrc_span_triangle(buf,i,a,b,c) {
+    puppy_col_store_tri(buf+i*144,load64(a),load64(a+8),load64(a+16),
+        load64(b),load64(b+8),load64(b+16),load64(c),load64(c+8),load64(c+16));
+    return i+1;
+}
+
 fn puppy_mrc_check_flex_cable_bvh(c,pts_f64,npts,rad_mm_nm,bodies,label,issues,col_rows) {
     if !bodies || npts<3 {return 0;}
     let cname=j_string(c,"name");
@@ -921,28 +927,25 @@ fn puppy_mrc_check_flex_cable_bvh(c,pts_f64,npts,rad_mm_nm,bodies,label,issues,c
     }
     if nseg<=0 {return 0;}
 
-    let sides=6;
-    let tcount=nseg*sides*2;
-    let tbytes=tcount*144;
-    let bbytes=tcount*2*64;
-    let tbuf=alloc(tbytes);
-    let bbuf=alloc(bbytes);
-    if tbuf<=0 || bbuf<=0 {
-        if tbuf>0 {syscall(11,tbuf,tbytes,0,0,0,0);}
-        if bbuf>0 {syscall(11,bbuf,bbytes,0,0,0,0);}
-        return 0;
+    // Ray parity requires a closed shell. Adjacent spans can have different
+    // ring normals and cannot share their end loops. Test a capped prism
+    // per span so a ray cannot enter a gap and give a spurious inside hit.
+    let bn=cg_count(bodies);
+    let status=m_take(bn);let bi=0;
+    while bi<bn {
+        let bb=cg_at(bodies,bi);let bid=load64(bb);
+        let skip=!load64(bb+56) || (m_len(cid) && m_eq(bid,cid))
+            || (m_len(pida) && m_eq(bid,pida)) || (m_len(pidb) && m_eq(bid,pidb));
+        store8(status+bi,skip);bi=bi+1;
     }
-
+    let sides=6;let tcount=sides*4-4;
+    let tbuf=m_take(tcount*144);let bbuf=m_take(tcount*2*64);let next_node=m_take(8);
     let frad=f64_div(f64_from_i64(rad_mm_nm),f64_from_i64(1000000));
     let mil=f64_from_i64(1000000);
     let two_pi=0x401921fb54442d18;
     let fsides=f64_from_i64(sides);
     let dvec=m_take(24);let uvec=m_take(24);let vvec=m_take(24);let up=m_take(24);
     let r0=m_take(sides*24);let r1=m_take(sides*24);
-    let ti=0;
-    let minx=1000000000000;let miny=1000000000000;let minz=1000000000000;
-    let maxx=-1000000000000;let maxy=-1000000000000;let maxz=-1000000000000;
-
     let si=0;
     while si<nseg {
         let idx=load64(act+si*8);
@@ -975,65 +978,64 @@ fn puppy_mrc_check_flex_cable_bvh(c,pts_f64,npts,rad_mm_nm,bodies,label,issues,c
                 let z1=f64_to_i64_round(f64_mul(f64_add(load64(p1+16),oz),mil));
                 store64(r0+k*24,x0);store64(r0+k*24+8,y0);store64(r0+k*24+16,z0);
                 store64(r1+k*24,x1);store64(r1+k*24+8,y1);store64(r1+k*24+16,z1);
-                if x0<minx {minx=x0;}if x0>maxx {maxx=x0;}
-                if y0<miny {miny=y0;}if y0>maxy {maxy=y0;}
-                if z0<minz {minz=z0;}if z0>maxz {maxz=z0;}
-                if x1<minx {minx=x1;}if x1>maxx {maxx=x1;}
-                if y1<miny {miny=y1;}if y1>maxy {maxy=y1;}
-                if z1<minz {minz=z1;}if z1>maxz {maxz=z1;}
                 k=k+1;
             }
-            k=0;
+            let mark=m_mark();
+            let ti=0;k=0;
             while k<sides {
-                let k2=k+1;if k2>=sides {k2=0;}
+                let k2=(k+1)%sides;
                 let a0=r0+k*24;let a1=r0+k2*24;let b0=r1+k*24;let b1=r1+k2*24;
-                puppy_col_store_tri(tbuf+ti*144,
-                    load64(a0),load64(a0+8),load64(a0+16),
-                    load64(b0),load64(b0+8),load64(b0+16),
-                    load64(b1),load64(b1+8),load64(b1+16));
-                ti=ti+1;
-                puppy_col_store_tri(tbuf+ti*144,
-                    load64(a0),load64(a0+8),load64(a0+16),
-                    load64(b1),load64(b1+8),load64(b1+16),
-                    load64(a1),load64(a1+8),load64(a1+16));
-                ti=ti+1;
+                ti=puppy_mrc_span_triangle(tbuf,ti,a0,a1,b1);
+                ti=puppy_mrc_span_triangle(tbuf,ti,a0,b1,b0);
+                if k>0 && k2 {
+                    ti=puppy_mrc_span_triangle(tbuf,ti,r0,a1,a0);
+                    ti=puppy_mrc_span_triangle(tbuf,ti,r1,b0,b1);
+                }
                 k=k+1;
             }
+            store64(next_node,0);
+            let root=puppy_col_bvh_build(tbuf,0,ti,bbuf,next_node,0);
+            let bounds=bbuf+root*64;
+            bi=0;
+            while bi<bn {
+                if !load8(status+bi) {
+                    let bb=cg_at(bodies,bi);
+                    if puppy_col_mesh_pair_overlap(tbuf,bbuf,root,
+                        load64(bounds),load64(bounds+8),load64(bounds+16),load64(bounds+24),load64(bounds+32),load64(bounds+40),
+                        load64(bb+16),load64(bb+32),load64(bb+48),load64(bb+64),load64(bb+72),load64(bb+80),
+                        load64(bb+88),load64(bb+96),load64(bb+104),50000) {
+                        store8(status+bi,2);
+                    }
+                }
+                bi=bi+1;
+            }
+            m_reset(mark);
         }
         si=si+1;
     }
 
-    let hits=0;
-    if ti>0 {
-        let next_node=m_take(8);store64(next_node,0);
-        let root=puppy_col_bvh_build(tbuf,0,ti,bbuf,next_node,0);
-        let bi=0;let bn=cg_count(bodies);
-        while bi<bn {
-            let bb=cg_at(bodies,bi);
-            let bid=load64(bb);
-            if load64(bb+56) && !(m_len(cid) && m_eq(bid,cid))
-                && !(m_len(pida) && m_eq(bid,pida)) && !(m_len(pidb) && m_eq(bid,pidb)) {
-                if puppy_col_mesh_pair_overlap(tbuf,bbuf,root,minx,miny,minz,maxx,maxy,maxz,
-                    load64(bb+16),load64(bb+32),load64(bb+48),load64(bb+64),load64(bb+72),load64(bb+80),load64(bb+88),load64(bb+96),load64(bb+104),50000) {
-                    let bnm=load64(bb+8);if !m_len(bnm) {bnm=bid;}
-                    let msg="";
-                    if m_len(label) {msg=m_cat(cname,m_cat(" (",m_cat(label,m_cat("): flex cable intersects ",bnm))));}
-                    else {msg=m_cat(cname,m_cat(": flex cable intersects ",bnm));}
-                    puppy_mrc_add_issue(issues,"error","cable_collision",msg,cname,cname,bnm);
-                    if col_rows {
-                        let cr=j_object();
-                        let plbl="static";if m_len(label) {plbl=label;}
-                        cg_j_text(cr,"pose",plbl);cg_j_text(cr,"instanceA",cname);cg_j_text(cr,"instanceB",bnm);
-                        j_add(col_rows,0,cr);
-                    }
-                    hits=hits+1;
-                }
+    // One diagnostic per cable and obstacle, independent of span count.
+    let hits=0;bi=0;
+    while bi<bn {
+        if load8(status+bi)==2 {
+            let bb=cg_at(bodies,bi);let bnm=load64(bb+8);
+            if !m_len(bnm) {bnm=load64(bb);}
+            let msg=m_cat(cname,m_cat(": flex cable intersects ",bnm));
+            let plbl="static";
+            if m_len(label) {
+                msg=m_cat(cname,m_cat(" (",m_cat(label,m_cat("): flex cable intersects ",bnm))));
+                plbl=label;
             }
-            bi=bi+1;
+            puppy_mrc_add_issue(issues,"error","cable_collision",msg,cname,cname,bnm);
+            if col_rows {
+                let cr=j_object();cg_j_text(cr,"pose",plbl);
+                cg_j_text(cr,"instanceA",cname);cg_j_text(cr,"instanceB",bnm);
+                j_add(col_rows,0,cr);
+            }
+            hits=hits+1;
         }
+        bi=bi+1;
     }
-    syscall(11,bbuf,bbytes,0,0,0,0);
-    syscall(11,tbuf,tbytes,0,0,0,0);
     return hits;
 }
 

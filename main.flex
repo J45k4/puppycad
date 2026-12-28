@@ -1,3 +1,4 @@
+import "cad/hybrid.flex";
 import "cad/sketch-dimension.flex";
 import "cad/threemf.flex";
 import "cad/step.flex";
@@ -7,6 +8,8 @@ import "cad/project-access.flex";
 import "cad/studio-edit.flex";
 import "src/files.flex";
 import "src/editor.flex";
+import "src/slicer-cli.flex";
+import "src/slicer-view.flex";
 import "src/web-entry.flex";
 import "src/mcp-server.flex";
 import "src/remote-mcp.flex";
@@ -370,7 +373,7 @@ fn puppy_req_cli_invalid(message) {
 
 fn puppy_project_cli(argc,argv) {
     if argc<4 {
-        return puppy_error("Usage: puppycad --project FILE status|inspect|query|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]");
+        return puppy_error("Usage: puppycad --project FILE status|inspect|query|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|slice|export|export-fab [ARGS...]");
     }
     let proj_path=load64(argv+16);
     let sub=load64(argv+24);
@@ -422,6 +425,7 @@ fn puppy_project_cli(argc,argv) {
         if !j_value(j_get(result,"ok")) {return 1;}
         return 0;
     }
+    if m_eq(sub,"slice") {return sl_cli(doc,argc,argv,4);}
     if m_eq(sub,"export") {
         if argc<5 {return puppy_error("Expected output path: puppycad --project FILE export OUTPUT [--assembly NAME]");}
         let out_path=load64(argv+32);
@@ -515,10 +519,41 @@ fn puppy_project_cli(argc,argv) {
 }
 
 fn puppy_cli_usage() {
-    return "Usage: puppycad FILE.pcad | FILE.pcad.ir | FILE.json | FILE.step\n       puppycad --view-mode FILE.pcad\n       puppycad --project FILE status|inspect|query|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --validate-requirements RULES.json\n       puppycad --live [--socket PATH] status|inspect|query|check-requirements RULES.json|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--requirements RULES.json] [--socket PATH | --server URL --project SLUG]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --ir INPUT [OUTPUT.pcad.ir]\n       puppycad --pack INPUT.json|INPUT.pcad.ir OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json|OUTPUT.pcad.ir\n       puppycad --inspect FILE | --dump FILE\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]";
+    return "Global options before a command: --compute auto|cpu|gpu  --compute-stats\n       puppycad --compute-info\nUsage: puppycad FILE.pcad | FILE.pcad.ir | FILE.json | FILE.step\n       puppycad --view-mode FILE.pcad\n       puppycad --slicer FILE [--part NAME_OR_ID] [--printer generic|k1-max] [SLICE OPTIONS]\n       puppycad --project FILE status|inspect|query|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|slice|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]\n       puppycad --project FILE slice [--part NAME_OR_ID|--all-parts] [--printer generic|k1-max] [--orientation z|-z|y|-y|x|-x] [--layer-height MM] [--walls N] [--infill PERCENT] [--layer N] [--all-layers] [--svg OUT.svg] [--supports [--bed-only]] [--check-creality [--gyroid] [--filament PRESET]]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --validate-requirements RULES.json\n       puppycad --live [--socket PATH] status|inspect|query|check-requirements RULES.json|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--requirements RULES.json] [--socket PATH | --server URL --project SLUG]\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --ir INPUT [OUTPUT.pcad.ir]\n       puppycad --pack INPUT.json|INPUT.pcad.ir OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json|OUTPUT.pcad.ir\n       puppycad --inspect FILE | --dump FILE\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]";
 }
 
+// Keep global compute options separate from every existing subcommand.
+// A job, project path or working directory can never redirect this loader.
+fn puppy_kernel_directory() {
+    let path=m_take(4096);let n=syscall(89,"/proc/self/exe",path,4095,0,0,0);
+    if n<=0 || n>=4095 {return 0;}
+    store8(path+n,0);return m_cat(puppy_path_dir(path),"cad-kernels");
+}
 fn main(argc,argv) {
+    let mode="auto";let stats=0;let start=1;let parsing=1;
+    while start<argc && parsing {
+        let arg=load64(argv+start*8);
+        if m_eq(arg,"--compute") {
+            if start+1>=argc {return puppy_error("Expected --compute auto, cpu or gpu");}
+            mode=load64(argv+(start+1)*8);start=start+2;
+            if !m_eq(mode,"auto") && !m_eq(mode,"cpu") && !m_eq(mode,"gpu") {
+                return puppy_error("Expected --compute auto, cpu or gpu");
+            }
+        }else if m_eq(arg,"--compute-stats") {stats=1;start=start+1;}
+        else {parsing=0;}
+    }
+    if start>1 {
+        let name=load64(argv);argv=argv+(start-1)*8;argc=argc-start+1;store64(argv,name);
+    }
+    if !cad_compute_open(mode,puppy_kernel_directory()) {cad_compute_open("cpu",0);}
+    let result=0;
+    if argc==2 && m_eq(load64(argv+8),"--compute-info") {
+        m_print(1,j_encode(cad_compute_probe()));m_print(1,"\n");
+    }else {result=puppy_main(argc,argv);}
+    if stats {m_print(2,j_encode(cad_compute_stats()));m_print(2,"\n");}
+    cad_compute_close();return result;
+}
+fn puppy_main(argc,argv) {
     if argc==2 && (m_eq(load64(argv+8),"--help") || m_eq(load64(argv+8),"-h")) {
         m_print(1,puppy_cli_usage());m_print(1,"\n");return 0;
     }
@@ -536,9 +571,15 @@ fn main(argc,argv) {
         if argc!=3 {return puppy_error("Usage: puppycad --view-mode FILE.pcad");}
         puppy_product_startup=1;
     }
-    if argc==2 || puppy_product_startup {
-        let path=load64(argv+8);if puppy_product_startup {path=load64(argv+16);}
+    if argc>=2 && m_eq(load64(argv+8),"--slicer") {
+        if argc<3 {return puppy_error("Usage: puppycad --slicer FILE.pcad [--part NAME_OR_ID] [--printer generic|k1-max]");}
+        cg_begin();sl_startup=sl_options(argc,argv,3,1);
+        if !sl_startup {return puppy_error(cg_error);}
+    }
+    if argc==2 || puppy_product_startup || sl_startup {
+        let path=load64(argv+8);if puppy_product_startup || sl_startup {path=load64(argv+16);}
         let ext=puppy_step_extension(path);
+        if sl_startup && ext>=0 {return puppy_error("Import the STEP model into a project before slicing");}
         if puppy_product_startup && ext>=0 {return puppy_error("View mode needs a PCAD assembly");}
         if ext>=0 {
             let mark=m_mark();if !puppy_step_prepare(path) {return puppy_error(cg_error);}m_reset(mark);
@@ -551,7 +592,7 @@ fn main(argc,argv) {
         let source=puppy_load_pcad_source(path,1);
         if !source {
             if cg_error {return puppy_error(cg_error);}
-            if puppy_product_startup || syscall(6,path,m_take(144),0,0,0,0)!=-2 {return puppy_error("Cannot read project file");}
+            if puppy_product_startup || sl_startup || syscall(6,path,m_take(144),0,0,0,0)!=-2 {return puppy_error("Cannot read project file");}
             puppy_file_format=puppy_path_format(path);
             return puppy_editor(path,0,cad_project_new(puppy_new_name(path)),0);
         }

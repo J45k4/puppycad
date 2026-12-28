@@ -58,6 +58,7 @@ fn puppy_tmenu_entries(group) {
         if puppy_file_format!=PUPPY_FILE_IR {cg_push(rows,cg_v("Save as text IR (.pcad.ir)...",-107,puppy_icon_save_as()));}
         cg_push(rows,cg_v("Rename file...  (Ctrl+Shift+S)",-103,puppy_icon_rename_file()));
         cg_push(rows,cg_v("New project...  (Ctrl+N)",-104,puppy_icon_new_file()));
+        if sl_available() {cg_push(rows,cg_v("Slicer  (Ctrl+Shift+P)",-108,puppy_icon_export()));}
     }
     return rows;
 }
@@ -104,6 +105,7 @@ fn puppy_tmenu_activate(choice) {
         if tid==-105 {return puppy_save_format_begin(project,PUPPY_FILE_BINARY);}
         if tid==-106 {return puppy_save_format_begin(project,PUPPY_FILE_JSON);}
         if tid==-107 {return puppy_save_format_begin(project,PUPPY_FILE_IR);}
+        if tid==-108 {return sl_current();}
         return 1;
     }
     return puppy_draft_select_tool(project,tid);
@@ -362,6 +364,7 @@ fn puppy_vmenu_entries(project) {
             }
             cg_push(rows,cg_v("Fit view",15,0));
             cg_push(rows,cg_v("Clear selection",16,0));
+            if sl_available() && m_len(j_string(inst,"partId")) {cg_push(rows,cg_v("Slice part",63,0));}
         }
         return rows;
     }
@@ -390,6 +393,7 @@ fn puppy_vmenu_activate(choice) {
     puppy_vmenu_close();
     if !entry {return 1;}
     let action=load64(entry+8);
+    if action==63 {return sl_current();}
     if action==10 {
         store64(puppy_pan,puppy_sel_vx-load64(puppy_center)*1000000);
         store64(puppy_pan+8,puppy_sel_vy-load64(puppy_center+8)*1000000);

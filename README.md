@@ -7,13 +7,18 @@ from Flexscript's `libs/cad/` and generic 3D utilities from `libs/render/`.
 
 ## Build and run
 
-Set up the [local Flexscript SDK checkout](docs/flexscript-native.md#build-and-run)
-under `workdir/flexscript/checkout` and put the `flexscript` bootstrap compiler
-on your PATH. Then run from the repository root.
+Put the `flexscript` bootstrap compiler on your PATH. From the project root,
+clone the [shared SDK](docs/flexscript-native.md#build-and-run) once. The
+build selects the exact commit in [flexscript-sdk.rev](flexscript-sdk.rev).
 
 ```sh
+git clone --branch master https://github.com/J45k4/flexscript.git workdir/flexscript/checkout
 ./run.sh drawing.pcad
 ```
+
+For faster geometry builds on Linux x86-64, use `./run.sh --release drawing.pcad`.
+The [release build](docs/hybrid-compute.md#development-and-release-builds)
+uses Clang and takes longer to compile the first time.
 
 The launcher builds and opens the native editor. Running `./run.sh` with no
 arguments opens `untitled.pcad` in the current directory. New `.pcad` files
@@ -34,6 +39,37 @@ workdir/flexscript/puppycad --render tests/fixtures/assembly.pcad workdir/turnta
 workdir/flexscript/puppycad --simulate model.pcad --animation PhysicsDrive --duration 3200
 ```
 
+## Shape a solid
+
+Use the [native solid tools](docs/solid-tools.md) to create a clearance
+cutter for a sliding part, repair an indexed mesh, simplify or refine a
+surface, build a hull or gyroid, or bend and twist a body. The project
+retains the operations in its feature history.
+
+Native builds use [automatic CPU and GPU selection](docs/hybrid-compute.md)
+for supported geometry batches. Run `workdir/flexscript/puppycad --compute-info`
+to check the local device and installed kernels.
+
+## Preview a print
+
+Press **Ctrl+Shift+P** or choose **Slice** to play through a build. In an
+assembly, right-click an occurrence and choose **Slice part**. Switch between
+**3D** and **Layer** to inspect walls, fill, skin and overhangs. Choose
+**Bed only** or **Everywhere** under **Supports**. The **Roof** button
+jumps to the top of the first support. Press **S** to compare with supports off.
+
+```sh
+./run.sh --slicer tests/fixtures/face-sketch.pcad --supports --layer 24
+workdir/flexscript/puppycad --project tests/fixtures/face-sketch.pcad slice --supports --bed-only --all-layers
+workdir/flexscript/puppycad --project tests/fixtures/assembly.pcad slice --all-parts --printer k1-max
+```
+
+The generic preview runs locally. On a Linux machine configured for a K1 Max,
+choose **K1 Max** and **Check in Creality Print** to run an offline slice
+with saved presets. No job is sent to a printer.
+See [Slicer simulation and printability checks](docs/slicer.md) for the controls,
+machine requirements and limits of each result.
+
 ## Version a design with Git
 
 Choose **Save → Save as text IR (.pcad.ir)** or run `--ir`. You can edit the
@@ -53,7 +89,7 @@ example and readable diffs of existing binary files.
 ## Tests
 
 Run `./build.sh test` to build the editor and run the Flexscript regression
-suites with the pinned SDK's `flextest`. The suites cover models, headless
+suites with the selected SDK's `flextest`. The suites cover models, headless
 windows, rendering, physics, electronics, MCP, storage and browser editing.
 See the [test guide](docs/flexscript-native.md#regression-tests) for Linux
 dependencies, Chromium, and optional hardware projects and STEP validation.

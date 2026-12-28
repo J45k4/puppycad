@@ -225,6 +225,7 @@ fn puppy_live_cmd_status(project) {
     else if m_eq(j_string(cad_project_item(project),"type"),"assembly") {mode="assembly";}
     cg_j_text(out,"mode",mode);
     if puppy_product_view {j_add(out,"viewMode",puppy_product_status());}
+    if sl_active {j_add(out,"slicer",sl_status());}
     let item=cad_project_item(project);
     if item {
         let ai=j_object();
@@ -545,7 +546,7 @@ fn puppy_live_exec_op(doc,op,flags_out) {
         || m_eq(kind,"toggle_construction") {
         return puppy_live_exec_sketch_op(doc,op,flags_out);
     }
-    if m_eq(kind,"extrude") || m_eq(kind,"revolve") || m_eq(kind,"loft")
+    if m_eq(kind,"extrude") || m_eq(kind,"revolve") || m_eq(kind,"loft") || m_eq(kind,"solid_tool")
         || m_eq(kind,"fillet") || m_eq(kind,"chamfer") || m_eq(kind,"edge_finish")
         || m_eq(kind,"set_dimension") || m_eq(kind,"suppress_feature")
         || m_eq(kind,"delete_feature") || m_eq(kind,"rollback") || m_eq(kind,"set_plane_visibility") {
@@ -761,6 +762,7 @@ fn puppy_live_handle(req_text) {
     if m_eq(cmd,"query") {return puppy_live_cmd_query(project,req);}
     if m_eq(cmd,"check_requirements") {return puppy_req_report(project,req);}
     if m_eq(cmd,"measure") {return puppy_live_measure_doc(project,req);}
+    if sl_active && !m_eq(cmd,"screenshot") {return puppy_live_err("Exit the slicer before editing the design");}
     if puppy_product_view && !m_eq(cmd,"camera") && !m_eq(cmd,"view") && !m_eq(cmd,"screenshot") {
         return puppy_live_err("Exit View mode before editing the design");
     }

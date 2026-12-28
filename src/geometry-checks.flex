@@ -1,3 +1,4 @@
+import "cad/spatial-batches.flex";
 import "geometry-scenarios.flex";
 import "geometry-rules.flex";
 import "swept-path.flex";
@@ -225,10 +226,25 @@ fn puppy_geo_visit(key,a,b,label,issues,hits,home,stats,minimum,stack) {
     return 1;
 }
 
+// A full frame can amortize a parallel AABB test. A sparse motion pass
+// already visits only moving bodies, so keep that shortcut in auto mode.
+fn puppy_geo_masks(bodies,home,stats,limit) {
+    if !home && !stats && cg_compute_mode!=2 {return 0;}
+    let n=cg_count(bodies);let job=cg_pair_job(n,1);
+    if !job {return 0;}
+    if stats && load64(stats)>limit {limit=load64(stats);}
+    let i=0;
+    while i<n {
+        let body=cg_at(bodies,i);
+        cg_compute_copy(load64(job)+i*48,body+64,48);i=i+1;
+    }
+    return cg_pair_run(job,n,1,limit);
+}
 fn puppy_geo_frame(plan,bodies,label,issues,hits,home,stats) {
     let n=cg_count(bodies);let i=0;let pairs=0;let base=load64(plan);
     let minimum=load64(plan+16);let stack=load64(plan+24)*2;
     let all=home || stats;
+    let masks=puppy_geo_masks(bodies,home,stats,minimum+stack);
     while i<n {
         let current=cg_at(bodies,i);
         // Most sweeps move only a few of the assembly's occurrences.
@@ -244,7 +260,14 @@ fn puppy_geo_frame(plan,bodies,label,issues,hits,home,stats) {
                         a=cg_at(base,i);b=cg_at(base,j);original=1;
                     }
                     if j<i {let tmp=a;a=b;b=tmp;}
-                    pairs=pairs+puppy_geo_visit(puppy_geo_pair(plan,i,j),a,b,label,issues,hits,original,stats,minimum,stack);
+                    let key=puppy_geo_pair(plan,i,j);
+                    // A rigid pair can be redirected to its home pose. A
+                    // rejection from the moving boxes cannot apply to it.
+                    if masks && (home || !original) && !cg_pair_bit(masks,n,0,i,j) {
+                        if !(load8(key)&GEO_EXEMPT) {pairs=pairs+1;}
+                    }else {
+                        pairs=pairs+puppy_geo_visit(key,a,b,label,issues,hits,original,stats,minimum,stack);
+                    }
                 }
                 j=j+1;
             }

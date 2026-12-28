@@ -1486,6 +1486,9 @@ fn puppy_design_menu_entries(project,row) {
         || (cad_project_is_studio(project) && !load64(row+32) && m_eq(load64(row),"Parts")) {
         cg_push(entries,cg_v("Rename file",11,0));
     }
+    if !cad_project_is_studio(project) && m_len(sl_row_id(row)) && sl_available() {
+        cg_push(entries,cg_v("Slice part",27,0));
+    }
     return entries;
 }
 fn puppy_design_context(x,y) {
@@ -1554,6 +1557,7 @@ fn puppy_design_menu_activate(choice) {
             if command==20 && row {puppy_design_toggle_plane(project,row);}
             if command==21 && row {puppy_design_delete_geometry(project,row);}
             if command==22 {puppy_netlist_create_or_open(project);}
+            if command==27 && row {sl_open_part(sl_row_id(row));}
             if command==23 && row {
                 let target_asm=cad_project_item(project);
                 if !target_asm || !m_eq(j_string(target_asm,"type"),"assembly") {

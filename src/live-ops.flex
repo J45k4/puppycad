@@ -665,6 +665,18 @@ fn puppy_live_exec_feature_op(doc,op,flags_out) {
     let part=cad_project_part(doc);
     if !part {cg_fail("Active item is not a part");return 0;}
 
+    if m_eq(kind,"solid_tool") {
+        let config=j_parse(j_encode(op));
+        let target=puppy_live_find_feature(part,j_string(op,"targetId"));
+        let tool=puppy_live_find_feature(part,j_string(op,"toolId"));
+        if target {cg_j_text(config,"targetId",j_string(target,"id"));}
+        if tool {cg_j_text(config,"toolId",j_string(tool,"id"));}
+        let next=cad_project_add_solid_tool(doc,config);
+        if !next {return 0;}
+        let row=pc_first(pc_nodes(cad_project_part(next)));
+        while row && load64(row+24) {row=load64(row+24);}
+        store64(flags_out+48,j_string(row,"id"));store64(flags_out,1);return next;
+    }
     if m_eq(kind,"extrude") {
         let sk=puppy_live_find_sketch(part,j_string(op,"sketch"));
         if !sk {cg_fail("Sketch not found");return 0;}
@@ -682,7 +694,9 @@ fn puppy_live_exec_feature_op(doc,op,flags_out) {
             let tf=puppy_live_find_feature(part,tid);
             if tf {tid=j_string(tf,"id");}
         }
-        let next=cad_project_add_extrusion_options(doc,j_string(sk,"id"),prof,depth,oper,end,flip,tid);
+        let offset=0;
+        if j_get(op,"startOffset") {offset=cg_number(j_get(op,"startOffset"));if cg_error {return 0;}}
+        let next=cad_project_add_extrusion_at(doc,j_string(sk,"id"),prof,depth,oper,end,flip,tid,offset);
         if !next {return 0;}
         let row=pc_first(pc_nodes(cad_project_part(next)));let last=0;
         while row {if m_eq(j_string(row,"type"),"extrude") {last=row;}row=load64(row+24);}

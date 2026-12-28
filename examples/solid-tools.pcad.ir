@@ -1,0 +1,466 @@
+pcad-ir 1 {
+  version = 4
+  revision = 0
+  items = [
+    id "examples" {
+      name = "Solid tools"
+      type = "assembly"
+      data = {
+        id = "examples"
+        name = "Solid tools"
+        meshBudget = "large"
+        instances = [
+          id "i-guide" {
+            name = "Dovetail guide"
+            partId = "part-guide"
+            transform = {
+              translation = {"x":1,"y":20,"z":0}
+              rotation = {"x":0,"y":0,"z":180}
+            }
+          }
+          id "i-slide" {
+            name = "Dovetail key"
+            partId = "part-slide"
+            transform = {
+              translation = {"x":1,"y":28,"z":0}
+              rotation = {"x":0,"y":0,"z":180}
+            }
+          }
+          id "i-sheet" {
+            name = "Gyroid sheet"
+            partId = "part-sheet"
+            transform = {
+              translation = {"x":-39,"y":0,"z":0}
+              rotation = {"x":0,"y":0,"z":0}
+            }
+          }
+          id "i-twisted" {
+            name = "Twisted bar"
+            partId = "part-twisted"
+            transform = {
+              translation = {"x":21,"y":5,"z":0}
+              rotation = {"x":0,"y":0,"z":0}
+            }
+          }
+          id "i-bent" {
+            name = "Bent strip"
+            partId = "part-bent"
+            transform = {
+              translation = {"x":48,"y":2,"z":0}
+              rotation = {"x":0,"y":0,"z":28}
+            }
+          }
+        ]
+        connectors = [
+          id "axis-slide" {
+            name = "Rail axis"
+            instanceId = "i-slide"
+            position = {"x":0,"y":0,"z":11}
+            rotation = {"x":-90,"y":0,"z":0}
+          }
+          id "axis-guide" {
+            name = "Rail axis"
+            instanceId = "i-guide"
+            position = {"x":0,"y":0,"z":11}
+            rotation = {"x":-90,"y":0,"z":0}
+          }
+        ]
+        mates = [
+          id "guide-motion" {
+            name = "Slide"
+            type = "prismatic"
+            limits = [-8,8]
+            a = {
+              instanceId = "i-guide"
+              connectorId = "axis-guide"
+            }
+            b = {
+              instanceId = "i-slide"
+              connectorId = "axis-slide"
+            }
+          }
+        ]
+      }
+    }
+    id "part-guide" {
+      type = "part"
+      name = "Dovetail guide"
+      material = "PETG"
+      color = "#167F85"
+      data = {
+        features = []
+        cad = {
+          nodes = [
+            id "plane-top" {
+              type = "referencePlane"
+              name = "Top"
+              plane = "XY"
+            }
+            id "plane-front" {
+              type = "referencePlane"
+              name = "Front"
+              plane = "XZ"
+            }
+            id "plane-right" {
+              type = "referencePlane"
+              name = "Right"
+              plane = "YZ"
+            }
+            id "base" {
+              name = "Guide blank"
+              type = "solidTool"
+              kind = "point-hull"
+              operation = "newBody"
+              points = [
+                [-11,0,0]
+                [11,0,0]
+                [12,0,1]
+                [12,0,14]
+                [10,0,16]
+                [-10,0,16]
+                [-12,0,14]
+                [-12,0,1]
+                [-11,20,0]
+                [11,20,0]
+                [12,20,1]
+                [12,20,14]
+                [10,20,16]
+                [-10,20,16]
+                [-12,20,14]
+                [-12,20,1]
+              ]
+            }
+            id "profile" {
+              name = "Slider section"
+              type = "solidTool"
+              kind = "point-hull"
+              operation = "newBody"
+              points = [
+                [-6,0,8]
+                [6,0,8]
+                [3,0,14]
+                [3,0,19]
+                [-3,0,19]
+                [-3,0,14]
+                [-6,1,8]
+                [6,1,8]
+                [3,1,14]
+                [3,1,19]
+                [-3,1,19]
+                [-3,1,14]
+              ]
+            }
+            id "sweep" {
+              name = "Stroke with 0.25 mm clearance"
+              type = "solidTool"
+              kind = "point-hull"
+              operation = "newBody"
+              points = [
+                [-0.25,-1,-0.25]
+                [-0.25,-1,0.25]
+                [-0.25,20,-0.25]
+                [-0.25,20,0.25]
+                [0.25,-1,-0.25]
+                [0.25,-1,0.25]
+                [0.25,20,-0.25]
+                [0.25,20,0.25]
+              ]
+            }
+            id "envelope" {
+              name = "Envelope of the moving slider"
+              type = "solidTool"
+              kind = "minkowski-sum"
+              operation = "modify"
+              targetId = "profile"
+              toolId = "sweep"
+            }
+            id "channel" {
+              name = "Cut through guide"
+              type = "solidTool"
+              kind = "subtract"
+              operation = "modify"
+              targetId = "base"
+              toolId = "profile"
+            }
+            id "finish" {
+              name = "Simplify flat faces"
+              type = "solidTool"
+              kind = "simplify"
+              operation = "modify"
+              targetId = "base"
+              tolerance = 0.001
+            }
+          ]
+          rootNodeIds = [
+            "plane-top"
+            "plane-front"
+            "plane-right"
+            "base"
+            "profile"
+            "sweep"
+            "envelope"
+            "channel"
+            "finish"
+          ]
+        }
+        tree = {
+          orderedNodeIds = [
+            "base"
+            "profile"
+            "sweep"
+            "envelope"
+            "channel"
+            "finish"
+          ]
+          dirtySketchIds = []
+        }
+      }
+    }
+    id "part-slide" {
+      type = "part"
+      name = "Dovetail key"
+      material = "PETG"
+      color = "#F49932"
+      data = {
+        features = []
+        cad = {
+          nodes = [
+            id "plane-top" {
+              type = "referencePlane"
+              name = "Top"
+              plane = "XY"
+            }
+            id "plane-front" {
+              type = "referencePlane"
+              name = "Front"
+              plane = "XZ"
+            }
+            id "plane-right" {
+              type = "referencePlane"
+              name = "Right"
+              plane = "YZ"
+            }
+            id "key" {
+              name = "Captive slide"
+              type = "solidTool"
+              kind = "point-hull"
+              operation = "newBody"
+              points = [
+                [-6,0,8]
+                [6,0,8]
+                [3,0,14]
+                [3,0,19]
+                [-3,0,19]
+                [-3,0,14]
+                [-6,20,8]
+                [6,20,8]
+                [3,20,14]
+                [3,20,19]
+                [-3,20,19]
+                [-3,20,14]
+              ]
+            }
+          ]
+          rootNodeIds = [
+            "plane-top"
+            "plane-front"
+            "plane-right"
+            "key"
+          ]
+        }
+        tree = {
+          orderedNodeIds = [
+            "key"
+          ]
+          dirtySketchIds = []
+        }
+      }
+    }
+    id "part-sheet" {
+      type = "part"
+      name = "Gyroid sheet"
+      material = "PETG"
+      color = "#3572B6"
+      data = {
+        features = []
+        cad = {
+          nodes = [
+            id "plane-top" {
+              type = "referencePlane"
+              name = "Top"
+              plane = "XY"
+            }
+            id "plane-front" {
+              type = "referencePlane"
+              name = "Front"
+              plane = "XZ"
+            }
+            id "plane-right" {
+              type = "referencePlane"
+              name = "Right"
+              plane = "YZ"
+            }
+            id "lattice" {
+              name = "One period"
+              type = "solidTool"
+              kind = "implicit"
+              operation = "newBody"
+              field = "gyroid"
+              size = [20,20,20]
+              period = 20
+              band = 0.65
+              cells = 12
+            }
+          ]
+          rootNodeIds = [
+            "plane-top"
+            "plane-front"
+            "plane-right"
+            "lattice"
+          ]
+        }
+        tree = {
+          orderedNodeIds = [
+            "lattice"
+          ]
+          dirtySketchIds = []
+        }
+      }
+    }
+    id "part-twisted" {
+      type = "part"
+      name = "Twisted bar"
+      material = "PETG"
+      color = "#E15A3A"
+      data = {
+        features = []
+        cad = {
+          nodes = [
+            id "plane-top" {
+              type = "referencePlane"
+              name = "Top"
+              plane = "XY"
+            }
+            id "plane-front" {
+              type = "referencePlane"
+              name = "Front"
+              plane = "XZ"
+            }
+            id "plane-right" {
+              type = "referencePlane"
+              name = "Right"
+              plane = "YZ"
+            }
+            id "bar" {
+              name = "Rectangular section"
+              type = "solidTool"
+              kind = "point-hull"
+              operation = "newBody"
+              points = [
+                [0,0,0]
+                [0,0,26]
+                [0,10,0]
+                [0,10,26]
+                [13,0,0]
+                [13,0,26]
+                [13,10,0]
+                [13,10,26]
+              ]
+            }
+            id "twist" {
+              name = "120 degree twist"
+              type = "solidTool"
+              kind = "twist"
+              operation = "modify"
+              targetId = "bar"
+              degrees = 120
+              tolerance = 0.018
+            }
+          ]
+          rootNodeIds = [
+            "plane-top"
+            "plane-front"
+            "plane-right"
+            "bar"
+            "twist"
+          ]
+        }
+        tree = {
+          orderedNodeIds = [
+            "bar"
+            "twist"
+          ]
+          dirtySketchIds = []
+        }
+      }
+    }
+    id "part-bent" {
+      type = "part"
+      name = "Bent strip"
+      material = "PETG"
+      color = "#8062B6"
+      data = {
+        features = []
+        cad = {
+          nodes = [
+            id "plane-top" {
+              type = "referencePlane"
+              name = "Top"
+              plane = "XY"
+            }
+            id "plane-front" {
+              type = "referencePlane"
+              name = "Front"
+              plane = "XZ"
+            }
+            id "plane-right" {
+              type = "referencePlane"
+              name = "Right"
+              plane = "YZ"
+            }
+            id "strip" {
+              name = "Flat stock"
+              type = "solidTool"
+              kind = "point-hull"
+              operation = "newBody"
+              points = [
+                [0,0,0]
+                [0,0,4]
+                [0,13,0]
+                [0,13,4]
+                [29,0,0]
+                [29,0,4]
+                [29,13,0]
+                [29,13,4]
+              ]
+            }
+            id "bend" {
+              name = "180 degree return"
+              type = "solidTool"
+              kind = "bend"
+              operation = "modify"
+              targetId = "strip"
+              degrees = -180
+              tolerance = 0.02
+            }
+          ]
+          rootNodeIds = [
+            "plane-top"
+            "plane-front"
+            "plane-right"
+            "strip"
+            "bend"
+          ]
+        }
+        tree = {
+          orderedNodeIds = [
+            "strip"
+            "bend"
+          ]
+          dirtySketchIds = []
+        }
+      }
+    }
+  ]
+  selectedPath = [0]
+}

@@ -272,7 +272,7 @@ fn puppy_title(project,message) {
     if message {m_text(title,"  |  ");m_text(title,message);}
     if puppy_pending_title {puppy_drop(puppy_pending_title);}
     puppy_pending_title=puppy_snapshot(m_data(title));
-    if !puppy_product_view {puppy_ehist_update_active_label(message);}
+    if !puppy_product_view && !sl_active {puppy_ehist_update_active_label(message);}
     return 1;
 }
 fn puppy_title_status(message) {
@@ -284,7 +284,7 @@ fn puppy_title_status(message) {
     if message {m_text(title,"  |  ");m_text(title,message);}
     if puppy_pending_title {puppy_drop(puppy_pending_title);}
     puppy_pending_title=puppy_snapshot(m_data(title));
-    if !puppy_product_view {puppy_ehist_update_active_label(message);}
+    if !puppy_product_view && !sl_active {puppy_ehist_update_active_label(message);}
     return 1;
 }
 fn puppy_has_unsaved_changes() {
@@ -568,6 +568,7 @@ fn puppy_command(key,mods) {
     }
     if key==23 && !(mods&0x3c0) && !puppy_sketch && !puppy_empty {return puppy_objects_toggle();}
     if key==62 && !(mods&0x3c3) && puppy_product_available(puppy_project_ro()) {return puppy_product_enter();}
+    if key==19 && (mods&192) && (mods&3) {return sl_current();}
     if key==68 && puppy_isolated && !(mods&0x3c0) {
         return puppy_isolate(cad_project_open(puppy_history+24),0);
     }
@@ -906,6 +907,9 @@ fn puppy_editor_init(path,source,project,report) {
     puppy_active_is_part=cad_project_part(project)!=0;
     if !puppy_active_is_part && !puppy_empty {puppy_asm_poses_ro(puppy_project_ro());}
     if puppy_product_startup {puppy_product_enter();}
+    if sl_startup && !sl_enter(j_string(sl_startup,"--part"),j_get(sl_startup,"settings"),j_integer(sl_startup,"--layer")) {
+        puppy_error(cg_error);m_reset(mark);puppy_editor_cleanup();return 0;
+    }
     m_reset(mark);
     puppy_ed_event=gui_event();puppy_ed_running=1;puppy_ed_dirty=1;
     puppy_ed_drag_kind=0;puppy_ed_drag_x=0;puppy_ed_drag_y=0;
@@ -923,8 +927,14 @@ fn puppy_editor_step() {
     let project=puppy_project_ro();
     while running && gui_poll(event) {
             let kind=gui_event_kind(event);
+            if sl_active {
+                let scratch=m_mark();cg_begin();
+                hover_move_pending=0;drag_move_kind=0;wheel_pending_dy=0;
+                if kind==GUI_QUIT || kind==GUI_CLOSE {sl_leave();running=puppy_close_request();dirty=1;}
+                else if sl_view_event(event) {dirty=1;}
+                m_reset(scratch);
             // Coalesce high-frequency pointer motion during live 3D drags, orbit/pan, 2D PCB drags, and Circuit drags/pans so queued OS events never stall the UI.
-            if kind==GUI_MOUSE_MOVE && !puppy_reader_report && !puppy_panel_resize_mode
+            }else if kind==GUI_MOUSE_MOVE && !puppy_reader_report && !puppy_panel_resize_mode
                 && ((puppy_design_drag_active && (puppy_design_drag_kind==1 || puppy_design_drag_kind==4))
                     || (puppy_button>0 && !puppy_draft)
                     || (puppy_pcb_open && !puppy_pcb_view_3d && (puppy_pcb_panning || puppy_pcb_dragging || puppy_pcb_box_active))
@@ -1153,7 +1163,8 @@ fn puppy_editor_step() {
                     else if x>=164 && x<180 {puppy_tmenu_open(7,128);}
                     else if is_part {
                         let part_node=cad_project_part(current);let feat=puppy_feature(current);
-                        if x>=width-264 && x<width-210 {puppy_bom_toggle(current);}
+                        if width>=920 && !puppy_empty && x>=width-326 && x<width-270 {sl_current();}
+                        else if x>=width-264 && x<width-210 {puppy_bom_toggle(current);}
                         else if x>=width-204 && x<width-132 {puppy_netlist_toggle(current);}
                         else if !puppy_empty && x>=width-126 && x<width-92 {puppy_command(8,192);}
                         else if !puppy_empty && x>=width-86 && x<width-52 {puppy_command(8,195);}
@@ -1226,6 +1237,7 @@ fn puppy_editor_step() {
                         if x>=194 && x<228 {puppy_mate_begin_kind(current,1);}
                         else if x>=234 && x<268 {puppy_mate_begin_kind(current,2);}
                         else if x>=274 && x<308 {puppy_mate_begin_kind(current,3);}
+                        else if width>=940 && !puppy_empty && x>=puppy_product_entry_x(width)-62 && x<puppy_product_entry_x(width)-6 {sl_current();}
                         else if x>=puppy_product_entry_x(width) && x<width-368 {puppy_product_enter();}
                         else if x>=width-362 && x<width-308 {puppy_mrc_toggle(current);}
                         else if x>=width-302 && x<width-248 {puppy_bom_toggle(current);}
@@ -1415,6 +1427,7 @@ fn puppy_editor_step() {
             m_reset(hmark);hover_move_pending=0;
         }
         if running && puppy_live_poll() {dirty=1;}
+        if running && (sl_active || sl_check_pid) && sl_tick() {dirty=1;}
         if running && puppy_motion_tick() {dirty=1;}
         if running && puppy_product_tick() {dirty=1;}
         if running && puppy_product_refresh_hover() {dirty=1;}
@@ -1439,6 +1452,7 @@ fn puppy_editor_step() {
 
 fn puppy_editor_cleanup() {
     puppy_live_stop();
+    if sl_active {sl_leave();}
     if puppy_product_view {puppy_product_leave();}
     if puppy_reader_offsets {syscall(11,puppy_reader_offsets,(puppy_reader_count+1)*8,0,0,0,0);}
     puppy_distance_cancel();puppy_line_cancel_drag();if puppy_line_report {puppy_drop(puppy_line_report);}
@@ -1459,7 +1473,9 @@ fn puppy_editor(path,source,project,report) {
     while puppy_ed_running {
         puppy_editor_step();
         if puppy_ed_running {
-            if puppy_product_play {
+            if sl_scanning {gui_wait(1);}
+            else if sl_playing {gui_wait(16);}
+            else if puppy_product_play {
                 let left=16-(gui_ticks()-puppy_product_last_tick);
                 if left>0 {gui_wait(left);}
             }else if (puppy_motion_open && puppy_motion_playing) || (puppy_ar_race_active && !puppy_ar_race_paused) {gui_wait(16);}

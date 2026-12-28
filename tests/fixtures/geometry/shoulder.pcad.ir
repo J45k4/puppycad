@@ -1,0 +1,235 @@
+pcad-ir 1 {
+  version = 4
+  revision = 0
+  items = [
+    id "part-repro" {
+      type = "part"
+      name = "Shoulder"
+      material = "PETG"
+      color = "#1A8689"
+      data = {
+        features = []
+        cad = {
+          nodes = [
+            id "plane-top" {
+              type = "referencePlane"
+              name = "Top"
+              plane = "XY"
+            }
+            id "plane-front" {
+              type = "referencePlane"
+              name = "Front"
+              plane = "XZ"
+            }
+            id "plane-right" {
+              type = "referencePlane"
+              name = "Right"
+              plane = "YZ"
+            }
+            id "sk-1" {
+              type = "sketch"
+              name = "Shell"
+              targetId = "plane-front"
+              relations = []
+              variables = []
+              dimensions = []
+            }
+            id "ent-2" {
+              type = "sketchLine"
+              sketchId = "sk-1"
+              p0 = {"x":0,"y":-66.4}
+              p1 = {"x":62.6034,"y":-66.2727}
+            }
+            id "ent-3" {
+              type = "sketchLine"
+              sketchId = "sk-1"
+              p0 = {"x":62.6034,"y":-66.2727}
+              p1 = {"x":63.3282,"y":-65.9034}
+            }
+            id "ent-4" {
+              type = "sketchLine"
+              sketchId = "sk-1"
+              p0 = {"x":63.3282,"y":-65.9034}
+              p1 = {"x":0,"y":-66.4}
+            }
+            id "ex-5" {
+              type = "extrude"
+              name = "Shell"
+              sketchId = "sk-1"
+              profileId = "sk-1-profile-1"
+              operation = "newBody"
+              depth = 118
+            }
+            id "sk-6" {
+              type = "sketch"
+              name = "Front post"
+              targetId = "plane-front"
+              relations = []
+              variables = []
+              dimensions = []
+            }
+            id "ent-7" {
+              type = "sketchLine"
+              sketchId = "sk-6"
+              p0 = {"x":62.8941,"y":-66.2296}
+              p1 = {"x":64.1,"y":-65.7301}
+            }
+            id "ent-8" {
+              type = "sketchLine"
+              sketchId = "sk-6"
+              p0 = {"x":64.1,"y":-65.7301}
+              p1 = {"x":65.1355,"y":-64.9355}
+            }
+            id "ent-9" {
+              type = "sketchLine"
+              sketchId = "sk-6"
+              p0 = {"x":65.1355,"y":-64.9355}
+              p1 = {"x":62.8941,"y":-66.2296}
+            }
+            id "ex-10" {
+              type = "extrude"
+              name = "Front post"
+              sketchId = "sk-6"
+              profileId = "sk-6-profile-1"
+              operation = "join"
+              depth = 19
+            }
+            id "sk-11" {
+              type = "sketch"
+              name = "Rim"
+              targetId = "plane-front"
+              relations = []
+              variables = []
+              dimensions = []
+            }
+            id "ent-12" {
+              type = "sketchLine"
+              sketchId = "sk-11"
+              p0 = {"x":63,"y":-68.4}
+              p1 = {"x":63,"y":-65.6}
+            }
+            id "ent-13" {
+              type = "sketchLine"
+              sketchId = "sk-11"
+              p0 = {"x":63,"y":-65.6}
+              p1 = {"x":56,"y":-65.6}
+            }
+            id "ent-14" {
+              type = "sketchLine"
+              sketchId = "sk-11"
+              p0 = {"x":56,"y":-65.6}
+              p1 = {"x":63,"y":-68.4}
+            }
+            id "ex-15" {
+              type = "extrude"
+              name = "Rim"
+              sketchId = "sk-11"
+              profileId = "sk-11-profile-1"
+              operation = "join"
+              depth = 118
+            }
+            id "sk-16" {
+              type = "sketch"
+              name = "Cut A"
+              targetId = "plane-right"
+              relations = []
+              variables = []
+              dimensions = []
+            }
+            id "ent-17" {
+              type = "sketchLine"
+              sketchId = "sk-16"
+              p0 = {"x":93,"y":47.5}
+              p1 = {"x":99.4,"y":52.7}
+            }
+            id "ent-18" {
+              type = "sketchLine"
+              sketchId = "sk-16"
+              p0 = {"x":99.4,"y":52.7}
+              p1 = {"x":90,"y":50.25}
+            }
+            id "ent-19" {
+              type = "sketchLine"
+              sketchId = "sk-16"
+              p0 = {"x":90,"y":50.25}
+              p1 = {"x":93,"y":47.5}
+            }
+            id "ex-20" {
+              type = "extrude"
+              name = "Cut A"
+              sketchId = "sk-16"
+              profileId = "sk-16-profile-1"
+              operation = "cut"
+              depth = 72
+            }
+            id "sk-21" {
+              type = "sketch"
+              name = "Cut B"
+              targetId = "plane-right"
+              relations = []
+              variables = []
+              dimensions = []
+            }
+            id "ent-22" {
+              type = "sketchLine"
+              sketchId = "sk-21"
+              p0 = {"x":107.6,"y":52.7}
+              p1 = {"x":104.3,"y":55.25}
+            }
+            id "ent-23" {
+              type = "sketchLine"
+              sketchId = "sk-21"
+              p0 = {"x":104.3,"y":55.25}
+              p1 = {"x":98.2,"y":50.25}
+            }
+            id "ent-24" {
+              type = "sketchLine"
+              sketchId = "sk-21"
+              p0 = {"x":98.2,"y":50.25}
+              p1 = {"x":107.6,"y":52.7}
+            }
+            id "ex-25" {
+              type = "extrude"
+              name = "Cut B"
+              sketchId = "sk-21"
+              profileId = "sk-21-profile-1"
+              operation = "cut"
+              depth = 72
+            }
+          ]
+          rootNodeIds = [
+            "plane-top"
+            "plane-front"
+            "plane-right"
+            "sk-1"
+            "ex-5"
+            "sk-6"
+            "ex-10"
+            "sk-11"
+            "ex-15"
+            "sk-16"
+            "ex-20"
+            "sk-21"
+            "ex-25"
+          ]
+        }
+        tree = {
+          orderedNodeIds = [
+            "sk-1"
+            "ex-5"
+            "sk-6"
+            "ex-10"
+            "sk-11"
+            "ex-15"
+            "sk-16"
+            "ex-20"
+            "sk-21"
+            "ex-25"
+          ]
+          dirtySketchIds = []
+        }
+      }
+    }
+  ]
+  selectedPath = [0]
+}
