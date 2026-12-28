@@ -75,8 +75,8 @@ The SDK's `libs/cad/tests/geometry.flex` exercises its public API. Biscuit's
 `tests/shared_cad.py` compares the VM mesh and STL against native output,
 alongside the existing geometry, spatial and assembly suites.
 
-Biscuit's build scripts and CI read the same SDK commit from
-`flexscript-sdk.rev`. The local SDK branch `puppycad-cad-sdk` at
+During the original extraction, Biscuit's build scripts and CI read the same SDK commit from
+`flexscript-sdk.rev`. The earlier SDK branch `puppycad-cad-sdk` at
 `1c15bed75d7c6676cf94e6a7a0ca430a6001cd1b` includes the shared library and
 the FlexDB blob APIs required by the backend. Its default local build
 bootstraps the compiler from the pinned revision. PuppyCAD and Biscuit

@@ -175,7 +175,9 @@ fn test_periodic_spline_follows_control_point() {
     ui_open(path,"selects a dimension",0);
     ui_key("Control_L+e");
     ui_verify("Exported");
-    let stl=ui_suffix(path,".stl");ui_check_stl(stl,0,8395521379,100);
+    // Shoelace area of the 157 sampled rim points times the 10 mm depth.
+    // The old fan introduced rounded intermediate points on the side walls.
+    let stl=ui_suffix(path,".stl");ui_check_stl(stl,0,8395521497,100);
     ft_ok(!tc_files_same(stl,baseline),"source edit changes mesh");
     ui_copy(stl,ui_output("spline-source-contact-edited.stl"));
     ui_key("Escape");

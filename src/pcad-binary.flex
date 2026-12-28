@@ -76,7 +76,7 @@ fn puppy_is_binary_pcad(data,len) {
 fn puppy_bw_append(buf,bytes,n) {
     let need=load64(buf+8)+n;
     if need>=PUPPY_FILE_LIMIT {return cg_fail("Binary PCAD exceeds the 32 MiB file limit");}
-    if need>=8388608 && load64(buf+16)<PUPPY_FILE_LIMIT {m_reserve_cad_file(buf,PUPPY_FILE_LIMIT);}
+    if need>=8388608 && load64(buf+16)<PUPPY_FILE_LIMIT {m_reserve_file(buf,PUPPY_FILE_LIMIT);}
     return m_append(buf,bytes,n);
 }
 

@@ -88,6 +88,72 @@ fn test_browser_webgpu_legacy_project_query() {
     return browser_check("webgpu","/?project=demo&backend=webgpu");
 }
 
+fn browser_slicer_key(code,key,mods) {
+    let args=j_object();cg_j_text(args,"type","keyDown");cg_j_text(args,"code",code);
+    cg_j_text(args,"key",key);cg_j_int(args,"modifiers",mods);
+    chrome_call("Input.dispatchKeyEvent",args);
+    cg_j_text(args,"type","keyUp");chrome_call("Input.dispatchKeyEvent",args);
+    return 0;
+}
+
+fn browser_slicer_layer(wanted) {
+    let deadline=ft_proc_now_ms()+8000;
+    let title=j_value(chrome_eval("document.title"));
+    while !ft_p_has(title,wanted) && ft_proc_now_ms()<deadline {
+        tc_wait(70);title=j_value(chrome_eval("document.title"));
+    }
+    return ft_str_has(title,wanted,"slicer displayed the requested layer");
+}
+
+fn browser_slicer_click(x,y) {
+    let args=tc_json("{\"type\":\"mousePressed\",\"button\":\"left\",\"buttons\":1,\"clickCount\":1}");
+    cg_j_int(args,"x",x);cg_j_int(args,"y",y);
+    chrome_call("Input.dispatchMouseEvent",args);
+    cg_j_text(args,"type","mouseReleased");cg_j_int(args,"buttons",0);
+    chrome_call("Input.dispatchMouseEvent",args);
+    return 0;
+}
+
+fn browser_supports(backend) {
+    let exe=chrome_executable();
+    if !exe {ft_skip("headless Chromium unavailable, set CHROME_BIN");return 0;}
+    let name=m_cat("supports-",backend);let fixture=tc_fixture("face-sketch.pcad");
+    web_start(tc_path(m_cat(name,".flexdb")),0);
+    web_upload("/api/projects/demo?name=Boss.pcad",tc_read(fixture),tc_file_size(fixture));
+    chrome_open(exe,name,m_cat(web_base,m_cat("/project/demo?backend=",backend)));
+    browser_ready(backend);
+    browser_slicer_key("KeyP","P",10);browser_slicer_layer("Layer 100 / 100");
+    browser_slicer_key("KeyS","s",0);
+    browser_slicer_key("Home","Home",0);browser_slicer_layer("Layer 1 / 100");
+    browser_slicer_click(879,28);
+    browser_slicer_key("PageUp","PageUp",0);browser_slicer_key("PageUp","PageUp",0);
+    browser_slicer_key("ArrowRight","ArrowRight",0);browser_slicer_key("ArrowRight","ArrowRight",0);
+    browser_slicer_layer("Layer 23 / 100");
+    let shot=chrome_call("Page.captureScreenshot",tc_json("{\"format\":\"png\"}"));
+    let path=ft_p_cat3("workdir/flexscript/web-",name,".png");
+    tc_decode_image(j_string(shot,"data"),path);
+    let img=tc_image_read(path);
+    ft_gt(tc_count_pixels(img,0,55,972,630,0xffc4df,5),2500,"support interface below the boss in the browser");
+    image_free(img);
+    // The host's project and collaboration menus occupy the upper right.
+    // Exit must stay clickable beside them and below them on a phone.
+    if m_eq(backend,"webgl2") {
+        chrome_call("Emulation.setDeviceMetricsOverride",tc_json("{\"width\":390,\"height\":720,\"deviceScaleFactor\":1,\"mobile\":false}"));
+        tc_wait(350);
+        shot=chrome_call("Page.captureScreenshot",tc_json("{\"format\":\"png\"}"));
+        tc_decode_image(j_string(shot,"data"),"workdir/flexscript/web-supports-compact.png");
+        img=tc_image_read("workdir/flexscript/web-supports-compact.png");
+        ft_gt(tc_count_pixels(img,0,680,390,720,0xffc4df,5),40,"interface legend visible on narrow canvases");
+        image_free(img);
+        browser_slicer_click(351,65);
+    }else {browser_slicer_click(994,28);}
+    browser_slicer_layer("selects a dimension");
+    return 0;
+}
+
+fn test_browser_webgl2_support_preview() {return browser_supports("webgl2");}
+fn test_browser_webgpu_support_preview() {return browser_supports("webgpu");}
+
 fn test_browser_download_preserves_pcad_ir() {
     let exe=chrome_executable();
     if !exe {ft_skip("headless Chromium unavailable, set CHROME_BIN");return 0;}

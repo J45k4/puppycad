@@ -2,11 +2,20 @@
 
 The editor opens a single `.pcad`, `.pcad.ir` or `.json` file in PuppyCAD v4 or Biscuit standalone schema version 1 per window on Linux, or in the browser via WebAssembly (`--target wasm32`) on **WebGPU** or **WebGL2** (`?backend=webgpu` / `?backend=webgl2`). Its shared 3D view & orbit camera controller (`libs/render/view.flex`), view-cube math, backend-neutral render state/draw APIs, and typed SetaScript (`.seta`) shaders (compiled to GLSL 450, GLSL ES 300, and WGSL) live upstream in Flexscript's `libs/render/`, leaving zero raw OpenGL or inline GLSL in `src/`.
 
+For geometry acceleration, see [hybrid CAD compute](hybrid-compute.md).
+The global `--compute auto|cpu|gpu` option controls geometry batches
+independently of the viewport renderer.
+
 For agents and documentation, PuppyCAD also supports **clean GUI-free 3D capture and animation recording** with toggleable overlays (`--clean`, `--studio`, `--grid`, `--planes` / `--no-planes`, `--sketches` / `--no-sketches`, `--dims`) via:
-- Standalone CLI: `puppycad --project FILE status|inspect|query|route-cables|check-requirements|measure|apply|set-doc|render|screenshot|simulate|export|export-fab [ARGS...]` and `puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]` (renders headlessly via `libEGL.so.1` surfaceless pbuffer with no Xvfb/SDL required; pass `--window` to open a visible window or `--width`/`--height` to set dimensions).
+- Standalone CLI: `puppycad --project FILE status|inspect|query|route-cables|check-requirements|measure|apply|set-doc|render|screenshot|simulate|slice|export|export-fab [ARGS...]` and `puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]` (renders headlessly via `libEGL.so.1` surfaceless pbuffer with no Xvfb/SDL required; pass `--window` to open a visible window or `--width`/`--height` to set dimensions).
 - Live bridge & MCP: `puppycad --live screenshot` / `--live record` and MCP tools `cad_screenshot` / `cad_record` (supporting turntable yaw sweeps, assembly motion clips via `--animation NAME`, single-frame animation sampling via `--at MS`, and native multi-pane HUD compositing via `--hud SPEC.json`).
 - Native Capture HUD (`--hud PATH_OR_JSON`, `--at MS`): renders 1–4 synchronized 3D panes directly inside Flexscript (`src/capture-hud.flex`) without external Python/Pillow post-processing. Each pane supports its own camera (`view`, `yaw`, `pitch`, `roll`, `zoom`, `pan`, `orthographic`, `fit`), optional secondary `project` file, `only`/`hide` visibility filters matching instance ID/name/part, color `legend` chips, and `footerLeft`/`footerRight` captions. Top-level fields configure `title`, `width`/`height` (default `1280×720`), `theme` (`"light"` or `"dark"`), `fps`, `gifFps`/`gifWidth`, `animation`, live `telemetry` cards bound to solved `mateId` angles (`min`, `max`, `decimals`, `unit`, `showTurns`, `turnsSuffix`, `accent`, `trackBg`, `subtitle`), and multi-segment `timeline` sweeps/holds (`fromMs`/`toMs`/`atMs`, `frames`, `badge`, `badgeColor`, `flowPrefix`, `flowSteps`, `subtitle`). See [physical telemetry channels](vehicle-dynamics.md#capture) for vehicle clips.
 - Browser menu: **Capture 3D → PNG** and **Turntable (.webm)** in the top-right menu.
+
+For CPU-intensive CAD workloads, [build the optimized desktop application](hybrid-compute.md#development-and-release-builds)
+with `./build.sh release` or launch it with `./run.sh --release drawing.pcad`.
+The release target uses the same Flexscript
+geometry code and GPU kernels as the development build.
 
 Use `./run.sh drawing.pcad` to build and open a file, or `./run.sh` to open
 `untitled.pcad` in the current directory. New `.pcad` files default to the
@@ -330,20 +339,40 @@ wiring. **Show all** restores it.
 
 ## Build and run
 
-Build from the repository root with the Flexscript bootstrap compiler on PATH.
-The build reads `flexscript-sdk.rev` and takes that revision from the Git-ignored
-clone at `workdir/flexscript/checkout`. To create it, clone a repository that
-contains the pinned Flexscript commit, for example:
+The compiler, CAD geometry, assembly solver, STEP and 3MF exporters, HSA
+runtime and browser modules come from one Flexscript SDK. PuppyCAD owns
+the editor, CLI, kernel installation and application-level tests. The build
+never modifies the Flexscript checkout. Put a bootstrap `flexscript` and GNU
+`patch` on PATH. The SDK's `scripts/bootstrap.flex` supports seeds such as 0.0.6.
+
+The build and CI use the full commit ID in [flexscript-sdk.rev](../flexscript-sdk.rev).
+Create a Git-ignored SDK clone once, or set `FLEXSCRIPT_DIR` to an existing
+clone containing that commit. The branch can move without changing a build.
 
 ```sh
-git clone https://github.com/J45k4/flexscript.git workdir/flexscript/checkout
+git clone --branch master https://github.com/J45k4/flexscript.git workdir/flexscript/checkout
+./build.sh sdk
 ```
 
-The clone has its own Git history and object store. Fetch a new SDK revision
-into this clone when updating the pin. Set `FLEXSCRIPT_DIR` to use a different
-checkout for a revision that has yet to be cached.
-For development against local CAD changes, set `FLEXSCRIPT_LIB` to the SDK's
-`libs` directory. `FLEX_COMPILER` can select a prebuilt compiler.
+For an existing checkout missing the pin, fetch the branch with
+`git -C workdir/flexscript/checkout fetch origin master`.
+`./build.sh sdk` prints the absolute path of the standalone SDK, without
+PuppyCAD's compatibility changes.
+
+The full editor needs more than 2,048 globals and 131,072 native IR calls.
+The application build caches a separate compiler with room for 4,096
+globals and 262,144 calls. The cache key includes the compiler patch.
+The build applies [the remaining library changes](../patches/) to a
+temporary copy for XL assembly and JSON limits, faceted vertex checks,
+hollow pipes and rigid transforms. The browser build also disables
+native HSA callbacks.
+
+To test uncommitted changes, set `FLEXSCRIPT_LIB=/path/to/flexscript/libs`.
+This overrides the pin and builds the compiler from the same source
+snapshot as the libraries. A source change selects a new snapshot.
+`FLEX_COMPILER` can select a prebuilt compiler for development. It must
+support the full editor's program size. Unset it when requesting a
+self-contained SDK directory. Unset both variables to resume pinned builds.
 
 ```sh
 ./build.sh
@@ -762,6 +791,8 @@ turns selected geometry into guides and excludes it from the profile.
 | Save or Ctrl+S | Save to the open `.pcad` file. External content changes prevent overwriting the file. |
 | Rename file (Ctrl+Shift+S or right-click **Save**) | Rename and save the open `.pcad` file to a new filename without overwriting existing files. |
 | Export or Ctrl+E | Write a binary STL per body beside the project, choosing unused filenames. |
+| Slice or Ctrl+Shift+P | Open the [slicer simulation](slicer.md) on the current solid, selected assembly part or whole assembly. |
+| S in the slicer | Toggle simulated supports off or everywhere. Choose **Bed only** in the panel for supports starting on the build plate. |
 | Ctrl+Alt+E | Write all bodies in the selected part to one 3MF beside the project, choosing an unused filename. |
 | STEP or Ctrl+Shift+E | Write a faceted AP214 `.step` file beside the drawing. A repeated export uses the next unused filename. |
 
@@ -884,6 +915,11 @@ to both its local switch and the driver's switch bank.
 
 ## Live AI Agent Bridge & MCP Server
 
+The [solid tools guide](solid-tools.md) covers the `solid_tool` operations
+available to `cad_apply` and `--project … apply`, their units, and how to
+reference earlier bodies. Blind extrusions also accept a signed
+`startOffset` in millimetres.
+
 Every running PuppyCAD GUI opens a local owner-only (`0600`) Unix domain socket at `/tmp/puppycad-live-<pid>.sock` (and publishes `/tmp/puppycad-active.json`, overridable via `PUPPYCAD_LIVE_SOCK` / `PUPPYCAD_LIVE_REGISTRY`) so an AI coding agent (Claude Code, Codex, Antigravity) or script running side-by-side can inspect and edit the open design in real time. Every agent batch commits as a single `Ctrl+Z` Undo step and redraws the 3D viewport immediately. Auto-discovery connects directly to the active Unix socket (so it works across PID namespaces/sandboxes), and `screenshot` renders off the back buffer without waiting on compositor swaps while auto-downsampling HiDPI framebuffers (`<= 1600×1200`).
 
 ### Offline `--project` & Live CLI commands
@@ -892,6 +928,9 @@ Use `puppycad --project FILE <subcommand>` to inspect, query, edit, simulate, ex
 
 ```bash
 puppycad --project model.pcad status
+puppycad --project model.pcad slice --printer generic --all-layers
+puppycad --project model.pcad slice --part Base --supports --bed-only --all-layers
+puppycad --project model.pcad slice --part Base --printer k1-max --supports --check-creality
 puppycad --project model.pcad query --bom --pcb
 puppycad --project model.pcad query --bom-usage --assembly Vehicle
 puppycad --validate-requirements product.requirements.json
@@ -1137,10 +1176,9 @@ to the open file. A set of conflicting mates produces an evaluation error.
 Run `./build.sh test` from the repository root on x86-64 Linux. The build uses
 the same SDK and compiler as the editor, including any `FLEXSCRIPT_LIB` and
 `FLEX_COMPILER` overrides. It compiles the SDK's `flextest` runner and builds
-the web application and server when the selected tests use them. The build
-applies CAD fixes to a temporary copy of the SDK, including JSON field
-removal, face sketch history, curved chamfers and detailed assemblies.
-The SDK checkout stays unchanged.
+the web application and server when the selected tests use them.
+Shared assembly, geometry and serialization tests live in Flexscript.
+PuppyCAD exercises those features through its editor, exports and live API.
 
 ```sh
 ./build.sh test --list
@@ -1181,6 +1219,11 @@ browser. The FlexDB tests use a private loopback server and temporary
 database and run independently of Chromium.
 
 ### Optional integration data
+
+The airflow test runs a short simulation using automatic backend selection.
+On CPU it checks the grid limits. On RDNA it also checks a 180-step run
+and the binary slice header. Set `PUPPYCAD_TEST_GPU=1` to require RDNA for
+this case and the [geometry regressions](hybrid-compute.md).
 
 The OpenCar tests use `OpenCar-EV1.pcad.ir`, `Bearing-Motion.pcad.ir` and the
 requirement files in [`designs/opencar/`](../README.md#local-designs).
@@ -1320,7 +1363,7 @@ PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check e
 ### Scale, STEP Uncapping, 3D Pipe Sweeps & Standard Hardware
 - **Scale & STEP Limits**:
   - `meshBudget` supports `"default"`, `"large"` (`100,000` tris / `65,536` verts / `40M` work, or `131,072` tris in smooth-circle render mode), and `"xl"` (`1,048,576` tris / `524,288` verts / `100M` work) via `set_mesh_budget`. The text IR and 3MF file size limits still apply.
-  - **Faceted Fast Path (`patches/cad-fast-faceted.patch`)**: `faceted` vertex distinctness uses an `O(V)` 100 nm spatial hash instead of an `O(V²)` scan, and on `"large"` / `"xl"` budgets closed positive-volume triangulated solids skip redundant KD-tree T-junction edge splitting (falling back automatically on non-triangle faces, open edges, or non-positive volume).
+  - **Faceted solids** use a spatial hash to check distinct vertices at the 100 nm weld tolerance. The SDK's indexed topology code skips the split search for fully paired edges and checks unmatched edges for T-junctions.
   - **Adaptive Circle Render Tessellation (`pc_circle_smooth_render`)**: Enabled in PuppyCAD's GUI and `--render` paths so `circle` primitives render smoothly (`16..48` segments scaled by radius, while keeping `polygon` shapes, edge-referenced chamfers/fillets, and CLI `--export` exact).
   - STEP export and import (`import_step`) support payloads up to `64 MiB` and `256` assembly occurrences.
 - **3D `pipeSweep` (`add_pipe_sweep`)**:
@@ -1367,7 +1410,7 @@ PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check e
 
 ### WebAssembly Browser Build & FlexDB Storage (`./build.sh web`)
 - **Build Target (`./build.sh web`)**:
-  - Compiles `main.flex` (`src/web-entry.flex` entrypoints `puppy_web_open`, `puppy_web_step`, `puppy_web_save`, `puppy_web_export`) to `workdir/flexscript/web/puppycad.wasm` using `--target wasm32` (with web-only SDK patches `patches/wasm-no-wayland-callbacks.patch` and `patches/wasm-ffi-words.patch`).
+  - Compiles `main.flex` (`src/web-entry.flex` entrypoints `puppy_web_open`, `puppy_web_step`, `puppy_web_save`, `puppy_web_export`) to `workdir/flexscript/web/puppycad.wasm` using `--target wasm32` with the browser modules from the SDK's `platform/wasm` directory.
   - Compiles `server/web-server.flex` to `workdir/flexscript/puppycad-server` (native Linux x86-64 binary using `libs/db/flexdb.flex` and `lib/net.flex`).
   - Copies static browser assets (`web/index.html`, `web/style.css`, `web/app.js`, `web/puppycad-host.js`, `web/storage.js`) into `workdir/flexscript/web/`.
 - **Browser Runtime (`web/puppycad-host.js`)**:

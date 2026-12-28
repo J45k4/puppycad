@@ -61,6 +61,22 @@ fn test_body_edge_index_after_xl_mesh() {
     return 0;
 }
 
+fn test_extended_xl_limits_are_opt_in() {
+    cg_begin();
+    let data=tc_json("{\"meshBudget\":\"xl\",\"instances\":[{\"id\":\"one\"}]}");
+    ft_require(pc_assembly_poses(data),"default XL pose");
+    ft_eq(cg_triangle_limit,393216,"SDK triangle ceiling");
+    ft_eq(cg_vertex_limit,196608,"SDK vertex ceiling");
+    pc_extended_xl=1;
+    cg_begin();
+    let rows=pc_assembly_poses(data);
+    pc_extended_xl=0;
+    ft_require(rows,"editor XL pose");
+    ft_eq(cg_triangle_limit,1048576,"editor triangle ceiling");
+    ft_eq(cg_vertex_limit,524288,"editor vertex ceiling");
+    return 0;
+}
+
 fn test_xl_export_crosses_response_limit_with_local_vertex_numbers() {
     // 1,600 closed cylinders have 204,800 vertices and 403,200 triangles.
     let doc=tc_cylinder_grid(40,40,64);

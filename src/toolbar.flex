@@ -1414,6 +1414,7 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
         if x>=194 && x<228 {return cg_v(42,211,"Fastened mate — lock two parts rigidly together");}
         if x>=234 && x<268 {return cg_v(43,251,"Revolute mate — rotate around one shared axis");}
         if x>=274 && x<308 {return cg_v(44,291,"Slider mate — slide along one axis");}
+        if w>=940 && !puppy_empty && x>=puppy_product_entry_x(w)-62 && x<puppy_product_entry_x(w)-6 {return cg_v(116,puppy_product_entry_x(w)-34,"Slice part or assembly (Ctrl+Shift+P)");}
         if x>=puppy_product_entry_x(w) && x<w-368 {return cg_v(115,(puppy_product_entry_x(w)+w-368)/2,"View mode (F5) — try the assembled product");}
         if x>=w-362 && x<w-308 {return cg_v(50,w-335,"Mechanical Rules Check — mount holes, clearances & BVH collisions");}
         if x>=w-302 && x<w-248 {return cg_v(49,w-275,"Bill of Materials — parts, servos, PCBs & hardware");}
@@ -1447,6 +1448,7 @@ fn puppy_toolbar_hover_info(project,w,x,y) {
             if x>=sx+36 && x<sx+66 {return cg_v(37,sx+51,"Increase value (+)");}
             if x>=sx+72 && x<sx+106 {return cg_v(38,sx+89,"Set value (F2)");}
         }
+        if w>=920 && !puppy_empty && x>=w-326 && x<w-270 {return cg_v(116,w-298,"Slice part (Ctrl+Shift+P)");}
         if x>=w-264 && x<w-210 {return cg_v(49,w-237,"Bill of Materials — parts, servos, PCBs & hardware");}
         if x>=w-204 && x<w-132 {return cg_v(48,w-168,"Circuit — schematic, netlist, components, and ERC");}
         if !puppy_empty && x>=w-126 && x<w-92 {return cg_v(39,w-109,"Export STL (Ctrl+E)");}
@@ -1953,9 +1955,11 @@ fn puppy_toolbar_build(w) {
             puppy_bar_icon_only(rgb,w,324,30,45,puppy_icon_minus(),0);
             puppy_bar_icon_only(rgb,w,360,30,46,puppy_icon_plus(),0);
             let edge=puppy_product_entry_x(w)-6;
+            if w>=940 && !puppy_empty {edge=edge-62;}
             puppy_bar_text(rgb,w,398,60,puppy_servo_label(data,servo),edge);
         }
         let view_x=puppy_product_entry_x(w);
+        if w>=940 && !puppy_empty {puppy_bar_pill(rgb,w,view_x-62,56,0,116,"Slice",11);}
         if w>=856 {puppy_bar_pill(rgb,w,view_x,90,0,115,"View mode",8);}
         else {puppy_bar_pill(rgb,w,view_x,42,0,115,"View",4);}
         puppy_bar_pill(rgb,w,w-362,54,puppy_mrc_open,50,"MRC",11);
@@ -1994,8 +1998,10 @@ fn puppy_toolbar_build(w) {
             puppy_bar_icon_only(rgb,w,sx+36,30,37,puppy_icon_plus(),0);
             puppy_bar_icon_only(rgb,w,sx+72,34,38,puppy_icon_set_value(),0);
             let label=m_cat(j_string(feature,"name"),m_cat(" / ",m_cat(puppy_field(feature),m_cat("   ",m_cat(puppy_display_dimension(project,feature),puppy_property_unit(feature,puppy_property))))));
-            puppy_bar_text(rgb,w,sx+116,60,label,w-272);
+            let edge=w-272;if w>=920 && !puppy_empty {edge=edge-62;}
+            puppy_bar_text(rgb,w,sx+116,60,label,edge);
         }
+        if w>=920 && !puppy_empty {puppy_bar_pill(rgb,w,w-326,56,0,116,"Slice",11);}
         puppy_bar_pill(rgb,w,w-264,54,puppy_bom_open,49,"BOM",10);
         puppy_bar_pill(rgb,w,w-204,72,puppy_sch_open,48,"Circuit",16);
         if !puppy_empty {
@@ -2226,6 +2232,7 @@ fn puppy_compact_actions(project) {
     if cad_project_part(project) {puppy_compact_button(rows,"History",64,0);puppy_compact_button(rows,"Dimensions",65,0);}
     if puppy_active_field(project) {puppy_compact_button(rows,"Set value",59,0);}
     if studio && pc_first(j_get(project,"nodes")) {puppy_compact_button(rows,"History",64,0);}
+    if sl_available() {puppy_compact_button(rows,"Slice",19,195);}
     return rows;
 }
 fn puppy_compact_bar(rgb,w,project,click) {

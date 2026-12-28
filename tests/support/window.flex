@@ -81,8 +81,9 @@ fn ui_find(ready) {
     return win;
 }
 
-fn ui_verify(wanted) {
-    let deadline=ft_proc_now_ms()+4500;
+fn ui_verify(wanted) {return ui_verify_with_timeout(wanted,4500);}
+fn ui_verify_with_timeout(wanted,timeout_ms) {
+    let deadline=ft_proc_now_ms()+timeout_ms;
     let actual=ui_title();
     while !ft_p_has(actual,wanted) && ft_proc_now_ms()<deadline {
         tc_wait(25);actual=ui_title();
@@ -140,6 +141,9 @@ fn ui_open_args(args,ready,tree) {
     if args {ui_pid=tc_start(args,0,-1,-1);}
     else {ui_pid=tc_start(ft_vec_push(ft_vec_new(),ft_path_abs("run.sh")),tc_dir,-1,-1);}
     let deadline=ft_proc_now_ms()+15000;
+    // The launcher rebuilds the whole editor before opening the window.
+    // Ordinary GUI tests start the installed executable directly.
+    if !args {deadline=ft_proc_now_ms()+120000;}
     while !ui_win && ft_proc_now_ms()<deadline {
         ui_win=ui_find(ready);
         if !ui_win {

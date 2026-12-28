@@ -5,7 +5,9 @@ global sim_frame=0;
 
 fn before_all() {
     tc_setup();
-    sim_frame="/home/teppo/Work/my/designs/opencar/Frame.pcad.ir";
+    let root=ft_getenv("PUPPYCAD_OPENCAR_DIR");
+    if !root || !load8(root) {root="designs/opencar";}
+    sim_frame=ft_path_join(root,"Frame.pcad.ir");
     return 0;
 }
 
@@ -136,33 +138,41 @@ fn test_aero_and_crash_cli() {
 
 fn test_aero_rdna_gpu_and_slice() {
     let box_p=sim_make_box_doc();
-    let sl=tc_path("aero-rdna.bin");
-    let spec=m_cat("{\"runCfd\":true,\"backend\":\"auto\",\"wallMode\":\"moving_ground\",\"voxelMode\":\"surface_fill\",\"direction\":[-1,0,0],\"nx\":96,\"ny\":48,\"nz\":48,\"steps\":180,\"speedKmh\":100,\"massKg\":600,\"batteryKwh\":30,\"outSlice\":\"",m_cat(sl,"\"}")) ;
-    let ja=sim_analyze(box_p,"aero",spec);
-    ft_ok(j_value(j_get(ja,"ok")),"aero gpu ok");
-    ft_ok(j_value(j_get(ja,"cfdRan")),"aero gpu cfdRan");
-    ft_ok(j_value(j_get(ja,"converged")),"aero gpu converged");
-    let be=j_string(ja,"cfdBackend");
-    if m_eq(be,"rdna-gfx1201") {
-        ft_gt(j_integer(ja,"nx"),64,"gpu nx > 64");
-        ft_gt(j_integer(ja,"solidVoxels"),0,"gpu solidVoxels > 0");
-        ft_ok(j_get(ja,"mlups")!=0,"gpu mlups reported");
-        ft_ok(ft_exists(sl),"gpu slice file written");
-        let fd=syscall(2,sl,0,0,0,0,0);
-        let sz=0;
-        if fd>=0 {sz=syscall(8,fd,0,2,0,0,0);syscall(3,fd,0,0,0,0,0);}
-        ft_gt(sz,64,"slice has payload");
-        let raw=tc_read(sl);
-        ft_eq(load8(raw+0),80,"PCADLBM1 P");
-        ft_eq(load8(raw+1),67,"PCADLBM1 C");
-        ft_eq(load8(raw+2),65,"PCADLBM1 A");
-        ft_eq(load8(raw+3),68,"PCADLBM1 D");
-        ft_eq(load8(raw+4),76,"PCADLBM1 L");
-        ft_eq(load8(raw+5),66,"PCADLBM1 B");
-        ft_eq(load8(raw+6),77,"PCADLBM1 M");
-        ft_eq(load8(raw+7),49,"PCADLBM1 1");
-        ft_eq(load8(raw+8),96,"slice header nx=96");
+    // Exercise automatic selection with a real CFD solve. Request a long
+    // axis above the CPU limit to check clamping without running the large
+    // GPU slice workload in software on every CPU-only CI worker.
+    let spec=tc_json("{\"runCfd\":true,\"backend\":\"auto\",\"wallMode\":\"moving_ground\",\"voxelMode\":\"surface_fill\",\"direction\":[-1,0,0],\"nx\":96,\"ny\":16,\"nz\":16,\"steps\":20,\"speedKmh\":100,\"massKg\":600,\"batteryKwh\":30}");
+    let probe=sim_analyze(box_p,"aero",j_encode(spec));
+    tc_fields(probe,"{\"ok\":true,\"cfdRan\":true,\"converged\":true}");
+    if m_eq(j_string(probe,"cfdBackend"),"cpu") {
+        ft_ok(!m_eq(ft_getenv("PUPPYCAD_TEST_GPU"),"1"),"requested RDNA backend must be available");
+        tc_fields(probe,"{\"nx\":64,\"ny\":16,\"nz\":16,\"steps\":20}");
+        return 0;
     }
+    ft_str_eq(j_string(probe,"cfdBackend"),"rdna-gfx1201","automatic RDNA selection");
+    let sl=tc_path("aero-rdna.bin");
+    cg_j_int(spec,"ny",48);cg_j_int(spec,"nz",48);cg_j_int(spec,"steps",180);
+    cg_j_text(spec,"outSlice",sl);
+    let ja=sim_analyze(box_p,"aero",j_encode(spec));
+    tc_fields(ja,"{\"ok\":true,\"cfdRan\":true,\"converged\":true,\"cfdBackend\":\"rdna-gfx1201\",\"nx\":96,\"ny\":48,\"nz\":48,\"steps\":180}");
+    ft_gt(j_integer(ja,"nx"),64,"gpu nx > 64");
+    ft_gt(j_integer(ja,"solidVoxels"),0,"gpu solidVoxels > 0");
+    ft_ok(j_get(ja,"mlups")!=0,"gpu mlups reported");
+    ft_ok(ft_exists(sl),"gpu slice file written");
+    let fd=syscall(2,sl,0,0,0,0,0);
+    let sz=0;
+    if fd>=0 {sz=syscall(8,fd,0,2,0,0,0);syscall(3,fd,0,0,0,0,0);}
+    ft_gt(sz,64,"slice has payload");
+    let raw=tc_read(sl);
+    ft_eq(load8(raw+0),80,"PCADLBM1 P");
+    ft_eq(load8(raw+1),67,"PCADLBM1 C");
+    ft_eq(load8(raw+2),65,"PCADLBM1 A");
+    ft_eq(load8(raw+3),68,"PCADLBM1 D");
+    ft_eq(load8(raw+4),76,"PCADLBM1 L");
+    ft_eq(load8(raw+5),66,"PCADLBM1 B");
+    ft_eq(load8(raw+6),77,"PCADLBM1 M");
+    ft_eq(load8(raw+7),49,"PCADLBM1 1");
+    ft_eq(load8(raw+8),96,"slice header nx=96");
     return 0;
 }
 

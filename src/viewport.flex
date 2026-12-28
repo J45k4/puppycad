@@ -539,6 +539,7 @@ fn puppy_draw_frame(do_swap) {
     let window=load64(puppy_device);
     let w=gui_pixel_width(window);let h=gui_pixel_height(window);
     if !w || !h {return 1;}
+    if sl_active {return sl_draw(w,h,do_swap);}
     puppy_panel_resize_sync_hover(puppy_pointer_x,puppy_pointer_y);
     if puppy_reader_source {return puppy_reader_draw_source(w,h,do_swap);}
     if puppy_sheet_scene {
@@ -688,6 +689,7 @@ fn puppy_draw_frame(do_swap) {
 }
 fn puppy_draw() {return puppy_draw_frame(1);}
 fn puppy_view_close() {
+    sl_gpu_close();sl_panel_close();
     puppy_ui_framebuffer_free();
     puppy_dim_cleanup();
     puppy_history_close();puppy_history_diagnostic(0);puppy_vmenu_cleanup();puppy_design_drag_clear();puppy_asm_drag_clear();puppy_cdrag_clear();puppy_panel_resize_clear();

@@ -22,7 +22,7 @@ fn puppy_text_emit(out,line,depth) {
     let n=load64(line+8);let need=load64(out+8)+depth*2+n+1;
     // Let the caller retry an oversized document with compact mesh rows.
     if need>=PUPPY_FILE_LIMIT {return 0;}
-    if need>=8388608 && load64(out+16)<PUPPY_FILE_LIMIT {m_reserve_cad_file(out,PUPPY_FILE_LIMIT);}
+    if need>=8388608 && load64(out+16)<PUPPY_FILE_LIMIT {m_reserve_file(out,PUPPY_FILE_LIMIT);}
     m_append(out,"                                                                ",depth*2);
     m_append(out,m_data(line),n);m_text(out,"\n");store64(line+8,0);
     return 1;

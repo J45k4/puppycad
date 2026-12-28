@@ -20,18 +20,20 @@ fn test_hover_late_solid_vertex_and_move_camera() {
     let path=tc_write(tc_path("xl-corner.json"),original);
     ui_open(path,"Assembly opened",0);
     ui_pointer(200,160);ui_sync(120);
-    ui_key("3");ui_verify("Top view");
+    // Software rendering can take several seconds per XL redraw. Wait
+    // for the actual view and selection, including on busy CI workers.
+    ui_key("3");ui_verify_with_timeout("Top view",15000);
     let clean=ui_frame(0);
     ui_pointer(480,320);ui_sync(0);
-    let hover=ui_await_view(clean,0,960,"xl-vertex-hover.png");
+    let hover=ui_await_view_with_timeout(clean,0,960,"xl-vertex-hover.png",15000);
     ft_gt(tc_count_pixels(hover,470,310,490,330,0xffa600,0),10,"late solid vertex badge");
     image_free(clean);image_free(hover);
-    ui_click(480,320);ui_verify("Selected Corner   |   Vertex");
+    ui_click(480,320);ui_verify_with_timeout("Selected Corner   |   Vertex",15000);
     let before=ui_frame(0);
     ui_drag(3,480,320,560,370);
-    let rotated=ui_await_view(before,0,960,"xl-orbit.png");image_free(before);
+    let rotated=ui_await_view_with_timeout(before,0,960,"xl-orbit.png",15000);image_free(before);
     ui_drag(2,480,320,530,360);
-    let panned=ui_await_view(rotated,0,960,"xl-pan.png");
+    let panned=ui_await_view_with_timeout(rotated,0,960,"xl-pan.png",15000);
     ft_ok(!tc_region_equal(panned,rotated,200,176,740,576),"pan moved the geometry");
     image_free(rotated);image_free(panned);
     ui_stop();
@@ -51,9 +53,9 @@ fn test_pick_last_instance_beyond_524288_triangles() {
     tc_update(pos,"{\"x\":282,\"y\":282}");
     let path=tc_write(tc_path("xl-grid.json"),j_encode(doc));
     ui_open(path,"Assembly opened",0);
-    ui_key("3");ui_verify("Top view");
+    ui_key("3");ui_verify_with_timeout("Top view",15000);
     ui_click(480,320);
-    ui_verify("Cylinder 2303");
+    ui_verify_with_timeout("Cylinder 2303",15000);
     image_free(ui_frame("xl-last-pick.png"));
     ui_stop();
     return 0;

@@ -451,7 +451,10 @@ fn ui_move(source,dest) {
 
 // Await the rendered viewport, excluding the toolbar and optional view cube.
 fn ui_await_view(reference,equal,width,name) {
-    let deadline=ft_proc_now_ms()+3000;
+    return ui_await_view_with_timeout(reference,equal,width,name,3000);
+}
+fn ui_await_view_with_timeout(reference,equal,width,name,timeout_ms) {
+    let deadline=ft_proc_now_ms()+timeout_ms;
     while ft_proc_now_ms()<deadline {
         let img=ui_frame(0);
         if tc_region_equal(img,reference,0,76,width,640)==equal {

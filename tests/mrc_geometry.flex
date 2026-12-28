@@ -1,7 +1,7 @@
 // Exercise the installed CLI, using the same two 5 mm solids that used to
 // pass a 100 mm sweep by jumping over a stop between sampled positions.
 import "support/slider.flex";
-import "cad/project.flex";
+import "cad/author.flex";
 import "../src/sweep-poses.flex";
 
 fn before_all() {return tc_setup();}
@@ -32,6 +32,29 @@ fn geo_report(doc,opts) {
     ft_eq(cg_j_count(j_get(report,"issues")),j_integer(report,"errorCount")+j_integer(report,"warningCount"),"diagnostic count");
     ft_eq(cg_j_count(j_get(report,"collisions")),j_integer(report,"collisionCount"),"only collisions count");
     return report;
+}
+
+fn geo_cable_box(position) {
+    let path=tc_write(tc_path("route.json"),j_encode(cad_project_new("Project")));
+    let ops=j_get(tc_load(tc_fixture("live/tether-obstacle.json")),"ops");
+    let profile=tc_find(ops,"sketch","OBase");
+    tc_fields(profile,"{\"op\":\"add_rectangle\"}");
+    cg_j_int(profile,"width",2);cg_j_int(profile,"height",2);
+    cg_j_int(tc_find(ops,"name","OBody"),"depth",2);
+    tc_set(tc_find(ops,"name","Obs"),"translation",tc_json(position));
+    tc_output(ft_vec_push(tc_project(path,"apply"),j_encode(ops)),0);
+    return geo_report(tc_load(path),"");
+}
+
+fn test_cable_spans_are_closed_for_containment() {
+    // The box is inside the route's bounds but 4.27 mm from the cable.
+    // An open tube lets a containment ray escape through a bend.
+    let clear=geo_cable_box("[38,0,8]");
+    tc_fields(clear,"{\"collisionCount\":0}");
+    let hit=geo_cable_box("[30,40,9]");
+    tc_fields(hit,"{\"collisionCount\":1}");
+    tc_fields(tc_row(hit,"collisions",0),"{\"instanceA\":\"WrapCable\",\"instanceB\":\"Obs\"}");
+    return 0;
 }
 
 fn geo_issue(report,code) {
