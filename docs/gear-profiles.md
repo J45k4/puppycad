@@ -4,7 +4,7 @@ Generate one full 2D boundary with the PuppyCAD CLI. This example produces
 a positively shifted pinion with 13 teeth.
 
 ```sh
-./build.sh build
+flexscript build
 ./workdir/flexscript/puppycad --gear-profile - >pinion.json <<'JSON'
 {
   "teeth": 13,

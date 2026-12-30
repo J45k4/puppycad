@@ -17,7 +17,7 @@ Run from the PuppyCAD checkout. The sample has a side boss starting on
 layer 26 and a pocket higher up.
 
 ```sh
-./build.sh build
+flexscript build
 cad=workdir/flexscript/puppycad
 model=tests/fixtures/face-sketch.pcad
 "$cad" --slicer "$model" --supports --layer 24
@@ -256,5 +256,5 @@ run the following with one K1 Max filament selected and the Generic PLA preset
 installed.
 
 ```sh
-PUPPYCAD_TEST_CREALITY=1 ./build.sh test tests/slicer.flex tests/window/slicer.flex -v
+PUPPYCAD_TEST_CREALITY=1 flexscript test tests/slicer.flex tests/window/slicer.flex -v
 ```

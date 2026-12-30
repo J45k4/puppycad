@@ -1560,7 +1560,7 @@ def main() -> int:
     if not args.input.is_file():
         sys.exit(f"Input file not found: {args.input}")
     if not args.wasm.is_file():
-        sys.exit(f"WASM file not found: {args.wasm} (run ./build.sh web first)")
+        sys.exit(f"WASM file not found: {args.wasm} (run flexscript build --target wasm32 first)")
     if not args.host.is_file():
         sys.exit(f"Host JS not found: {args.host}")
 

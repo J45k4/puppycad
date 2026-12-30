@@ -16,7 +16,7 @@ that defines a part stays in the design.
 From the repository root, build once and convert a file.
 
 ```sh
-./build.sh build
+flexscript build
 cad=workdir/flexscript/puppycad
 "$cad" --ir tests/fixtures/assembly.pcad workdir/arm.pcad.ir
 "$cad" --project workdir/arm.pcad.ir check-requirements examples/arm.requirements.json

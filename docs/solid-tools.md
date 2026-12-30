@@ -27,7 +27,7 @@ workdir/flexscript/puppycad --project examples/solid-tools.pcad.ir query --mrc -
 From the PuppyCAD checkout, build once and make a temporary copy of a part.
 
 ```sh
-./build.sh build
+flexscript build
 app=workdir/flexscript/puppycad
 dir=$(mktemp -d)
 cp tests/fixtures/extruded-rectangle.pcad "$dir/plug.pcad"
@@ -188,7 +188,7 @@ exercise that SDK directly and then test the PuppyCAD integrations.
 ```sh
 sdk=$(flexscript --print-sdk)
 flexscript run --restricted --jit --fuel=500000000 --memory=256m --timeout-ms=120000 "$sdk/libs/cad/tests/solid-tools.flex"
-./build.sh test tests/solid_tools.flex tests/solid_tools_live.flex -v
+flexscript test tests/solid_tools.flex tests/solid_tools_live.flex -v
 ```
 
 The live test edits a private copy through MCP, checks an exported STL,

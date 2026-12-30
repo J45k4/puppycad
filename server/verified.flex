@@ -1,5 +1,5 @@
 // Formally verified security and framing kernels for the PuppyCAD server.
-// Checked with: ./build.sh verify  (flexscript verify server/verified.flex --no-trusted)
+// Run flexscript verify server/verified.flex --no-trusted
 //
 // Scope bitmask:
 //   1 = projects:read

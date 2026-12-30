@@ -3,7 +3,7 @@
 PuppyCAD runs a full 4-phase engineering simulation and optimization stack
 natively in the Flexscript SDK (`libs/cad/`) with **zero external solvers**,
 compatible with native Linux x86-64 (hardware `f64` lowerings), the VM, and
-WebAssembly (`./build.sh web`).
+WebAssembly (`flexscript build --target wasm32`).
 
 ## Modules (Flexscript SDK `libs/cad/`)
 
@@ -68,7 +68,7 @@ cad=workdir/flexscript/puppycad
 
 ## Native RDNA4 GPU CFD (`rdna-gfx1201`)
 
-`./build.sh build` compiles the four Flexscript GPU kernels (`lbm_init`, `lbm_step`,
+`flexscript build` compiles the four Flexscript GPU kernels (`lbm_init`, `lbm_step`,
 `lbm_reduce`, `lbm_slice`) directly to AMDHSA ELF code objects in
 `workdir/flexscript/kernels/lbm_*.hsaco` using `--target rdna-gfx1201`. At runtime,
 `lib/hsa.flex` loads `/opt/rocm/lib/libhsa-runtime64.so.1` directly (zero HIP or
@@ -89,7 +89,7 @@ Extended result fields include `cfdBackend`, `converged`, `nx`, `ny`, `nz`, `ste
 ## Verification
 
 - SDK analytical suites: `libs/cad/tests/sim_linalg_mass.flex`, `sim_section_beam_opt.flex`, `sim_solid_topo.flex`, `sim_aero_lbm.flex`, `sim_explicit_crash.flex` (plus existing `geometry.flex`).
-- PuppyCAD integration suite: `./build.sh test tests/simulation.flex -v`.
+- PuppyCAD integration suite: `flexscript test tests/simulation.flex -v`.
 
 ## OpenCar Benchmarks (`Frame.pcad.ir` / `OpenCar-EV1.pcad.ir`)
 

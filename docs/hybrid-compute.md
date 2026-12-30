@@ -9,8 +9,8 @@ The web build uses portable CPU geometry with its existing viewport renderer.
 
 ## Development and release builds
 
-`flexscript build` (`./build.sh build`) uses the pinned Flexscript register IR pipeline.
-`flexscript build --target release` (`./build.sh release`) runs the whole-program `linux-cxx` target followed
+`flexscript build` uses the pinned Flexscript register IR pipeline.
+`flexscript build --target release` runs the whole-program `linux-cxx` target followed
 by Clang at `-O3` with fast math and floating-point contraction disabled.
 Both produce `workdir/flexscript/puppycad` from the same Flexscript code
 and ship the same geometry and fluid simulation kernels. The release build needs a C++17
@@ -25,7 +25,6 @@ For the launcher or the test suite, keep release mode explicit.
 ./run.sh --release drawing.pcad
 ./run.sh --release --export drawing.pcad output.stl
 FLEXSCRIPT_BUILD_TARGET=release flexscript test
-PUPPYCAD_NATIVE_PIPELINE=linux-cxx ./build.sh test
 ```
 
 The first release compile can take several minutes. Later invocations
@@ -36,8 +35,7 @@ Running the regular development build replaces the executable.
 
 The [selected SDK](flexscript-native.md#build-and-run) supplies the native
 IR and `linux-cxx` backends. Both support the full editor call table.
-For the smaller direct build use `FLEXSCRIPT_NATIVE_PIPELINE=direct flexscript build`
-or `PUPPYCAD_NATIVE_PIPELINE=direct ./build.sh build`.
+For the smaller direct build use `FLEXSCRIPT_NATIVE_PIPELINE=direct flexscript build`.
 The compiler defaults to IR for native builds, including when a test runs
 the launcher. The browser build uses WebAssembly.
 
@@ -46,7 +44,7 @@ the launcher. The browser build uses WebAssembly.
 From the checkout root, build and ask which kernels can load.
 
 ```sh
-./build.sh build
+flexscript build
 app=workdir/flexscript/puppycad
 "$app" --compute-info
 ```
@@ -148,8 +146,8 @@ simulation kernels under `kernels/`. The SDK provides CPU fallback, GPU
 dispatch and the browser's CPU-only implementation.
 
 ```sh
-./build.sh test tests/compute.flex -v
-PUPPYCAD_TEST_GPU=1 ./build.sh test tests/compute.flex -v
+flexscript test tests/compute.flex -v
+PUPPYCAD_TEST_GPU=1 flexscript test tests/compute.flex -v
 ```
 
 The first invocation exercises the CLI and missing-kernel fallback.

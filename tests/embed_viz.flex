@@ -82,7 +82,7 @@ fn test_embed_mode_orbit_pick_and_motion() {
     let exe=chrome_executable();
     if !exe {ft_skip("headless Chromium unavailable, set CHROME_BIN");return 0;}
     if !ft_isreg("workdir/flexscript/web/puppycad.wasm") {
-        ft_skip("puppycad.wasm not built; run ./build.sh web");
+        ft_skip("Run flexscript build --target wasm32 to create puppycad.wasm");
         return 0;
     }
 
@@ -262,7 +262,7 @@ fn test_embed_mode_cable_visibility_filter() {
     let exe=chrome_executable();
     if !exe {ft_skip("headless Chromium unavailable, set CHROME_BIN");return 0;}
     if !ft_isreg("workdir/flexscript/web/puppycad.wasm") {
-        ft_skip("puppycad.wasm not built; run ./build.sh web");
+        ft_skip("Run flexscript build --target wasm32 to create puppycad.wasm");
         return 0;
     }
 
@@ -348,7 +348,7 @@ fn test_embed_mode_staged_open_and_live_cables() {
     let exe=chrome_executable();
     if !exe {ft_skip("headless Chromium unavailable, set CHROME_BIN");return 0;}
     if !ft_isreg("workdir/flexscript/web/puppycad.wasm") {
-        ft_skip("puppycad.wasm not built; run ./build.sh web");
+        ft_skip("Run flexscript build --target wasm32 to create puppycad.wasm");
         return 0;
     }
 
@@ -543,7 +543,7 @@ fn test_embed_mode_faceted_staged_open() {
     let exe=chrome_executable();
     if !exe {ft_skip("headless Chromium unavailable, set CHROME_BIN");return 0;}
     if !ft_isreg("workdir/flexscript/web/puppycad.wasm") {
-        ft_skip("puppycad.wasm not built; run ./build.sh web");
+        ft_skip("Run flexscript build --target wasm32 to create puppycad.wasm");
         return 0;
     }
 

@@ -13,7 +13,7 @@ For agents and documentation, PuppyCAD also supports **clean GUI-free 3D capture
 - Browser menu: **Capture 3D → PNG** and **Turntable (.webm)** in the top-right menu.
 
 For CPU-intensive CAD workloads, [build the optimized desktop application](hybrid-compute.md#development-and-release-builds)
-with `./build.sh release` or launch it with `./run.sh --release drawing.pcad`.
+with `flexscript build --target release` or launch it with `./run.sh --release drawing.pcad`.
 The release target uses the same Flexscript
 geometry code and GPU kernels as the development build.
 
@@ -359,30 +359,30 @@ Build products go to `workdir/flexscript/`. The installed SDK supplies the
 geometry, assembly solver, STEP and 3MF exporters, HSA runtime and
 browser modules. A Flexscript source checkout is optional.
 
-| Project command | Compatible launcher | Builds |
-| --- | --- | --- |
-| `flexscript build` | `./build.sh build` | Native editor, ten kernels and the print checker |
-| `flexscript build --target release` | `./build.sh release` | Optimized editor with the same kernels and checker |
-| `flexscript build --target wasm32` | `./build.sh web` | Browser assets, WebAssembly editor and native server |
-| `flexscript test -v` | `./build.sh test` | Editor and prerequisites for the selected suites |
+| Project command | Result |
+| --- | --- |
+| `flexscript build` | Native editor, ten kernels and the print checker |
+| `flexscript build --target release` | Optimized editor with the same kernels and checker |
+| `flexscript build --target wasm32` | Browser assets, WebAssembly editor and native server |
+| `flexscript test -v` | Builds prerequisites and runs the selected suites with verbose output |
+| `flexscript --print-sdk` | Prints the selected SDK directory |
+| `flexscript verify server/verified.flex --no-trusted` | Checks the server proofs without trusted assumptions |
 
 Use `flexscript build --target server` or `flexscript build --target kernels`
 to build those prerequisites individually. Flexscript stages compilation
 outputs privately and publishes them after all requested targets succeed.
 
-`./build.sh sdk` is an alias for `flexscript --print-sdk`.
-`./build.sh verify` checks `server/verified.flex` with `--no-trusted`.
 The SDK supports up to 4,096 globals and 262,144 calls, enough for the
 full editor. The WebAssembly target sets `wasmMaxPages` to 32,767 and
 uses the browser overlay with CPU fallback.
 
 To try development libraries, set `FLEXSCRIPT_LIB` to the absolute path
-of the SDK's `libs` directory. Put the matching 0.3.0 compiler on PATH,
-or select its executable with `FLEX_COMPILER` when using `./build.sh`.
-Unset the overrides to return to the installed SDK.
+of the SDK's `libs` directory. Put the matching 0.3.0 compiler on `PATH`
+or invoke it by its full path. The test runner passes that compiler to
+`run.sh` through `FLEX_COMPILER`.
 
 ```sh
-./build.sh
+flexscript build
 cp tests/fixtures/extruded-rectangle.pcad workdir/flexscript/block.pcad
 workdir/flexscript/puppycad workdir/flexscript/block.pcad
 ```
@@ -1071,7 +1071,7 @@ workdir/flexscript/puppycad --roundtrip input.pcad output.pcad
 workdir/flexscript/puppycad --export input.pcad output.stl
 workdir/flexscript/puppycad --export input.pcad output.3mf
 workdir/flexscript/puppycad --export input.pcad assembly.step --assembly "Arm assembly"
-./build.sh test
+flexscript test -v
 ```
 
 Opening a recognized drawing with an unsupported record shows **Read-only**
@@ -1183,21 +1183,20 @@ to the open file. A set of conflicting mates produces an evaluation error.
 
 ## Regression tests
 
-Run `flexscript test` or `./build.sh test` from the repository root on x86-64 Linux. The build uses
-the same SDK and compiler as the editor, including any `FLEXSCRIPT_LIB` and
-`FLEX_COMPILER` overrides. It compiles the SDK's `flextest` runner and builds
-the web application and server when the selected tests use them.
+Run `flexscript test` from the repository root on x86-64 Linux. Flexscript
+compiles the selected SDK's `flextest` runner and builds the web application
+and server when the selected tests use them.
 The runner supplies a filtered suite plan to the driver. `--list` only
 performs discovery, so it skips the editor, kernels and browser build.
 Shared assembly, geometry and serialization tests live in Flexscript.
 PuppyCAD exercises those features through its editor, exports and live API.
 
 ```sh
-./build.sh test --list
-./build.sh test tests/project*.flex -v
-./build.sh test tests/window --filter extrusion -v
-./build.sh test tests/pcb*.flex tests/esp32_servo_stress.flex -v
-./build.sh test --filter requirements --json
+flexscript test --list
+flexscript test tests/project*.flex -v
+flexscript test tests/window --filter extrusion -v
+flexscript test tests/pcb*.flex tests/esp32_servo_stress.flex -v
+flexscript test --filter requirements --json
 ```
 
 With no path argument, `flexscript test` searches only PuppyCAD's `tests/`
@@ -1248,14 +1247,14 @@ They skip when that directory is absent. If the directory exists or you set
 checkout without a symlink, run
 
 ```sh
-PUPPYCAD_OPENCAR_DIR=../designs/opencar ./build.sh test
+PUPPYCAD_OPENCAR_DIR=../designs/opencar flexscript test -v
 ```
 
 STEP validation and hardware tests are opt-in.
 
 ```sh
-PUPPYCAD_TEST_OCCT=1 ./build.sh test tests/project*.flex -v
-PUPPYCAD_TEST_HARDWARE=1 ./build.sh test tests/hardware -v
+PUPPYCAD_TEST_OCCT=1 flexscript test tests/project*.flex -v
+PUPPYCAD_TEST_HARDWARE=1 flexscript test tests/hardware -v
 ```
 
 The STEP cross-check uses Open CASCADE's `DRAWEXE` on PATH to validate solids
@@ -1426,7 +1425,7 @@ PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check e
 - **Studio Render Mode**:
   - `cad_screenshot(studio=true)` renders with a light studio backdrop for documentation and inspection.
 
-### WebAssembly Browser Build & FlexDB Storage (`./build.sh web`)
+### WebAssembly Browser Build & FlexDB Storage
 - **Build Target (`flexscript build --target wasm32`)**:
   - Compiles `main.flex` (`src/web-entry.flex` entrypoints `puppy_web_open`, `puppy_web_step`, `puppy_web_save`, `puppy_web_export`) to `workdir/flexscript/web/puppycad.wasm` using `--target wasm32` with the browser modules from the SDK's `platform/wasm` directory.
   - Compiles `server/web-server.flex` to `workdir/flexscript/puppycad-server` (native Linux x86-64 binary using `libs/db/flexdb.flex` and `lib/net.flex`).
@@ -1441,9 +1440,9 @@ PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check e
   - Open `/project/<id>?live=1` (legacy `/?project=<id>` links also canonicalize to `/project/<id>`, and web-created designs receive random project IDs) or toggle **Live ON** in the **Live** pill to join the room's real-time SSE channel: remote edits from collaborators or AI agents hot-swap in-place via `puppy_web_sync_doc` without resetting the camera and record into the **Edit History** sidebar with `Agent`/`You` badges; local edits auto-push to FlexDB.
   - Connect an AI agent directly to the server via `puppycad --mcp --server http://127.0.0.1:8080 --project <slug>` (adds `cad_catalog_list` & `cad_catalog_open` plus all `cad_status`/`cad_inspect`/`cad_query`/`cad_measure`/`cad_apply`/`cad_set_doc`/`cad_export` tools) or one-shot CLI `puppycad --live --server http://127.0.0.1:8080 --project <slug> catalog|status|inspect|query|measure|apply|set-doc`.
 - **Verification**:
-  - `./build.sh verify` runs `flexscript verify server/verified.flex --no-trusted` (26 formally proved roots with zero trusted external assumptions) covering the auth/OAuth/ACL scope policy bitmask kernel, optimistic revision locking, slug and OAuth redirect URI validators, overflow-free HTTP chunk/decimal parsing and buffer growth math, hex and base64url byte-memory encoders/length bounds, and constant-time equality kernels wired directly into `server/auth.flex`, `server/crypto.flex`, `server/mcp.flex`, and `server/web-server.flex`.
-  - `./build.sh test tests/web_flexdb.flex tests/web_browser.flex tests/mcp_service.flex -v` tests static and WASM serving, FlexDB inline and external blobs across restarts, headless Chromium with WebGL2 and WebGPU, and the remote MCP HTTP service, OAuth 2.1/PKCE, ACL isolation, revision conflicts, artifacts, and graceful `SIGTERM` shutdown.
-  - `./build.sh test tests/multiplayer_catalog.flex -v` tests catalog search, filters, metadata, thumbnails, duplication, live CLI/MCP edits and SSE broadcasts for document updates and presence.
+  - `flexscript verify server/verified.flex --no-trusted` checks 26 proof roots without trusted assumptions. These cover the auth/OAuth/ACL scope policy bitmask kernel, optimistic revision locking, slug and OAuth redirect URI validators, overflow-free HTTP chunk/decimal parsing and buffer growth math, hex and base64url byte-memory encoders/length bounds, and constant-time equality kernels wired directly into `server/auth.flex`, `server/crypto.flex`, `server/mcp.flex`, and `server/web-server.flex`.
+  - `flexscript test tests/web_flexdb.flex tests/web_browser.flex tests/mcp_service.flex -v` tests static and WASM serving, FlexDB inline and external blobs across restarts, headless Chromium with WebGL2 and WebGPU, and the remote MCP HTTP service, OAuth 2.1/PKCE, ACL isolation, revision conflicts, artifacts, and graceful `SIGTERM` shutdown.
+  - `flexscript test tests/multiplayer_catalog.flex -v` tests catalog search, filters, metadata, thumbnails, duplication, live CLI/MCP edits and SSE broadcasts for document updates and presence.
 - **Production Remote MCP Service (`server/crypto.flex`, `server/auth.flex`, `server/mcp.flex`, `server/web-server.flex`, `src/mcp-server.flex`, `deploy/`)**:
   - **Streamable HTTP MCP (`/mcp`, spec `2025-03-26`)**: `POST /mcp` (JSON-RPC 2.0 `initialize` with `Mcp-Session-Id`, `notifications/initialized` -> `202`, `ping`, `tools/list` with `readOnlyHint`/`destructiveHint`/`idempotentHint` annotations, `tools/call`), `DELETE /mcp` (session close), and strict `Origin` checks when `--allowed-origin` is set.
   - **Sandboxed One-Shot Execution (`puppycad --mcp-exec --project FILE --sandbox-dir DIR`)**: executes `cad_status`, `cad_inspect`, `cad_query`, `cad_analyze`, `cad_measure`, `cad_check_requirements`, `cad_apply`, `cad_set_doc`, headless zero-X11 EGL `cad_screenshot` (returning inline base64 `image/png`), format-allowlisted `cad_export`, and `cad_export_fab` in isolated child processes (`pipe2`, `close_range`, signal reset, `SIGKILL` wall-clock timeout) while rejecting host-path ops (`import_step`, `import_footprint`, `export_pcb_fab`, `export_section`, `save`, file-path `set_footprint_model`, and raw `input`/`output` paths).
@@ -1464,5 +1463,5 @@ PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check e
   - **Phone startup.** A self-contained page may include a hidden `[data-puppycad-preview]` section with a `[data-open-3d]` button and a `[data-preview-error]` status. Place it outside `#puppy-viz` before the startup script. On mobile devices this section opens first. The page waits for a tap before creating WebGL, decompressing the CAD or compiling WASM. A reload starts with the preview again. When a preview is present, failed startup resolves `window.__puppyVizReady` to `false` and context loss restores the preview. Check the result before binding extra controls. Desktop embeds start directly in 3D. Mobile 3D caps the backing scale at 1.5 and the pixel budget at approximately 800,000, disables multisampling and preserves the last frame while idle.
   - **Realtime GPU motion & precompiled kinematics (`libs/render/shaders/studio-vertex.seta`, `src/motion.flex`, `web/puppycad-host.js`)**: rigid-body animation and explode transforms run in the studio vertex shader via quaternion+translation mode (`moving == 3`, pure-`i64` Shepperd unit quaternion packed via `render_f32` in `puppy_gpu_pack_delta` with zero software `f64_*` calls, plus a 64-entry per-frame direct-mapped rigid-delta dedup cache in `puppy_motion_upload_motion`) with contiguous same-pose span coalescing instead of rewriting the full CPU VBO, while pure-tree assemblies (no couplings/cycles/non-unit scale) compile once via `O(1)` hash-indexed instance/connector lookup into flat kinematic tree and numeric keyframe buffers evaluated with pure-`i64` microdegree trig (`puppy_kin_sin_1e6` / `puppy_kin_cos_1e6`, skipping the redundant `mini_snap` JSON copy when no physics clip is present, and falling back transparently to the JSON solver otherwise). Cable sweep and VBO staging use 64-bit word copies (`puppy_cables_copy64`, `puppy_cables_copy_v28`). WebGL2 caches buffer/VAO binds and uses `gl.bufferSubData` for fixed-size UBO updates, and embed playback ticks at 60 FPS without double-drawing during explode transitions. `puppy_motion_tick`, `puppy_web_draw_now`, `puppy_web_orbit_step`, and `puppy_web_zoom` reclaim per-frame arena allocations via `m_mark`/`m_reset`, `puppy_web_anim_stop` rewinds through `puppy_motion_rewind` to keep the fast kinematic cache warm, and `GUI_WHEEL` coalesces embed-mode wheel ticks through the same arena-bounded path.
   - `python3 tools/pack_t3_viz.py INPUT.pcad OUTPUT.html [--title ...] [--meta META.viz.json] [--yaw 145] [--pitch 14] [--height 460] [--focus SUBSYSTEM] [--explode] [--action ACTION_ID] [--seek-ms MS] [--compresslevel 6]` runs from any working directory, caches the gzip+base64 `puppycad.wasm` payload in a sidecar file keyed by `(size, mtime_ns, level)`, and bundles `puppycad.wasm`, `web/puppycad-host.js`, and the `.pcad` file into a self-contained HTML file usable inline in T3 (`html_preview` / `html_render`) with zero external server dependency. When `--meta` is passed (or `<stem>.viz.json` sits alongside `INPUT`), custom assemblies define their own `subNames`, `subs`, `explode` vectors, `resetLabel`, and curated `actions` (each with `clips`, `startMs`, `stopAt`, `playing`, or `reset: true`). For Shepherd assemblies (built with `python3 tools/make_shepherd_full_viz_pcad.py`, which upgrades the legs to the 28 mm rearward-knee Deep-Concept geometry with `160°` knee / `155°` hip limits, retargets `Walk` via 6-DOF leg and parallel ankle pushrod IK, and validates every keyframe against mate joint limits before packing), it automatically wires `Normal`/`Explode` easing, subsystem toggles (`All`, `Head`, `Torso`, `Hip`, `Arms`, `Legs`), and curated motion actions with joint limits always enforced (`limits=1`: `Ass-to-Grass`, `Raise Up`, `Walk`, `Service`, `GPU Swap` on the upgraded full assembly). The wrapper pauses `requestAnimationFrame` when idle, hidden, or scrolled offscreen (waking via `onEvent` / `wake()`), handles `webglcontextlost` and fatal WASM traps with an explicit error banner, and reserves top-right clearance (`#sub-bar{padding-right:40px}`) for T3's inline expand icon. The reproducible `shepherd-viz` skill wrapper lives at `designs/shepherd/.agents/skills/shepherd-viz/` (manifest-cached in `workdir/shepherd-150/puppycad-web/viz-cache/`).
-  - `./build.sh test tests/embed_viz.flex -v` (with automatic WASM rebuild via `build.sh`) verifies embed chrome stripping, orbit drag, interior click-pick/clear, visibility mask hide/reset and batch updates, live explode/restore, animation seek/stop, phone startup, context loss, interleaved geometry across frame boundaries, part fallback, and flat WASM memory across 3,000 `puppy_motion_tick()` frames and 10 start/stop cycles inside headless Chromium.
+  - `flexscript test tests/embed_viz.flex -v` rebuilds the WebAssembly target automatically and verifies embed chrome stripping, orbit drag, interior click-pick/clear, visibility mask hide/reset and batch updates, live explode/restore, animation seek/stop, phone startup, context loss, interleaved geometry across frame boundaries, part fallback, and flat WASM memory across 3,000 `puppy_motion_tick()` frames and 10 start/stop cycles inside headless Chromium.
 

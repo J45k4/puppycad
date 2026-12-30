@@ -1436,7 +1436,7 @@ including the new spline-pair-contact and fitted-package suites. Biscuit's
 complete ordinary `check.sh` workflow — every build target and all 96
 suites, from CAD geometry through checked imports, assemblies, electrical,
 gripper, phone-holder, playback, project build workers, frozen deterministic
-builds and evidence releases — and its ordinary `./build.sh build` run green
+builds and evidence releases — and its ordinary native build both passed
 against the same pinned revision. Biscuit's checked programs and frozen
 project builds evaluate the same shared library as the editor.
 

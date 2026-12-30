@@ -1,5 +1,5 @@
 # Single-host production image for PuppyCAD (pure Flexscript server + headless EGL renderer).
-# Build first on the host with: ./build.sh build && ./build.sh web
+# Build on the host with flexscript build && flexscript build --target wasm32
 FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \

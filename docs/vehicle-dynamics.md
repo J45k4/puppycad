@@ -4,7 +4,7 @@ Open a profiled assembly with the native viewer. In the PuppyCAD checkout
 with the local designs linked under `designs/`, run
 
 ```sh
-./build.sh build
+flexscript build
 ./run.sh --view-mode designs/opencar/Rolling-Chassis.pcad.ir
 ```
 
@@ -769,7 +769,7 @@ Validation against a particular car requires independent measurements.
 ## Regression checks
 
 ```sh
-PUPPYCAD_OPENCAR_DIR="$PWD/designs/opencar" ./build.sh test tests/vehicle.flex tests/vehicle_compliance.flex tests/vehicle_opencar.flex tests/vehicle_drive.flex tests/vehicle_steering.flex tests/vehicle_eps.flex tests/window/vehicle.flex tests/window/vehicle_drive.flex tests/window/view_mode.flex -v
+PUPPYCAD_OPENCAR_DIR="$PWD/designs/opencar" flexscript test tests/vehicle.flex tests/vehicle_compliance.flex tests/vehicle_opencar.flex tests/vehicle_drive.flex tests/vehicle_steering.flex tests/vehicle_eps.flex tests/window/vehicle.flex tests/window/vehicle_drive.flex tests/window/view_mode.flex -v
 ```
 
 The synthetic fixtures exercise static force balance, a linear quarter-car

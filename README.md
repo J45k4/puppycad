@@ -19,11 +19,8 @@ flexscript build --target wasm32
 ./run.sh drawing.pcad
 ```
 
-The existing `./build.sh build`, `./build.sh test`, `./build.sh web` and
-`./build.sh release` commands still work. Use
-`flexscript build --target release` for the optimized editor.
-
-For faster geometry builds on Linux x86-64, use `./run.sh --release drawing.pcad`.
+For faster geometry builds on Linux x86-64, build the optimized editor with
+`flexscript build --target release` or launch it with `./run.sh --release drawing.pcad`.
 The [release build](docs/hybrid-compute.md#development-and-release-builds)
 uses Clang and takes longer to compile the first time.
 
@@ -95,7 +92,7 @@ example and readable diffs of existing binary files.
 
 ## Tests
 
-Run `flexscript test` or `./build.sh test` to build the editor and run the regression
+Run `flexscript test` to build the editor and run the regression
 suites with the selected SDK's `flextest`. The suites cover models, headless
 windows, rendering, physics, electronics, MCP, storage and browser editing.
 See the [test guide](docs/flexscript-native.md#regression-tests) for Linux
@@ -189,7 +186,7 @@ flexscript build --target wasm32
 workdir/flexscript/puppycad-server --port 8080 --db workdir/puppycad.flexdb --seed untitled.pcad
 ```
 
-Open `http://127.0.0.1:8080` in a WebGPU- or WebGL2-capable browser. Use the top-right menu button to switch between **Browser (IndexedDB)** and **Server (FlexDB)**, switch between **WebGPU** and **WebGL2** (or pass `?backend=webgpu` / `?backend=webgl2`), sync/copy projects between storage backends, or import/download `.pcad` files. Run `./build.sh test tests/web_flexdb.flex tests/web_browser.flex -v` to verify FlexDB persistence and headless Chromium rendering on both WebGL2 and WebGPU.
+Open `http://127.0.0.1:8080` in a WebGPU- or WebGL2-capable browser. Use the top-right menu button to switch between **Browser (IndexedDB)** and **Server (FlexDB)**, switch between **WebGPU** and **WebGL2** (or pass `?backend=webgpu` / `?backend=webgl2`), sync/copy projects between storage backends, or import/download `.pcad` files. Run `flexscript test tests/web_flexdb.flex tests/web_browser.flex -v` to verify FlexDB persistence and headless Chromium rendering on both WebGL2 and WebGPU.
 
 The **Design** sidebar shows the parts, sketches and features in the open
 file. Expand a sketch to select its geometry, or select a feature to open

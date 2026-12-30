@@ -22,7 +22,7 @@ the MRC result for the project's actual acceptance threshold.
 
 ## Run a check
 
-After `./build.sh build`, try the bundled arm or substitute an assembly file.
+After `flexscript build`, try the bundled arm or substitute an assembly file.
 
 ```sh
 cad=workdir/flexscript/puppycad

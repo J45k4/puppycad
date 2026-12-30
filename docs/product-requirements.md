@@ -12,7 +12,7 @@ can explain intent to an agent. The typed fields determine the result.
 
 ## Try it
 
-Run from the repository root after `./build.sh build`. The arm fixture and
+Run from the repository root after `flexscript build`. The arm fixture and
 [its requirements](../examples/arm.requirements.json) are included.
 
 ```sh
@@ -388,7 +388,7 @@ Run the file, live editor and server checks together with the SDK's Flexscript
 test runner. The build prepares the native editor, WASM and server.
 
 ```sh
-./build.sh test tests/requirements*.flex tests/mcp.flex -v
+flexscript test tests/requirements*.flex tests/mcp.flex -v
 ```
 
 `requirements.flex` exercises file-based checks, BOM allocation, power path

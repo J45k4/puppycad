@@ -7,7 +7,7 @@ Pure Flexscript single-host deployment with HTTPS (Caddy), FlexDB persistence, m
 From the repository root:
 
 ```sh
-./build.sh build && ./build.sh web
+flexscript build && flexscript build --target wasm32
 
 cat > deploy/.env <<'EOF'
 DOMAIN=cad.example.com
