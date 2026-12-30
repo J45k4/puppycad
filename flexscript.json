@@ -1,0 +1,62 @@
+{
+  "compiler": {"version": "0.3.0"},
+  "output": "workdir/flexscript",
+  "targets": {
+    "native": {
+      "dependsOn": ["kernels"],
+      "source": "main.flex",
+      "output": "puppycad"
+    },
+    "release": {
+      "dependsOn": ["kernels"],
+      "backend": "linux-cxx",
+      "source": "main.flex",
+      "output": "puppycad",
+      "link": ["bash", "tools/desktop-compiler.sh"]
+    },
+    "kernels": {
+      "backend": "rdna-gfx1201",
+      "kernels": {
+        "cad-kernels/gyroid-v1-gfx1201.hsaco": "@lib/cad/kernels/gyroid_rdna.flex",
+        "cad-kernels/cells-v1-gfx1201.hsaco": "@lib/cad/kernels/cells_rdna.flex",
+        "cad-kernels/normals-v1-gfx1201.hsaco": "@lib/cad/kernels/normals_rdna.flex",
+        "cad-kernels/pairs-v1-gfx1201.hsaco": "@lib/cad/kernels/pairs_rdna.flex",
+        "cad-kernels/slices-v1-gfx1201.hsaco": "@lib/cad/kernels/slices_rdna.flex",
+        "cad-kernels/warp-v1-gfx1201.hsaco": "@lib/cad/kernels/warp_rdna.flex",
+        "kernels/lbm_init.hsaco": "@lib/cad/kernels/lbm_init_rdna.flex",
+        "kernels/lbm_step.hsaco": "@lib/cad/kernels/lbm_step_rdna.flex",
+        "kernels/lbm_reduce.hsaco": "@lib/cad/kernels/lbm_reduce_rdna.flex",
+        "kernels/lbm_slice.hsaco": "@lib/cad/kernels/lbm_slice_rdna.flex"
+      },
+      "assets": {"puppycad-creality.py": "tools/creality_print.py"}
+    },
+    "server": {
+      "source": "server/web-server.flex",
+      "output": "puppycad-server",
+      "pipeline": "direct"
+    },
+    "wasm32": {
+      "dependsOn": ["server"],
+      "backend": "wasm32",
+      "source": "main.flex",
+      "output": "web/puppycad.wasm",
+      "wasmMaxPages": 32767,
+      "assets": {"web": "web"}
+    }
+  },
+  "test": {
+    "root": "tests",
+    "timeout": 360000,
+    "target": "native",
+    "requires": {
+      "wasm32": [
+        "tests/web_browser.flex",
+        "tests/web_flexdb.flex",
+        "tests/embed_viz.flex",
+        "tests/requirements_remote.flex",
+        "tests/multiplayer_catalog.flex",
+        "tests/mcp_service.flex"
+      ]
+    }
+  }
+}

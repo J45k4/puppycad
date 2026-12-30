@@ -98,6 +98,19 @@
   },
   {
     "set": {
+      "/items/0/data/cad/nodes/7/operation": "cut",
+      "/items/0/data/cad/nodes/7/profiles": [
+        {"profileId": "native-sketch-3-profile-1", "sketchId": "native-sketch-3", "offset": -25},
+        {"profileId": "native-sketch-3-profile-1", "sketchId": "native-sketch-3", "offset": -10},
+        {"profileId": "native-sketch-3-profile-1", "sketchId": "native-sketch-3", "offset": 25}
+      ]
+    },
+    "format": "3mf",
+    "bodies": [{"name": "Body 1", "bounds": [0.0, 20.0, 0.0, 20.0, 0.0, 20.0], "volume": 5741.685087}]
+  },
+  {
+    "set": {
+      "/items/0/data/cad/nodes/7/operation": "newBody",
       "/items/0/data/cad/nodes/7/profiles": [
         {"profileId": "native-sketch-1-profile-1", "sketchId": "native-sketch-1"},
         {"profileId": "native-sketch-3-profile-1", "sketchId": "native-sketch-3"}
@@ -148,12 +161,12 @@
   {
     "set": {"/items/0/data/cad/nodes/6/targetId": "plane-top", "/items/0/data/cad/nodes/9/primitive/center/y": 10},
     "format": "3mf",
-    "reject": "Loft profiles must not share a centre"
+    "reject": "Adjacent loft profiles must not share a centre"
   },
   {
-    "set": {"/items/0/data/cad/nodes/7/operation": "cut"},
+    "set": {"/items/0/data/cad/nodes/7/operation": "intersect"},
     "format": "3mf",
-    "reject": "Loft operation must be newBody or join"
+    "reject": "Loft operation must be newBody, join or cut"
   },
   {
     "set": {
@@ -227,11 +240,11 @@
       ]
     },
     "format": "3mf",
-    "reject": "Loft profiles cannot have holes"
+    "reject": "Loft sections must have the same number of holes"
   },
   {
     "set": {"/items/0/data/cad/nodes/7/profiles": [{"profileId": "native-sketch-1-profile-1", "sketchId": "native-sketch-1"}]},
     "format": "3mf",
-    "reject": "Loft needs exactly two profiles"
+    "reject": "Loft needs at least two profiles within the mesh budget"
   }
 ]

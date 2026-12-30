@@ -1,6 +1,0 @@
---- a/json/tree.flex
-+++ b/json/tree.flex
-@@ -97,2 +97,3 @@
- fn j_write(b,p) {
-+    if load64(b+8)>=6291456 && load64(b+16)<33554432 {m_reserve_file(b,33554432);}
-     let kind=j_kind(p);m_assert(kind!=7,"Raw bytes require explicit transport encoding");if kind<=0 {m_text(b,"null");}else if kind==1 {m_text(b,j_signed(j_value(p)));}else if kind==2 {m_escape(b,j_value(p),1);}

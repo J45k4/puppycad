@@ -9,18 +9,22 @@ The web build uses portable CPU geometry with its existing viewport renderer.
 
 ## Development and release builds
 
-`./build.sh build` uses the pinned Flexscript register IR pipeline.
-`./build.sh release` runs the whole-program `linux-cxx` target followed
+`flexscript build` (`./build.sh build`) uses the pinned Flexscript register IR pipeline.
+`flexscript build --target release` (`./build.sh release`) runs the whole-program `linux-cxx` target followed
 by Clang at `-O3` with fast math and floating-point contraction disabled.
 Both produce `workdir/flexscript/puppycad` from the same Flexscript code
 and ship the same geometry and fluid simulation kernels. The release build needs a C++17
 compiler on Linux x86-64. `CXX` defaults to `clang++`.
+The [project manifest](../flexscript.json) lists the six CAD and four fluid
+kernels. `flexscript build --target kernels` builds just those objects and
+copies the print checker. Compiling these objects does not require a GPU.
 
 For the launcher or the test suite, keep release mode explicit.
 
 ```sh
 ./run.sh --release drawing.pcad
 ./run.sh --release --export drawing.pcad output.stl
+FLEXSCRIPT_BUILD_TARGET=release flexscript test
 PUPPYCAD_NATIVE_PIPELINE=linux-cxx ./build.sh test
 ```
 
@@ -32,10 +36,10 @@ Running the regular development build replaces the executable.
 
 The [selected SDK](flexscript-native.md#build-and-run) supplies the native
 IR and `linux-cxx` backends. Both support the full editor call table.
-For the smaller direct build use `PUPPYCAD_NATIVE_PIPELINE=direct ./build.sh build`.
-The SDK's own compiler defaults to IR, including when a test runs the
-launcher. An external compiler defaults to the direct pipeline and must
-provide any other requested backend. The browser build remains WebAssembly.
+For the smaller direct build use `FLEXSCRIPT_NATIVE_PIPELINE=direct flexscript build`
+or `PUPPYCAD_NATIVE_PIPELINE=direct ./build.sh build`.
+The compiler defaults to IR for native builds, including when a test runs
+the launcher. The browser build uses WebAssembly.
 
 ## Check the local installation
 
@@ -137,7 +141,7 @@ Use only trusted build outputs. Missing files allow CPU fallback.
 The runtime loads `libhsa-runtime64.so.1` on demand.
 
 The shared source lives in Flexscript's `libs/cad` and `lib/hsa.flex`.
-Use `./build.sh sdk` to locate the standalone SDK and its kernel sources.
+Use `flexscript --print-sdk` to locate the installed SDK and its kernel sources.
 The editor uses the [application compiler](flexscript-native.md#build-and-run)
 and installs six geometry kernels under `cad-kernels/` and four fluid
 simulation kernels under `kernels/`. The SDK provides CPU fallback, GPU

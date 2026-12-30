@@ -60,7 +60,7 @@ native window captures. Browser embedding remains the later WASM milestone.
 
 ## Migration evidence
 
-The sibling Flexscript checkout now exposes constructive solids, mesh/STL,
+The shared Flexscript SDK exposes constructive solids, mesh/STL,
 assembly evaluation and playback through `import "cad";`. Biscuit forwards
 its previous import paths to the SDK. Its project checker imports the same
 code through `cad/api.flex`. The SDK also renders orthographic RGB snapshots.

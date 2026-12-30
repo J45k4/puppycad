@@ -533,7 +533,7 @@ fn puppy_web_faceted_emit_inst(st,rows,prec,i) {
 
 fn puppy_web_open_stage(stage,path) {
     if stage==0 {
-        puppy_web_mode=1;pc_extended_xl=1;
+        puppy_web_mode=1;pc_extended_xl=1;j_large_documents=1;
         puppy_embed_mode=1;
         puppy_capture_clean=1;
         puppy_path=path;
@@ -832,7 +832,7 @@ fn puppy_web_open_stage(stage,path) {
 }
 
 fn puppy_web_open(path) {
-    puppy_web_mode=1;pc_extended_xl=1;
+    puppy_web_mode=1;pc_extended_xl=1;j_large_documents=1;
     cg_begin();
     let source=puppy_load_pcad_source(path,1);
     if !source {

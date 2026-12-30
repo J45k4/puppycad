@@ -676,7 +676,7 @@ fn puppy_kernel_directory() {
     store8(path+n,0);return m_cat(puppy_path_dir(path),"cad-kernels");
 }
 fn main(argc,argv) {
-    pc_extended_xl=1;
+    pc_extended_xl=1;j_large_documents=1;
     let mode="auto";let stats=0;let start=1;let parsing=1;
     while start<argc && parsing {
         let arg=load64(argv+start*8);

@@ -12,7 +12,10 @@ __pycache__/
 # IntelliJ based IDEs
 .idea
 
-# Local build, SDK checkout, and scratch artifacts
+# Local Flexscript SDK checkout
+/flexscript/
+
+# Local build and scratch artifacts
 workdir
 
 # Local design checkout or symlink, including private models and exports

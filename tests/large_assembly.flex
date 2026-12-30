@@ -61,16 +61,18 @@ fn test_body_edge_index_after_xl_mesh() {
     return 0;
 }
 
-fn test_extended_xl_limits_are_opt_in() {
+fn test_extended_xl_limits_and_reduced_budget() {
+    let previous=pc_extended_xl;
+    pc_extended_xl=0;
     cg_begin();
     let data=tc_json("{\"meshBudget\":\"xl\",\"instances\":[{\"id\":\"one\"}]}");
-    ft_require(pc_assembly_poses(data),"default XL pose");
-    ft_eq(cg_triangle_limit,393216,"SDK triangle ceiling");
-    ft_eq(cg_vertex_limit,196608,"SDK vertex ceiling");
+    ft_require(pc_assembly_poses(data),"reduced XL pose");
+    ft_eq(cg_triangle_limit,393216,"reduced triangle ceiling");
+    ft_eq(cg_vertex_limit,196608,"reduced vertex ceiling");
     pc_extended_xl=1;
     cg_begin();
     let rows=pc_assembly_poses(data);
-    pc_extended_xl=0;
+    pc_extended_xl=previous;
     ft_require(rows,"editor XL pose");
     ft_eq(cg_triangle_limit,1048576,"editor triangle ceiling");
     ft_eq(cg_vertex_limit,524288,"editor vertex ceiling");
@@ -146,7 +148,9 @@ fn test_xl_json_encode_above_8mib() {
         if !tail {store64(arr+16,item);}else {store64(tail+24,item);}
         tail=item;i=i+1;
     }
+    let previous=j_large_documents;j_large_documents=1;
     let encoded=j_encode(arr);
+    j_large_documents=previous;
     let elen=m_len(encoded);
     ft_gt(elen,8388608,"encoded JSON crosses 8 MiB response limit");
     let parsed=j_parse(encoded);

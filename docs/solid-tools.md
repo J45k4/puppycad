@@ -186,8 +186,8 @@ Edit the geometry and its unit tests in the
 exercise that SDK directly and then test the PuppyCAD integrations.
 
 ```sh
-sdk=$(./build.sh sdk)
-FLEXSCRIPT_LIB="$sdk/libs" "$sdk/flexscript" run --restricted --jit --fuel=500000000 --memory=256m --timeout-ms=120000 "$sdk/libs/cad/tests/solid-tools.flex"
+sdk=$(flexscript --print-sdk)
+flexscript run --restricted --jit --fuel=500000000 --memory=256m --timeout-ms=120000 "$sdk/libs/cad/tests/solid-tools.flex"
 ./build.sh test tests/solid_tools.flex tests/solid_tools_live.flex -v
 ```
 

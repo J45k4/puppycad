@@ -176,7 +176,7 @@ fn test_project_curves() {return geometry_series("curves",4);}
 fn test_project_closed_offsets() {return geometry_series("closed_offset",6);}
 fn test_project_offset_profiles() {return geometry_series("offset_profiles",4);}
 fn test_project_revolves() {return geometry_series("revolves",18);}
-fn test_project_lofts() {return geometry_series("lofts",13);}
+fn test_project_lofts() {return geometry_series("lofts",14);}
 fn test_project_edge_finishes() {return geometry_series("edge_finishes",19);}
 fn test_project_segmented_profiles() {return geometry_series("profiles",16);}
 fn test_project_line_contours() {return geometry_series("line_contours",7);}

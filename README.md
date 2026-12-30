@@ -7,14 +7,21 @@ from Flexscript's `libs/cad/` and generic 3D utilities from `libs/render/`.
 
 ## Build and run
 
-Put the `flexscript` bootstrap compiler and GNU `patch` on your PATH. From the project root,
-clone the [shared SDK](docs/flexscript-native.md#build-and-run) once. The
-build selects the exact commit in [flexscript-sdk.rev](flexscript-sdk.rev).
+Install [Flexscript 0.3.0 and its matching source libraries](https://github.com/J45k4/flexscript/blob/0.3.0/docs/upgrade.md#installing-030)
+on Linux x86-64. Put the installation's `bin` directory on your PATH.
+[flexscript.json](flexscript.json) defines the editor, ten GPU kernels,
+browser app, server and tests. Run these commands from the project root.
 
 ```sh
-git clone --branch master https://github.com/J45k4/flexscript.git workdir/flexscript/checkout
+flexscript build
+flexscript test
+flexscript build --target wasm32
 ./run.sh drawing.pcad
 ```
+
+The existing `./build.sh build`, `./build.sh test`, `./build.sh web` and
+`./build.sh release` commands still work. Use
+`flexscript build --target release` for the optimized editor.
 
 For faster geometry builds on Linux x86-64, use `./run.sh --release drawing.pcad`.
 The [release build](docs/hybrid-compute.md#development-and-release-builds)
@@ -88,16 +95,16 @@ example and readable diffs of existing binary files.
 
 ## Tests
 
-Run `./build.sh test` to build the editor and run the Flexscript regression
+Run `flexscript test` or `./build.sh test` to build the editor and run the regression
 suites with the selected SDK's `flextest`. The suites cover models, headless
 windows, rendering, physics, electronics, MCP, storage and browser editing.
 See the [test guide](docs/flexscript-native.md#regression-tests) for Linux
 dependencies, Chromium, and optional hardware projects and STEP validation.
 
 ```sh
-./build.sh test --list
-./build.sh test tests/capture_render.flex tests/physics_sim.flex -v
-./build.sh test tests/window --filter sketch
+flexscript test --list
+flexscript test tests/capture_render.flex tests/physics_sim.flex -v
+flexscript test tests/window --filter sketch
 ```
 
 ## Product requirements for agents
@@ -178,7 +185,7 @@ and discards the preview. To open directly in View mode, run
 PuppyCAD also compiles to WebAssembly (`--target wasm32`) and runs in the browser on **WebGPU** (default when supported) or **WebGL2**, using SetaScript shaders compiled to WGSL / GLSL ES 300 in Flexscript's `libs/render/` (with zero raw OpenGL or inline GLSL in PuppyCAD `src/`). It includes dual storage (**Browser IndexedDB** for offline local projects and **Server FlexDB** via the native Flexscript HTTP server):
 
 ```sh
-./build.sh web
+flexscript build --target wasm32
 workdir/flexscript/puppycad-server --port 8080 --db workdir/puppycad.flexdb --seed untitled.pcad
 ```
 
