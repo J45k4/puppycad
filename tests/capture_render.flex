@@ -12,9 +12,14 @@ fn after_all() {
     return xv_cleanup();
 }
 
-fn clean_frame(name,options) {
+fn clean_frame(name,options,preset) {
     let path=tc_path(name);
     let meta=tc_render(tc_arm,path,options);
+    let scene=j_get(meta,"viewport");
+    ft_require(j_value(j_get(scene,"retained")),"retained engine submitted the geometry");
+    ft_str_eq(j_string(scene,"preset"),preset,"requested lighting");
+    ft_gt(j_integer(scene,"geometryBytes"),0,"initial geometry upload");
+    ft_eq(j_integer(scene,"shadowUpdates"),m_eq(preset,"studio"),"only Studio renders the shadow map");
     ft_gt(tc_file_size(path),15000,"full PNG");
     let image=tc_image_read(path);
     ft_eq(image_width(image),j_integer(meta,"width"),"PNG width");
@@ -25,9 +30,10 @@ fn clean_frame(name,options) {
 }
 
 fn test_capture_two_lighting_presets() {
-    let studio=clean_frame("render-clean-studio.png","--clean --studio --grid --dims --no-planes --fit");
-    let dark=clean_frame("render-dark-planes.png","--clean --planes --grid --fit");
-    ft_ok(!tc_files_same(studio,dark),"studio and dark planes render differently");
+    let studio=clean_frame("render-clean-studio.png","--clean --studio --grid --dims --no-planes --fit","studio");
+    let dark=clean_frame("render-clean-design.png","--clean --studio --design --grid --dims --no-planes --fit","design");
+    ft_ok(!tc_files_same(studio,dark),"lighting changes with identical camera and overlays");
+    clean_frame("render-dark-planes.png","--clean --planes --grid --fit","design");
     return 0;
 }
 
@@ -38,7 +44,12 @@ fn test_capture_large_assembly_picking_cache() {
     cg_j_text(j_get(tc_row(doc,"items",1),"data"),"meshBudget","xl");
     let assembly=tc_write(tc_path("grid.json"),j_encode(doc));
     let path=tc_path("grid.png");
-    tc_render(assembly,path,"--clean --no-planes --fit --width 800 --height 640");
+    let meta=tc_render(assembly,path,"--clean --no-planes --fit --width 800 --height 640");
+    let scene=j_get(meta,"viewport");
+    ft_eq(j_integer(scene,"parts"),1008,"all cylinders in the retained scene");
+    ft_eq(j_integer(scene,"geometryBytes"),252*3*32,"one full-resolution cylinder mesh");
+    ft_eq(j_integer(scene,"instanceBytes"),1008*80,"one transform per cylinder");
+    ft_eq(j_integer(scene,"draws"),2,"one instanced depth pass and one colour pass");
     let image=tc_image_read(path);
     let background=tc_pixel(image,0,0);
     let pixels=tc_count_pixels(image,0,0,800,640,background,3);

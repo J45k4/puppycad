@@ -234,8 +234,19 @@ def b64_gz_cached(path: pathlib.Path, compresslevel: int = 6) -> tuple[str, int,
     return b64, raw_len, gz_len, False
 
 
-def inline_host_js(host_path: pathlib.Path) -> str:
+def inline_host_js(host_path: pathlib.Path, engine_dir: pathlib.Path) -> str:
     src = host_path.read_text(encoding="utf-8")
+    # Keep the downloadable viewer offline. Bundle the exact SDK adapters
+    # staged beside this Wasm build, scoped away from the editor host.
+    engine_import = 'import { createEngineViewport } from "./engine/web.js";'
+    if engine_import in src:
+        modules = []
+        for name in ("webgl.js", "webgpu.js", "web.js"):
+            module = (engine_dir / name).read_text(encoding="utf-8")
+            module = re.sub(r"^import .*?$|^export ", "", module, flags=re.MULTILINE)
+            modules.append(module)
+        bundle = "const createEngineViewport = (() => {\n" + "\n".join(modules) + "\nreturn createEngineViewport;\n})();"
+        src = src.replace(engine_import, bundle, 1)
     src = re.sub(
         r'^\s*import\s*\{\s*createWebGpuBackend\s*\}\s*from\s*["\']\./webgpu-backend\.js["\'];?\s*$',
         "const createWebGpuBackend = () => null;",
@@ -430,6 +441,7 @@ def build_viz_meta(insts: list[dict], meta_path: pathlib.Path | None = None) -> 
             "actions": list(raw.get("actions") or []),
             "resetLabel": str(raw.get("resetLabel") or "Stand"),
             "heroZoom": raw.get("heroZoom", raw.get("isShepherd", False)),
+            "fitExplode": bool(raw.get("fitExplode", False)),
         }
 
     if not insts:
@@ -587,6 +599,7 @@ canvas:active{cursor:grabbing}
       <button type="button" data-view="2" aria-pressed="false">Top</button>
       <button type="button" id="btn-ortho" aria-pressed="false">Ortho</button>
       <button type="button" id="btn-grid" aria-pressed="false">Grid</button>
+      <button type="button" id="btn-studio" aria-pressed="false" title="Switch between Design and Studio lighting">Studio</button>
     </div>
   </div>
 
@@ -649,6 +662,7 @@ __HOST_JS__
   const animTimeEl = document.getElementById("anim-time");
   const btnOrtho = document.getElementById("btn-ortho");
   const btnGrid = document.getElementById("btn-grid");
+  const btnStudio = document.getElementById("btn-studio");
   const btnZoomIn = document.getElementById("btn-zoom-in");
   const btnZoomOut = document.getElementById("btn-zoom-out");
   const btnFit = document.getElementById("btn-fit");
@@ -790,10 +804,16 @@ __HOST_JS__
 
   function applyHeroZoom() {
     if (!ex || !(CFG.heroZoom || CFG.isShepherd)) return;
-    if (!state.exploded && state.activeSubs.size === SUB_NAMES.length) {
+    if ((!state.exploded || CFG.fitExplode) && state.activeSubs.size === SUB_NAMES.length) {
       const z = (typeof CFG.heroZoom === "number" && CFG.heroZoom > 0) ? Math.round(CFG.heroZoom) : 4;
       ex.puppy_web_zoom(BigInt(z));
     }
+  }
+
+  function fitVisible() {
+    if (ex.puppy_web_vis_fit) ex.puppy_web_vis_fit();
+    else ex.puppy_web_fit();
+    applyHeroZoom();
   }
 
   function selectView(key) {
@@ -804,13 +824,10 @@ __HOST_JS__
           BigInt(Math.round(CFG.pitch * 1000)),
           0n
         );
-        if (ex.puppy_web_vis_fit) ex.puppy_web_vis_fit();
-        applyHeroZoom();
       } else {
         ex.puppy_web_standard_view(BigInt(Number(key)));
-        if (ex.puppy_web_vis_fit) ex.puppy_web_vis_fit();
-        applyHeroZoom();
       }
+      fitVisible();
       ex.puppy_web_draw_now();
       setActiveViewBtn(key);
       wake();
@@ -856,8 +873,7 @@ __HOST_JS__
           ex.puppy_web_part_set_vis(BigInt(i), state.activeSubs.has(sub) ? 1n : 0n);
         }
       }
-      if (ex.puppy_web_vis_fit) ex.puppy_web_vis_fit();
-      if (isAll && !state.exploded) applyHeroZoom();
+      fitVisible();
       ex.puppy_web_draw_now();
       syncSubUi();
       wake();
@@ -899,8 +915,7 @@ __HOST_JS__
         state.explodeScale = target;
         state.explodeT0 = 0;
         ex.puppy_web_set_explode(BigInt(Math.round(target * 1000000)));
-        if (ex.puppy_web_vis_fit) ex.puppy_web_vis_fit();
-        if (!state.exploded && state.activeSubs.size === SUB_NAMES.length) applyHeroZoom();
+        fitVisible();
         ex.puppy_web_draw_now();
       } else {
         state.explodeStart = state.explodeScale;
@@ -1180,6 +1195,14 @@ __HOST_JS__
         wake();
       });
     });
+    btnStudio.addEventListener("click", () => {
+      runGuarded("studio", () => {
+        ex.puppy_web_set_studio(ex.puppy_web_viewport_mode() === 2n ? 0n : 1n);
+        ex.puppy_web_draw_now();
+        btnStudio.setAttribute("aria-pressed", String(ex.puppy_web_viewport_mode() === 2n));
+        wake();
+      });
+    });
     btnGrid.addEventListener("click", () => {
       runGuarded("grid", () => {
         const next = !state.grid;
@@ -1206,9 +1229,7 @@ __HOST_JS__
     });
     btnFit.addEventListener("click", () => {
       runGuarded("fit", () => {
-        if (ex.puppy_web_vis_fit) ex.puppy_web_vis_fit();
-        else ex.puppy_web_fit();
-        applyHeroZoom();
+        fitVisible();
         ex.puppy_web_draw_now();
         wake();
       });
@@ -1260,6 +1281,9 @@ __HOST_JS__
         state.explodeScale = state.explodeStart + (state.explodeTarget - state.explodeStart) * eased;
         if (ex.puppy_web_set_explode) {
           ex.puppy_web_set_explode(BigInt(Math.round(state.explodeScale * 1000000)));
+          // Long axial stacks can extend far beyond the assembled bounds.
+          // Follow the moving bounds only when the model requests it.
+          if (CFG.fitExplode) fitVisible();
         }
         if (p >= 1) {
           state.explodeT0 = 0;
@@ -1480,6 +1504,7 @@ __HOST_JS__
       }
 
       statusEl.hidden = true;
+      btnStudio.hidden = !ex.puppy_web_viewport_mode?.();
       state.ready = true;
       window.__puppyViz = {
         state,
@@ -1567,7 +1592,7 @@ def main() -> int:
     title = args.title or f"{args.input.stem} · PuppyCAD WASM"
     wasm_b64, wasm_raw, wasm_gz, wasm_cached = b64_gz_cached(args.wasm, compresslevel=args.compresslevel)
     pcad_b64, pcad_raw, pcad_gz = b64_gz(args.input, compresslevel=args.compresslevel)
-    host_js = inline_host_js(args.host)
+    host_js = inline_host_js(args.host, args.wasm.parent / "engine")
     meta_path = args.meta if args.meta is not None else auto_viz_meta_path(args.input)
     if meta_path is not None and not meta_path.is_file():
         sys.exit(f"Metadata file not found: {meta_path}")
@@ -1578,6 +1603,7 @@ def main() -> int:
         "height": args.height,
         "isShepherd": meta["isShepherd"],
         "heroZoom": meta.get("heroZoom", meta["isShepherd"]),
+        "fitExplode": meta.get("fitExplode", False),
         "subNames": meta.get("subNames", []),
         "subs": meta["subs"],
         "explode": meta["explode"],

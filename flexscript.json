@@ -1,5 +1,5 @@
 {
-  "compiler": {"version": "0.3.0"},
+  "compiler": {"version": "0.3.0", "prepare": ["bash", "tools/viewport-sdk.sh"]},
   "output": "workdir/flexscript",
   "targets": {
     "native": {
@@ -41,7 +41,12 @@
       "source": "main.flex",
       "output": "web/puppycad.wasm",
       "wasmMaxPages": 32767,
-      "assets": {"web": "web"}
+      "assets": {
+        "web": "web",
+        "web/engine/web.js": "flexscript/libs/engine/web.js",
+        "web/engine/webgl.js": "flexscript/libs/engine/webgl.js",
+        "web/engine/webgpu.js": "flexscript/libs/engine/webgpu.js"
+      }
     }
   },
   "test": {

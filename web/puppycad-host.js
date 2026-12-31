@@ -3,6 +3,7 @@
 // Canvas2D FreeType/HarfBuzz/Fontconfig FFI, and ffi_call_words thunking.
 
 import { createWebGpuBackend } from "./webgpu-backend.js";
+import { createEngineViewport } from "./engine/web.js";
 
 const HID_SCANCODES = {
     KeyA: 4, KeyB: 5, KeyC: 6, KeyD: 7, KeyE: 8, KeyF: 9, KeyG: 10, KeyH: 11,
@@ -1291,6 +1292,40 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         readCString,
     }) : null;
 
+    // The engine borrows this canvas. The editor continues to own input,
+    // precise picking and the depth-tested tools drawn after the model.
+    const viewports = new Map();
+    function engine_viewport(op, packet, capacity) {
+        try {
+            if (op === 0n) {
+                const scene = createEngineViewport(canvas, instance.exports, Number(capacity), {gl, webgpu});
+                viewports.set(packet, scene);
+                return BigInt(scene.capabilities);
+            }
+            const scene = viewports.get(packet);
+            if (!scene) return 0n;
+            if (op === 1n) {
+                const depth = scene.draw(packet);
+                if (wgpu) wgpu.useSceneDepth(depth);
+                return 1n;
+            }
+            if (op === 2n) {
+                viewports.delete(packet);
+                scene.close();
+                return 1n;
+            }
+        } catch (error) {
+            console.error("[PuppyCAD viewport]", error);
+        } finally {
+            if (gl) {
+                boundVao = -1;
+                boundBuf.clear();
+                gl.activeTexture(gl.TEXTURE0);
+            }
+        }
+        return 0n;
+    }
+
     // --- FFI Dispatch Registry ---
     const libraries = new Map([
         [1, { name: "libc.so.6", procs: libcProcs }],
@@ -1298,6 +1333,7 @@ export function createPuppyCadHost({ canvas, webgpu, onTitle, onProjectSaved, on
         [3, { name: "libfreetype.so.6", procs: fontProcs }],
         [4, { name: "libharfbuzz.so.0", procs: fontProcs }],
         [5, { name: "libfontconfig.so.1", procs: fontProcs }],
+        [7, { name: "libflexscript-viewport.so", procs: {engine_viewport} }],
     ]);
     if (wgpu) {
         libraries.set(6, { name: "libwebgpu.so", procs: wgpu.procs });

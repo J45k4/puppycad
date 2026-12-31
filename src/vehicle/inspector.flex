@@ -52,6 +52,7 @@ fn veh_inspect(project,focus) {
 // Mounted anti-roll bar, both ends of the selected drop link and the
 // solid surfaces that constrain them. Color the part pressing on its stop.
 fn veh_draw_links() {
+    if !puppy_surface_ensure() {return 0;}
     let v=load64(veh_preview_scene+VH_SOLVER);let i=veh_focus-1;
     let a=veh_axle(v,i);let g=veh_corner(v,i);
     let contact=0;

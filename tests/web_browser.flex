@@ -58,13 +58,24 @@ fn browser_new_project() {
     return 0;
 }
 
+fn browser_lighting(name) {
+    let deadline=ft_proc_now_ms()+8000;
+    let value="";
+    while ft_proc_now_ms()<deadline {
+        value=j_value(chrome_eval("document.getElementById('puppycad-canvas').dataset.viewport || ''"));
+        if m_eq(value,name) {return 1;}
+        tc_wait(40);
+    }
+    return ft_str_eq(value,name,"retained viewport preset");
+}
+
 fn browser_check(backend,route) {
     let exe=chrome_executable();
     if !exe {ft_skip("headless Chromium unavailable, set CHROME_BIN");return 0;}
     web_start(tc_path(m_cat(backend,".flexdb")),0);
     web_upload("/api/projects/demo?name=Assembly.pcad",tc_read(tc_arm),tc_file_size(tc_arm));
     chrome_open(exe,backend,m_cat(web_base,route));
-    browser_ready(backend);tc_wait(800);
+    browser_ready(backend);browser_lighting("design");tc_wait(800);
     let shot=chrome_call("Page.captureScreenshot",tc_json("{\"format\":\"png\"}"));
     let path=ft_p_cat3("workdir/flexscript/web-puppycad-",backend,".png");
     tc_decode_image(j_string(shot,"data"),path);
@@ -74,7 +85,16 @@ fn browser_check(backend,route) {
     // The toolbar alone can exceed the PNG size threshold. Check for the
     // top face of the Base block in the rendered viewport on both backends.
     ft_gt(tc_count_pixels(img,400,250,890,550,0x80b79e,20),10000,"visible assembly geometry");
-    image_free(img);
+    browser_slicer_click(1244,210);
+    browser_lighting("studio");
+    let studio=chrome_call("Page.captureScreenshot",tc_json("{\"format\":\"png\"}"));
+    let studio_path=ft_p_cat3("workdir/flexscript/web-studio-",backend,".png");
+    tc_decode_image(j_string(studio,"data"),studio_path);
+    let lit=tc_image_read(studio_path);
+    ft_ok(!tc_region_equal(img,lit,615,389,664,425),"Studio relights the top face");
+    ft_ok(tc_color_near(tc_pixel(lit,1100,660),0xeef1f5,5),"Studio background");
+    image_free(img);image_free(lit);
+    browser_slicer_click(1199,210);browser_lighting("design");
     browser_cursor(254,"ew-resize");browser_cursor(100,"default");
     if m_eq(backend,"webgl2") {browser_new_project();}
     return 0;

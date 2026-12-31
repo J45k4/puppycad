@@ -1,4 +1,5 @@
 import "render";
+import "viewport-scene.flex";
 import "toolbar.flex";
 import "sketch-view.flex";
 import "draft.flex";
@@ -46,7 +47,7 @@ global puppy_headless_render=0;
 global puppy_render_w=1280;
 global puppy_render_h=800;
 
-global puppy_studio_bg=0;
+global puppy_custom_bg_light=0;
 global puppy_embed_mode=0;
 global puppy_custom_bg=0;
 global puppy_custom_bg_r=20;
@@ -65,6 +66,7 @@ global puppy_pcb3d_scene_parts_n=0;
 global puppy_device=0;
 global puppy_empty=0;
 global puppy_surface=0;
+global puppy_surface_pending=0;
 global puppy_material=0;
 global puppy_orbit=0;
 global puppy_view=0;
@@ -143,6 +145,8 @@ fn puppy_mesh_vertices(mesh,low,high) {
     return vertices;
 }
 fn puppy_vis_clear() {
+    puppy_scene_drop();
+    puppy_surface_pending=1;
     if puppy_vis_mask {syscall(11,puppy_vis_mask,puppy_vis_mask_n,0,0,0,0);puppy_vis_mask=0;}
     if puppy_vis_ranges {syscall(11,puppy_vis_ranges,puppy_vis_mask_n*16,0,0,0,0);puppy_vis_ranges=0;}
     if puppy_pcb3d_scene_parts {syscall(11,puppy_pcb3d_scene_parts,puppy_pcb3d_scene_parts_n*24,0,0,0,0);puppy_pcb3d_scene_parts=0;}
@@ -171,10 +175,8 @@ fn puppy_upload(project,mesh) {
     let style=puppy_catalog_styles(project,parts);
     puppy_hover_cache_mesh(style,mesh,isolated);
     let triangles=j_integer(mesh,"triangles");
-    let bytes=triangles*84;let data=0;let at=0;let corner=0;
-    if bytes>=16777216 {
-        data=alloc(bytes);if data<=0 {return 0;}
-    }else {data=m_take(bytes);}
+    if !puppy_bin_gpu_cache_resize(triangles*3) {return 0;}
+    let data=puppy_last_gpu_buf;let at=0;let corner=0;
     puppy_visible_first=0;puppy_visible_count=triangles*3;
     puppy_first=0;puppy_last=0;puppy_face_clear();let part=pc_first(parts);
     while part {
@@ -190,6 +192,7 @@ fn puppy_upload(project,mesh) {
         }
         let start=corner;let id=pc_first(j_get(part,"triangles"));
         while id {
+            if corner>=puppy_last_gpu_verts {return cg_fail("Occurrence exceeds the triangle budget");}
             m_copy(data+at,vertices+j_value(id)*12,12);
             puppy_vertex_color_mat(data+at,rgb,mat_id);
             if puppy_hover_tri_norms && corner<puppy_hover_raw_tri_count*3 {
@@ -207,10 +210,7 @@ fn puppy_upload(project,mesh) {
         if puppy_pick_id && m_eq(puppy_pick_id+24,j_string(part,"id")) {puppy_first=start;puppy_last=corner;}
         part=load64(part+24);style=style+24;
     }
-    let uploaded=render_mesh_upload(puppy_surface,data,corner,0x88e4);
-    if uploaded {puppy_bin_gpu_cache_store(data,corner);}
-    if bytes>=16777216 {syscall(11,data,bytes,0,0,0,0);}
-    if !uploaded {return 0;}
+    if corner!=puppy_last_gpu_verts {return cg_fail("Triangle count disagrees with the occurrence catalog");}
     if puppy_solved_assembly {puppy_drop(puppy_solved_assembly);puppy_solved_assembly=0;}
     let assembly=j_get(mesh,"assembly");
     if assembly {puppy_solved_assembly=puppy_snapshot(j_encode(assembly));}
@@ -459,7 +459,7 @@ fn puppy_upload_rigid_commit_data(old_project,new_data,new_poses) {
         puppy_frame_bounds(low,high);
     }
 
-    if !render_mesh_upload(puppy_surface,puppy_last_gpu_buf,puppy_last_gpu_verts,0x88e4) {return 0;}
+    puppy_scene_drop();puppy_surface_pending=1;
     if puppy_solved_assembly {puppy_drop(puppy_solved_assembly);puppy_solved_assembly=0;}
     puppy_solved_assembly=puppy_snapshot(j_encode(new_data));
     if puppy_catalog {puppy_drop(puppy_catalog);}
@@ -535,7 +535,17 @@ fn puppy_bind_camera(first,last) {
 fn puppy_finish_frame(window,do_swap) {
     return render_finish(puppy_device,do_swap);
 }
+fn puppy_clear_viewport() {
+    if veh_drive_state() {return render_clear_color(puppy_device,183,211,228,255);}
+    return puppy_clear_canvas(puppy_studio_active());
+}
+fn puppy_clear_canvas(light) {
+    if puppy_custom_bg {return render_clear_color(puppy_device,puppy_custom_bg_r,puppy_custom_bg_g,puppy_custom_bg_b,255);}
+    if light {return render_clear_color(puppy_device,238,241,245,255);}
+    return render_clear_color(puppy_device,20,29,33,255);
+}
 fn puppy_draw_frame(do_swap) {
+    puppy_scene_drawn=0;
     let window=load64(puppy_device);
     let w=gui_pixel_width(window);let h=gui_pixel_height(window);
     if !w || !h {return 1;}
@@ -561,36 +571,28 @@ fn puppy_draw_frame(do_swap) {
             puppy_pcb3d_cam_leave();
             if !puppy_sync_view(w,h) {return 0;}
             if !render_begin(puppy_device,0,w,h) {return 0;}
-            if puppy_custom_bg {render_clear_color(puppy_device,puppy_custom_bg_r,puppy_custom_bg_g,puppy_custom_bg_b,255);}
-            else if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
-    else {render_clear_color(puppy_device,20,29,33,255);}
+            puppy_clear_canvas(0);
             return puppy_toolbar_draw(w,h) && puppy_objects_draw(w,h) && puppy_sch_draw(w,h) && puppy_vmenu_draw(w,h) && puppy_finish_frame(window,do_swap);
         }
         if puppy_bom_open {
             puppy_pcb3d_cam_leave();
             if !puppy_sync_view(w,h) {return 0;}
             if !render_begin(puppy_device,0,w,h) {return 0;}
-            if puppy_custom_bg {render_clear_color(puppy_device,puppy_custom_bg_r,puppy_custom_bg_g,puppy_custom_bg_b,255);}
-            else if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
-    else {render_clear_color(puppy_device,20,29,33,255);}
+            puppy_clear_canvas(0);
             return puppy_toolbar_draw(w,h) && puppy_objects_draw(w,h) && puppy_bom_draw(w,h) && puppy_vmenu_draw(w,h) && puppy_finish_frame(window,do_swap);
         }
         if puppy_mrc_open {
             puppy_pcb3d_cam_leave();
             if !puppy_sync_view(w,h) {return 0;}
             if !render_begin(puppy_device,0,w,h) {return 0;}
-            if puppy_custom_bg {render_clear_color(puppy_device,puppy_custom_bg_r,puppy_custom_bg_g,puppy_custom_bg_b,255);}
-            else if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
-    else {render_clear_color(puppy_device,20,29,33,255);}
+            puppy_clear_canvas(0);
             return puppy_toolbar_draw(w,h) && puppy_objects_draw(w,h) && puppy_mrc_draw(w,h) && puppy_vmenu_draw(w,h) && puppy_finish_frame(window,do_swap);
         }
         if puppy_pcb_open && !puppy_pcb_view_3d {
             puppy_pcb3d_cam_leave();
             if !puppy_sync_view(w,h) {return 0;}
             if !render_begin(puppy_device,0,w,h) {return 0;}
-            if puppy_custom_bg {render_clear_color(puppy_device,puppy_custom_bg_r,puppy_custom_bg_g,puppy_custom_bg_b,255);}
-            else if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
-    else {render_clear_color(puppy_device,20,29,33,255);}
+            puppy_clear_canvas(0);
             return puppy_toolbar_draw(w,h) && puppy_objects_draw(w,h) && puppy_pcb_draw(w,h) && puppy_vmenu_draw(w,h) && puppy_finish_frame(window,do_swap);
         }
         if puppy_pcb3d_active() {
@@ -598,9 +600,7 @@ fn puppy_draw_frame(do_swap) {
             if !puppy_pcb3d_ensure_mesh(0,0) {return 0;}
             if !puppy_sync_view(w,h) {return 0;}
             if !render_begin(puppy_device,0,w,h) {return 0;}
-            if puppy_custom_bg {render_clear_color(puppy_device,puppy_custom_bg_r,puppy_custom_bg_g,puppy_custom_bg_b,255);}
-            else if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
-    else {render_clear_color(puppy_device,20,29,33,255);}
+            puppy_clear_canvas(puppy_studio_active());
             if !puppy_bind_camera(0,0) {return 0;}
             if puppy_capture_clean {
                 return puppy_pcb3d_draw_mesh() && puppy_finish_frame(window,do_swap);
@@ -623,10 +623,7 @@ fn puppy_draw_frame(do_swap) {
     let eye=render_view_eye(puppy_view);
     let distance=puppy_distance();
     if !render_begin(puppy_device,0,w,h) {return 0;}
-    if veh_drive_state() {render_clear_color(puppy_device,183,211,228,255);}
-    else if puppy_custom_bg {render_clear_color(puppy_device,puppy_custom_bg_r,puppy_custom_bg_g,puppy_custom_bg_b,255);}
-    else if puppy_studio_bg {render_clear_color(puppy_device,238,241,245,255);}
-    else {render_clear_color(puppy_device,20,29,33,255);}
+    puppy_clear_viewport();
     if puppy_extrusion_view_active {
         return puppy_bind_camera(0,0) && puppy_extrusion_view_draw()
             && puppy_toolbar_draw(w,h) && puppy_finish_frame(window,do_swap);
@@ -662,10 +659,10 @@ fn puppy_draw_frame(do_swap) {
         if !puppy_sec3d_apply_clip(1) {return 0;}
         if veh_focus && veh_can_focus() {drawn=veh_draw_links();}
         else if puppy_product_view {
-            drawn=puppy_draw_occurrences() && puppy_pcb3d_draw_scene() && puppy_cables_draw() && puppy_draw_harness();
+            drawn=puppy_draw_model(sel_a,sel_b) && puppy_pcb3d_draw_scene() && puppy_cables_draw() && puppy_draw_harness();
         }else if puppy_empty {drawn=puppy_draw_face_selection();}
         else if puppy_edge_kind && puppy_edge_preview_count {drawn=puppy_edge_draw_preview() && puppy_draw_face_selection();}
-        else {drawn=puppy_draw_occurrences() && puppy_draw_face_selection_fills() && puppy_pcb3d_draw_scene() && puppy_cables_draw() && puppy_draw_face_selection_edges() && puppy_draw_harness();}
+        else {drawn=puppy_draw_model(sel_a,sel_b) && puppy_draw_face_selection_fills() && puppy_pcb3d_draw_scene() && puppy_cables_draw() && puppy_draw_face_selection_edges() && puppy_draw_harness();}
         if !puppy_sec3d_apply_clip(0) {return 0;}
         if drawn {drawn=puppy_sec3d_draw_3d();}
         if drawn && puppy_capture_grid {drawn=puppy_capture_draw_grid();}
@@ -698,6 +695,7 @@ fn puppy_view_close() {
     if puppy_embed_picked_name {puppy_drop(puppy_embed_picked_name);puppy_embed_picked_name=0;}
     if puppy_web_str_buf {puppy_drop(puppy_web_str_buf);puppy_web_str_buf=0;}
     puppy_vis_clear();
+    puppy_studio_atlas=engine_environment_free(puppy_studio_atlas);
     if puppy_folded_paths {puppy_drop(puppy_folded_paths);puppy_folded_paths=0;}
     puppy_search_focus(0);if puppy_search {puppy_drop(puppy_search);puppy_search=0;}
     if puppy_toolbar_context {tf_context_free(puppy_toolbar_context);}

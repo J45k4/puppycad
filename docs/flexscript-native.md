@@ -342,22 +342,26 @@ wiring. **Show all** restores it.
 
 ## Build and run
 
-Install [Flexscript 0.3.0 and its source library bundle](https://github.com/J45k4/flexscript/blob/0.3.0/docs/upgrade.md#installing-030)
-and put the installation's `bin` directory on PATH. The compiler and
-libraries are distributed together in the signed release. Running
-`flexscript upgrade` alone leaves existing libraries in place.
+Install [Flexscript 0.3.0](https://github.com/J45k4/flexscript/blob/0.3.0/docs/upgrade.md#installing-030)
+and put the installation's `bin` directory on PATH. Follow the
+[checkout instructions](../README.md#build-and-run) to put the tested
+Flexscript revision with the retained viewport API under `./flexscript/`.
+Keep that checkout and its generated shaders together. The 0.3.0 release
+bundle alone lacks the viewport API.
 
 ```sh
 flexscript --version
 flexscript --print-sdk
+test -f flexscript/libs/engine/viewport.flex
 flexscript build
 ```
 
 The [project manifest](../flexscript.json) pins the compiler version
 and defines dependencies, outputs, assets, kernel sources and test suites.
-Build products go to `workdir/flexscript/`. The installed SDK supplies the
-geometry, assembly solver, STEP and 3MF exporters, HSA runtime and
-browser modules. A Flexscript source checkout is optional.
+Build products go to `workdir/flexscript/`. The manifest's
+[SDK preparation hook](../tools/viewport-sdk.sh) pairs the installed compiler
+with the local libraries and platform overlays in a private staging directory.
+The WebAssembly target copies the browser adapters from the same checkout.
 
 | Project command | Result |
 | --- | --- |
@@ -365,7 +369,7 @@ browser modules. A Flexscript source checkout is optional.
 | `flexscript build --target release` | Optimized editor with the same kernels and checker |
 | `flexscript build --target wasm32` | Browser assets, WebAssembly editor and native server |
 | `flexscript test -v` | Builds prerequisites and runs the selected suites with verbose output |
-| `flexscript --print-sdk` | Prints the selected SDK directory |
+| `flexscript --print-sdk` | Prints the installed SDK directory before project preparation |
 | `flexscript verify server/verified.flex --no-trusted` | Checks the server proofs without trusted assumptions |
 
 Use `flexscript build --target server` or `flexscript build --target kernels`
@@ -376,10 +380,9 @@ The SDK supports up to 4,096 globals and 262,144 calls, enough for the
 full editor. The WebAssembly target sets `wasmMaxPages` to 32,767 and
 uses the browser overlay with CPU fallback.
 
-To try development libraries, set `FLEXSCRIPT_LIB` to the absolute path
-of the SDK's `libs` directory. Put the matching 0.3.0 compiler on `PATH`
-or invoke it by its full path. The test runner passes that compiler to
-`run.sh` through `FLEX_COMPILER`.
+Put the matching compiler on `PATH`. The test runner passes it to
+`run.sh` through `FLEX_COMPILER`. Edits in the local Flexscript checkout
+apply on the next project build without a system-wide installation.
 
 ```sh
 flexscript build
@@ -1422,14 +1425,41 @@ PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check e
   - Renders solid hatched cross-section caps per part with alternating hatch angles (`lo == 7`), crisp dark cut outlines (`lo == 9`, mutually trimmed by other active planes), automatic bright-red interference/overlap caps (`lo == 8`) where distinct bodies intersect on a section plane, per-plane colored borders and 3D drag arrow gizmos, and a floating bottom Section bar (numbered plane tabs when >1 cut is active, offset slider, `−` / `+`, **Flip**, **Del**, **Exit**). Also controllable via `cad_apply` `set_section` (`active`, `add`, `slot`, `remove`, `originMm`, `normal`, `offsetMm`, `flip`).
 - **2D Cross-Section SVG Slicer (`export_section` / `include_section`)**:
   - Slices assembly meshes on an axis-aligned plane (`x`, `y`, or `z`) into a 2D SVG cross-section (`export_section` via `cad_apply`, `include_section` via `cad_query`).
-- **Studio Render Mode**:
-  - `cad_screenshot(studio=true)` renders with a light studio backdrop for documentation and inspection.
+
+### Design and Studio lighting
+
+The switch below **Views** changes lighting on the current 3D scene.
+**Design** is the default for editing. **Studio** uses a warmer sun, three
+rectangular lights, reflections, a shadow map and a filtered colour pass.
+The first Studio switch builds a reflection map shared across edits. A custom
+viewer background takes precedence over both presets. The application
+keeps full-resolution geometry, the current projection, selection,
+visibility, motion and up to four active section planes. Changing lighting
+does not create an undo step or modify the document.
+
+The [viewport adapter](../src/viewport-scene.flex) builds a node for each
+nonempty evaluated occurrence. Repeated translated meshes with matching
+vertices and corner normals can share geometry. Camera changes, rigid
+motion, clipping and lighting only update scene state. Picking continues
+to use the original CAD coordinates. Face highlights, sketches, cables,
+board detail and section caps draw against the same depth buffer.
+Dedicated drawing, PCB, slicer and drive views keep their own passes.
+Deformed vertices and models outside the engine's limits use the CAD
+surface pass. The switch is visible when the retained scene is active.
+
+For a single capture, pass `--studio` or `--design` to `--render`, a live
+screenshot or a recording. The `studio` boolean on `cad_screenshot` and
+`cad_record` has the same effect. Omit it to keep the current lighting.
+Live status and the PNG render result include `viewport.preset` and
+`viewport.retained`. When active, the same object reports part and
+visible counts, geometry and instance bytes uploaded in the last frame,
+transform updates, draw calls and shadow updates.
 
 ### WebAssembly Browser Build & FlexDB Storage
 - **Build Target (`flexscript build --target wasm32`)**:
   - Compiles `main.flex` (`src/web-entry.flex` entrypoints `puppy_web_open`, `puppy_web_step`, `puppy_web_save`, `puppy_web_export`) to `workdir/flexscript/web/puppycad.wasm` using `--target wasm32` with the browser modules from the SDK's `platform/wasm` directory.
   - Compiles `server/web-server.flex` to `workdir/flexscript/puppycad-server` (native Linux x86-64 binary using `libs/db/flexdb.flex` and `lib/net.flex`).
-  - Copies static browser assets (`web/index.html`, `web/style.css`, `web/app.js`, `web/puppycad-host.js`, `web/storage.js`) into `workdir/flexscript/web/`.
+  - Copies the browser files into `workdir/flexscript/web/` and the SDK adapters into its `engine/` subdirectory. Deploy the whole directory. The offline viewer packer embeds those adapters alongside the compiled module.
 - **Browser Runtime (`web/puppycad-host.js`)**:
   - Implements the `{ flex }` WASM ABI: in-memory POSIX VFS syscalls, SDL2 window/pointer/keyboard/wheel/cursor/clipboard FFI, WebGL2 FFI (translating `#version 450 core` / `330 core` shaders to `#version 300 es`), and Canvas2D FreeType/HarfBuzz/Fontconfig glyph rasterization.
 - **Dual Storage (`web/storage.js` & `server/web-server.flex`)**:
@@ -1461,7 +1491,8 @@ PuppyCAD includes a native Mechanical Connection Spec & Mechanical Rules Check e
   - Per-part visibility masking and live explode APIs (`puppy_web_part_count`, `puppy_web_part_catalog_json`, `puppy_web_part_name`, `puppy_web_part_set_vis`, `puppy_web_part_set_vis_raw`, `puppy_web_vis_commit`, `puppy_web_vis_reset`, `puppy_web_vis_fit`, `puppy_web_set_explode_offset`, `puppy_web_set_explode`) filter solid draws, detailed PCB scene overlays (via the flat `puppy_pcb3d_scene_parts` index built on upload), live flexible cables (shown when both endpoint instances are visible, hidden while exploded, and evaluated directly in fixed-point `i64` splines/slack/bend with ring-packed vertex buffers and per-cable mesh caching — without PBD solid-obstacle wrapping or software `f64` math in read-only embed mode — keeping consistent embed tessellation across static/live transitions so `smart == 1` cache hits stay warm without re-sweeping), and raycast picks while composing exploded offsets live with any active animation clip (and preserving explode state across clip stop). Batch visibility updates apply per-part flags with `puppy_web_part_set_vis_raw` and recompute `puppy_vis_active` / cable state once via `puppy_web_vis_commit`.
   - **Staged browser loading.** Call `puppy_web_open_stage(0..3, path)` in order. A result of `1` completes a stage, `2` means yield and repeat the same stage, and `0` signals an error. `puppy_web_open_progress()` reports mesh progress. A read-only binary view validates faceted coordinate and index arrays with the regular IR01 reader, then retains their encoded bytes. The fast assembly path decodes one prototype at a time and shares its vertices and 25° smoothed normals across matching instances. Each instance has a preassigned range in the original catalog order, including mirrored and scaled parts. The largest prototype determines the size of the shared scratch buffer. The viewer reuses uploaded solid and PCB data for motion. Parts, mixed assemblies and unsupported views restore full arrays before calling the general mesher. Editor opens, saves and the binary format are unchanged.
   - **Phone startup.** A self-contained page may include a hidden `[data-puppycad-preview]` section with a `[data-open-3d]` button and a `[data-preview-error]` status. Place it outside `#puppy-viz` before the startup script. On mobile devices this section opens first. The page waits for a tap before creating WebGL, decompressing the CAD or compiling WASM. A reload starts with the preview again. When a preview is present, failed startup resolves `window.__puppyVizReady` to `false` and context loss restores the preview. Check the result before binding extra controls. Desktop embeds start directly in 3D. Mobile 3D caps the backing scale at 1.5 and the pixel budget at approximately 800,000, disables multisampling and preserves the last frame while idle.
-  - **Realtime GPU motion & precompiled kinematics (`libs/render/shaders/studio-vertex.seta`, `src/motion.flex`, `web/puppycad-host.js`)**: rigid-body animation and explode transforms run in the studio vertex shader via quaternion+translation mode (`moving == 3`, pure-`i64` Shepperd unit quaternion packed via `render_f32` in `puppy_gpu_pack_delta` with zero software `f64_*` calls, plus a 64-entry per-frame direct-mapped rigid-delta dedup cache in `puppy_motion_upload_motion`) with contiguous same-pose span coalescing instead of rewriting the full CPU VBO, while pure-tree assemblies (no couplings/cycles/non-unit scale) compile once via `O(1)` hash-indexed instance/connector lookup into flat kinematic tree and numeric keyframe buffers evaluated with pure-`i64` microdegree trig (`puppy_kin_sin_1e6` / `puppy_kin_cos_1e6`, skipping the redundant `mini_snap` JSON copy when no physics clip is present, and falling back transparently to the JSON solver otherwise). Cable sweep and VBO staging use 64-bit word copies (`puppy_cables_copy64`, `puppy_cables_copy_v28`). WebGL2 caches buffer/VAO binds and uses `gl.bufferSubData` for fixed-size UBO updates, and embed playback ticks at 60 FPS without double-drawing during explode transitions. `puppy_motion_tick`, `puppy_web_draw_now`, `puppy_web_orbit_step`, and `puppy_web_zoom` reclaim per-frame arena allocations via `m_mark`/`m_reset`, `puppy_web_anim_stop` rewinds through `puppy_motion_rewind` to keep the fast kinematic cache warm, and `GUI_WHEEL` coalesces embed-mode wheel ticks through the same arena-bounded path.
+  - **Realtime GPU motion and precompiled kinematics**. The retained scene copies solver rotations and nanometre translations into per-occurrence poses. PCB and other range-based passes use packed quaternions from the same deltas. Both paths reuse the geometry, while pure-tree assemblies (no couplings/cycles/non-unit scale) compile once via `O(1)` hash-indexed instance/connector lookup into flat kinematic tree and numeric keyframe buffers evaluated with pure-`i64` microdegree trig (`puppy_kin_sin_1e6` / `puppy_kin_cos_1e6`, skipping the redundant `mini_snap` JSON copy when no physics clip is present, and falling back transparently to the JSON solver otherwise). Cable sweep and VBO staging use 64-bit word copies (`puppy_cables_copy64`, `puppy_cables_copy_v28`). WebGL2 caches buffer/VAO binds and uses `gl.bufferSubData` for fixed-size UBO updates, and embed playback ticks at 60 FPS without double-drawing during explode transitions. `puppy_motion_tick`, `puppy_web_draw_now`, `puppy_web_orbit_step`, and `puppy_web_zoom` reclaim per-frame arena allocations via `m_mark`/`m_reset`, `puppy_web_anim_stop` rewinds through `puppy_motion_rewind` to keep the fast kinematic cache warm, and `GUI_WHEEL` coalesces embed-mode wheel ticks through the same arena-bounded path.
   - `python3 tools/pack_t3_viz.py INPUT.pcad OUTPUT.html [--title ...] [--meta META.viz.json] [--yaw 145] [--pitch 14] [--height 460] [--focus SUBSYSTEM] [--explode] [--action ACTION_ID] [--seek-ms MS] [--compresslevel 6]` runs from any working directory, caches the gzip+base64 `puppycad.wasm` payload in a sidecar file keyed by `(size, mtime_ns, level)`, and bundles `puppycad.wasm`, `web/puppycad-host.js`, and the `.pcad` file into a self-contained HTML file usable inline in T3 (`html_preview` / `html_render`) with zero external server dependency. When `--meta` is passed (or `<stem>.viz.json` sits alongside `INPUT`), custom assemblies define their own `subNames`, `subs`, `explode` vectors, `resetLabel`, and curated `actions` (each with `clips`, `startMs`, `stopAt`, `playing`, or `reset: true`). For Shepherd assemblies (built with `python3 tools/make_shepherd_full_viz_pcad.py`, which upgrades the legs to the 28 mm rearward-knee Deep-Concept geometry with `160°` knee / `155°` hip limits, retargets `Walk` via 6-DOF leg and parallel ankle pushrod IK, and validates every keyframe against mate joint limits before packing), it automatically wires `Normal`/`Explode` easing, subsystem toggles (`All`, `Head`, `Torso`, `Hip`, `Arms`, `Legs`), and curated motion actions with joint limits always enforced (`limits=1`: `Ass-to-Grass`, `Raise Up`, `Walk`, `Service`, `GPU Swap` on the upgraded full assembly). The wrapper pauses `requestAnimationFrame` when idle, hidden, or scrolled offscreen (waking via `onEvent` / `wake()`), handles `webglcontextlost` and fatal WASM traps with an explicit error banner, and reserves top-right clearance (`#sub-bar{padding-right:40px}`) for T3's inline expand icon. The reproducible `shepherd-viz` skill wrapper lives at `designs/shepherd/.agents/skills/shepherd-viz/` (manifest-cached in `workdir/shepherd-150/puppycad-web/viz-cache/`).
+  - For a model that spreads far beyond its assembled size, set `"fitExplode": true` in the viewer’s `.viz.json` file. **Explode** and **Normal** follow the moving parts and keep the viewing angle. The optional `heroZoom` applies to both fitted views. The default keeps the current camera during the animation.
   - `flexscript test tests/embed_viz.flex -v` rebuilds the WebAssembly target automatically and verifies embed chrome stripping, orbit drag, interior click-pick/clear, visibility mask hide/reset and batch updates, live explode/restore, animation seek/stop, phone startup, context loss, interleaved geometry across frame boundaries, part fallback, and flat WASM memory across 3,000 `puppy_motion_tick()` frames and 10 start/stop cycles inside headless Chromium.
 

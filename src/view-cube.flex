@@ -12,7 +12,7 @@ global puppy_menu_y=0;
 // The context menu starts with either Fix, Unfix or Fit view; Fit view is last.
 global puppy_menu_first=0;
 global puppy_menu_selected=0;
-global PUPPY_VIEW_ATLAS_HEIGHT=912;
+global PUPPY_VIEW_ATLAS_HEIGHT=960;
 fn puppy_view_name(face) {
     if face==0 {return "Front";}if face==1 {return "Right";}if face==2 {return "Top";}
     if face==3 {return "Back";}if face==4 {return "Left";}if face==5 {return "Bottom";}return "Isometric";
@@ -127,9 +127,20 @@ fn puppy_cube_init() {
         }
         i=i+1;
     }
-    render_rgba_upload(puppy_device,puppy_cube_atlas,rgb,w,h,1);
-    return 1;
+    // Both positions of the lighting switch share the cube's texture.
+    let small=tf_font_open(puppy_toolbar_context,"sans-serif",12,0,0);if !small {return 0;}
+    i=0;while i<2 {
+        let y=912+24*i;
+        puppy_ui_rect(rgb,w,h,0,y,96,24,36,53,57);
+        puppy_ui_rect(rgb,w,h,48*i,y,48,24,48,97,84);
+        puppy_ui_rect(rgb,w,h,48*i,y+22,48,2,143,217,184);
+        puppy_ui_font_text(rgb,w,h,(48-puppy_ui_font_text_width(small,"Design"))/2,y+16,"Design",47,small);
+        puppy_ui_font_text(rgb,w,h,48+(48-puppy_ui_font_text_width(small,"Studio"))/2,y+16,"Studio",95,small);
+        i=i+1;
+    }
+    return render_rgba_upload(puppy_device,puppy_cube_atlas,rgb,w,h,1);
 }
+fn puppy_show_lighting(h,menu_y) {return puppy_scene_drawn && !puppy_views_open && h>=menu_y+56;}
 fn puppy_cube_available() {
     if veh_view && (gui_width(load64(puppy_device))<460 || gui_height(load64(puppy_device))<450) {return 0;}
     return puppy_camera_available() || (puppy_draft && !puppy_reader_report && !puppy_loft_open);
@@ -184,6 +195,10 @@ fn puppy_cube_draw() {
         if i>=8 {tex=puppy_named_atlas;offset=(i-8)*24;height=PUPPY_NAMED_VIEWS*24;}
         if !render_atlas_draw(puppy_device,puppy_cube_quad,tex,0,0,1,0,0,1,1,offset,24,height) {return 0;}
         i=i+1;
+    }
+    if puppy_show_lighting(h,menu_y) {
+        puppy_cube_rect(x,menu_y+28,96,24);
+        if !render_atlas_draw(puppy_device,puppy_cube_quad,puppy_cube_atlas,0,0,1,0,0,1,1,912+24*puppy_studio,24,PUPPY_VIEW_ATLAS_HEIGHT) {return 0;}
     }
     if puppy_menu_rows {
         i=0;while i<puppy_menu_rows {
@@ -241,6 +256,7 @@ fn puppy_cube_click(x,y) {
     let views=puppy_named_views();let total=8+cg_count(views);
     let row=puppy_limit((h-menu_y-bottom_pad)/total,1,24);
     if y>=menu_y && y<menu_y+row {puppy_views_open=!puppy_views_open;puppy_named_gen=-1;return 1;}
+    if puppy_show_lighting(h,menu_y) && y>=menu_y+28 && y<menu_y+52 {return puppy_set_studio(x>=48);}
     if puppy_views_open && y>=menu_y+row && y<menu_y+total*row {
         if y>=menu_y+8*row {return puppy_named_view(cg_at(views,(y-menu_y)/row-8));}
         if puppy_draft && !puppy_draft_3d {puppy_draft_enter_3d(puppy_project_ro());}

@@ -49,7 +49,8 @@ fn puppy_parse_capture_flags(argc,argv,start,req) {
         let a=load64(argv+i*8);
         if m_eq(a,"--clean") {cg_j_set(req,"clean",j_new(5,1));}
         else if m_eq(a,"--with-ui") {cg_j_set(req,"clean",j_new(5,0));}
-        else if m_eq(a,"--studio") {j_add(req,"studio",j_new(5,1));}
+        else if m_eq(a,"--studio") {cg_j_set(req,"studio",j_new(5,1));}
+        else if m_eq(a,"--design") {cg_j_set(req,"studio",j_new(5,0));}
         else if m_eq(a,"--grid") {j_add(req,"grid",j_new(5,1));}
         else if m_eq(a,"--planes") {j_add(req,"planes",j_new(5,1));}
         else if m_eq(a,"--no-planes") {j_add(req,"planes",j_new(5,0));}
@@ -151,7 +152,7 @@ fn puppy_live_cli(argc,argv) {
     }
     if m_len(tok) {puppy_remote_token=puppy_remote_persist_str(tok);}
     if idx>=argc {
-        return puppy_error("Usage: puppycad --live [--socket PATH] status|inspect|query|check-requirements RULES.json|measure [A] [B]|camera JSON_OR_FILE|save|undo|redo|view PRESET|screenshot OUT.png [VIEW] [--clean|--studio|--grid|--planes|--no-planes|--dims]|record OUT [--animation NAME] [--frames N] [--fps N]|apply JSON_OR_FILE|set-doc JSON_OR_FILE|rpc JSON_OR_FILE");
+        return puppy_error("Usage: puppycad --live [--socket PATH] status|inspect|query|check-requirements RULES.json|measure [A] [B]|camera JSON_OR_FILE|save|undo|redo|view PRESET|screenshot OUT.png [VIEW] [--design|--studio] [--clean|--grid|--planes|--no-planes|--dims]|record OUT [--animation NAME] [--frames N] [--fps N]|apply JSON_OR_FILE|set-doc JSON_OR_FILE|rpc JSON_OR_FILE");
     }
     let sub=load64(argv+idx*8);
     if m_len(srv) {return puppy_remote_live_cli(srv,proj,auth,sub,argc,argv,idx);}
@@ -360,8 +361,8 @@ fn puppy_render_file(in_path,out_path,argc,argv,flag_start) {
     if j_value(j_get(req,"cg_overlay")) {
         puppy_sov_apply_cg(proj);
     }
-    puppy_draw_frame(0);
-    let shot_ok=puppy_live_capture_png(out_path);
+    let shot_ok=puppy_draw_frame(0) && puppy_live_capture_png(out_path);
+    let viewport=puppy_scene_status();
     puppy_capture_reset_opts();
     let w=puppy_last_shot_w;let h=puppy_last_shot_h;
     if posed_still {puppy_motion_restore_preview(proj);}
@@ -373,6 +374,7 @@ fn puppy_render_file(in_path,out_path,argc,argv,flag_start) {
     puppy_headless_render=0;
     if !shot_ok {return puppy_error("Failed to capture PNG");}
     let res=j_object();j_add(res,"ok",j_new(5,1));cg_j_text(res,"path",out_path);cg_j_int(res,"width",w);cg_j_int(res,"height",h);
+    j_add(res,"viewport",viewport);
     m_print(1,j_encode(res));m_print(1,"\n");
     return 0;
 }
@@ -665,7 +667,7 @@ fn puppy_project_cli(argc,argv) {
 }
 
 fn puppy_cli_usage() {
-    return "Global options before a command: --compute auto|cpu|gpu  --compute-stats\n       puppycad --compute-info\nUsage: puppycad FILE.pcad | FILE.pcad.ir | FILE.json | FILE.step\n       puppycad --view-mode FILE.pcad\n       puppycad --slicer FILE [--part NAME_OR_ID] [--printer generic|k1-max] [SLICE OPTIONS]\n       puppycad --project FILE status|inspect|query|route-cables [SPEC] [--save]|analyze KIND [SPEC]|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|slice|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS] [--cg-overlay|--audit-overlay|--stress-overlay]\n       puppycad --project FILE slice [--part NAME_OR_ID|--all-parts] [--printer generic|k1-max] [--orientation z|-z|y|-y|x|-x] [--layer-height MM] [--walls N] [--infill PERCENT] [--layer N] [--all-layers] [--svg OUT.svg] [--supports [--bed-only]] [--check-creality [--gyroid] [--filament PRESET]]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --gear-profile SPEC.json|-\n       puppycad --validate-requirements RULES.json\n       puppycad --live [--socket PATH] [--server URL --project SLUG --token TOKEN] status|inspect|query|check-requirements RULES.json|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--requirements RULES.json] [--socket PATH | --server URL --project SLUG --token TOKEN]\n       puppycad --mcp-exec --project FILE --sandbox-dir DIR\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --ir INPUT [OUTPUT.pcad.ir]\n       puppycad --pack INPUT.json|INPUT.pcad.ir OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json|OUTPUT.pcad.ir\n       puppycad --inspect FILE | --dump FILE\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]";
+    return "Global options before a command: --compute auto|cpu|gpu  --compute-stats\n       puppycad --compute-info\nUsage: puppycad FILE.pcad | FILE.pcad.ir | FILE.json | FILE.step\n       puppycad --view-mode FILE.pcad\n       puppycad --slicer FILE [--part NAME_OR_ID] [--printer generic|k1-max] [SLICE OPTIONS]\n       puppycad --project FILE status|inspect|query|route-cables [SPEC] [--save]|analyze KIND [SPEC]|check-requirements RULES.json|measure|apply|set-doc|render|screenshot|simulate|slice|export|export-fab [ARGS...]\n       puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [--design|--studio] [OPTIONS] [--cg-overlay|--audit-overlay|--stress-overlay]\n       puppycad --project FILE slice [--part NAME_OR_ID|--all-parts] [--printer generic|k1-max] [--orientation z|-z|y|-y|x|-x] [--layer-height MM] [--walls N] [--infill PERCENT] [--layer N] [--all-layers] [--svg OUT.svg] [--supports [--bed-only]] [--check-creality [--gyroid] [--filament PRESET]]\n       puppycad --simulate INPUT.pcad [--animation NAME] [--duration MS]\n       puppycad --gear-profile SPEC.json|-\n       puppycad --validate-requirements RULES.json\n       puppycad --live [--socket PATH] [--server URL --project SLUG --token TOKEN] status|inspect|query|check-requirements RULES.json|save|undo|redo|view|screenshot|record|apply|set-doc\n       puppycad --mcp [--requirements RULES.json] [--socket PATH | --server URL --project SLUG --token TOKEN]\n       puppycad --mcp-exec --project FILE --sandbox-dir DIR\n       puppycad --step-bodies INPUT.step\n       puppycad --import-step INPUT.step NEW.pcad [--body ID | --assembly]\n       puppycad --ir INPUT [OUTPUT.pcad.ir]\n       puppycad --pack INPUT.json|INPUT.pcad.ir OUTPUT.pcad\n       puppycad --unpack INPUT.pcad OUTPUT.json|OUTPUT.pcad.ir\n       puppycad --inspect FILE | --dump FILE\n       puppycad --roundtrip INPUT.pcad OUTPUT.pcad\n       puppycad --export INPUT.pcad OUTPUT [--assembly NAME]\n       puppycad --export-fab INPUT.pcad OUTDIR [--board NAME]";
 }
 
 // Keep global compute options separate from every existing subcommand.

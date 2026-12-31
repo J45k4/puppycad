@@ -46,11 +46,41 @@ fn embed_wait_input() {
     return 0;
 }
 
+// Staged open queues a canvas resize. Wait for that input to drain and a
+// complete frame to reach the compositor before sampling the pick surface.
+fn embed_presented() {
+    embed_wait_input();
+    let args=tc_json("{\"returnByValue\":true,\"awaitPromise\":true}");
+    cg_j_text(args,"expression","new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(!window.__puppyViz.state.fatal))))");
+    let r=chrome_call("Runtime.evaluate",args);
+    ft_require(j_value(tc_get(r,"result/value")),"viewer presented a frame without a fatal error");
+    return 0;
+}
+
 fn embed_shot(name) {
     let shot=chrome_call("Page.captureScreenshot",tc_json("{\"format\":\"png\"}"));
     let path=tc_path(name);
     tc_decode_image(j_string(shot,"data"),path);
     return tc_image_read(path);
+}
+
+fn embed_reuses_scene(preset) {
+    let scene=chrome_eval("(() => { const {exports:e,host}=window.__puppyViz; const m=e.m_mark(); try { return JSON.parse(host.readCString(e.j_encode(e.puppy_scene_status()))); } finally { e.m_reset(m); } })()");
+    ft_require(j_value(j_get(scene,"retained")),"embedded model still uses the engine");
+    ft_str_eq(j_string(scene,"preset"),preset,"embedded scene lighting");
+    ft_eq(j_integer(scene,"geometryBytes"),0,"embedded view change reuses geometry");
+    return scene;
+}
+
+fn embed_explode_button(name) {
+    chrome_eval(ft_p_cat3("document.getElementById('btn-",name,"').click()"));
+    let deadline=ft_proc_now_ms()+10000;
+    while ft_proc_now_ms()<deadline {
+        if j_value(chrome_eval("window.__puppyViz.state.explodeT0===0")) {return embed_presented();}
+        tc_wait(40);
+    }
+    ft_require(0,m_cat(name," transition did not finish"));
+    return 0;
 }
 
 fn embed_find_interior(img,bx,by,bw,bh,bg_rgb) {
@@ -74,6 +104,7 @@ fn embed_find_interior(img,bx,by,bw,bh,bg_rgb) {
         }
         y=y+4;
     }
+    if !found {tc_image_save(img,"workdir/flexscript/failed-embed-pick.png");}
     ft_require(found,"found interior non-background assembly pixel for click-pick");
     return cg_v(px,py,0);
 }
@@ -103,6 +134,7 @@ fn test_embed_mode_orbit_pick_and_motion() {
     cg_j_set(data,"animations",anims);
 
     let json_path=tc_write(tc_path("embed-demo.json"),j_encode(doc));
+    tc_write(tc_path("embed-demo.viz.json"),"{\"fitExplode\":true,\"explode\":{\"base-1\":[0,0,550]}}");
     let pcad_path=tc_path("embed-demo.pcad");
     let pack_args=ft_vec_new();
     ft_vec_push(pack_args,tc_editor);
@@ -144,6 +176,17 @@ fn test_embed_mode_orbit_pick_and_motion() {
     let corner=tc_pixel(rest,bx+8,by+8);
     ft_ok(tc_color_near(corner,0xf0f2f5,4),"top-left canvas corner matches custom light bg without editor chrome");
 
+    ft_eq(j_value(chrome_eval("Number(window.__puppyViz.exports.puppy_web_viewport_mode())")),1,"embedded Design scene");
+    chrome_eval("document.getElementById('btn-studio').click()");
+    ft_eq(j_value(chrome_eval("Number(window.__puppyViz.exports.puppy_web_viewport_mode())")),2,"embedded Studio scene");
+    embed_reuses_scene("studio");
+    let studio=embed_shot("embed-studio.png");
+    ft_ok(tc_color_near(tc_pixel(studio,bx+8,by+8),0xf0f2f5,4),"custom background survives Studio");
+    ft_ok(!tc_region_equal(rest,studio,bx+bw/4,by+bh/4,bx+bw*3/4,by+bh*3/4),"lighting changes on the model");
+    image_free(studio);
+    chrome_eval("document.getElementById('btn-studio').click()");
+    ft_eq(j_value(chrome_eval("Number(window.__puppyViz.exports.puppy_web_viewport_mode())")),1,"return to Design");
+
     // Left-drag orbits without changing doc_gen.
     let gen0=j_value(chrome_eval("Number(window.__puppyViz.exports.puppy_web_doc_gen())"));
     let cx=bx+bw/2;let cy=by+bh/2;
@@ -170,6 +213,11 @@ fn test_embed_mode_orbit_pick_and_motion() {
     tc_wait(300);
     let picked=j_value(chrome_eval("document.getElementById('picked').textContent"));
     ft_gt(m_len(picked),0,m_cat("clicking assembly picks a part label at ",m_cat(m_int(pkx),m_cat(",",m_int(pky)))));
+    chrome_eval("document.getElementById('btn-studio').click()");
+    embed_reuses_scene("studio");
+    ft_str_eq(j_value(chrome_eval("window.__puppyViz.host.readCString(window.__puppyViz.exports.puppy_web_picked_label())")),picked,"relighting keeps the picked part");
+    chrome_eval("document.getElementById('btn-studio').click()");
+    embed_reuses_scene("design");
     chrome_eval("(() => { window.__puppyViz.exports.puppy_web_clear_pick(); window.__puppyViz.exports.puppy_web_draw_now(); return 1; })()");
     tc_wait(150);
     let cleared=j_value(chrome_eval("window.__puppyViz.host.readCString(window.__puppyViz.exports.puppy_web_picked_label())"));
@@ -191,10 +239,19 @@ fn test_embed_mode_orbit_pick_and_motion() {
     image_free(hidden_img);
     image_free(vis_back);
 
+    // The fitted button follows a long explode without losing any solids.
+    let radius=j_value(chrome_eval("Number(window.__puppyViz.exports.puppy_radius_mm())"));
+    embed_explode_button("explode");
+    ft_gt(j_value(chrome_eval("Number(window.__puppyViz.exports.puppy_radius_mm())")),radius*2,"fit follows the separated parts");
+    ft_eq(j_integer(embed_reuses_scene("design"),"visible"),pcount,"all exploded parts remain visible");
+    embed_explode_button("normal");
+    ft_eq(j_value(chrome_eval("Number(window.__puppyViz.exports.puppy_radius_mm())")),radius,"restore assembled framing");
+
     // Verify live explode offsets and restore.
     chrome_eval("(() => { const ex=window.__puppyViz.exports; ex.puppy_web_set_explode_offset(0n, 45000000n, 0n, 25000000n); ex.puppy_web_set_explode(1000000n); ex.puppy_web_draw_now(); return 1; })()");
     tc_wait(250);
     let exp_img=embed_shot("embed-explode.png");
+    embed_reuses_scene("design");
     ft_ok(!tc_region_equal(rest,exp_img,bx,by,bx+bw,by+bh),"live explode moves rendered geometry");
     chrome_eval("(() => { const ex=window.__puppyViz.exports; ex.puppy_web_set_explode(0n); ex.puppy_web_draw_now(); return 1; })()");
     tc_wait(250);
@@ -211,6 +268,7 @@ fn test_embed_mode_orbit_pick_and_motion() {
     chrome_eval("window.__puppyViz.selectAnim(0); window.__puppyViz.exports.puppy_web_anim_set(0n,500n,0n); window.__puppyViz.exports.puppy_web_draw_now();");
     tc_wait(250);
     let mid=embed_shot("embed-mid.png");
+    embed_reuses_scene("design");
     ft_ok(!tc_region_equal(rest,mid,bx,by,bx+bw,by+bh),"seeking animation moves rendered geometry");
 
     chrome_eval("window.__puppyViz.selectAnim(0);");
@@ -553,7 +611,8 @@ fn test_embed_mode_faceted_staged_open() {
     ft_eq(j_value(chrome_eval("Number(window.__puppyViz.exports.puppy_web_part_count())")),3,"faceted staged open reports 3 parts");
 
     chrome_eval("(() => { const ex=window.__puppyViz.exports; ex.puppy_web_set_bg_rgb(240n,242n,245n,1n); ex.puppy_web_draw_now(); return 1; })()");
-    tc_wait(250);
+    embed_presented();
+    ft_eq(j_integer(embed_reuses_scene("design"),"visible"),3,"all three solid parts are in the frame");
     let box=chrome_eval("(() => { const r=document.getElementById('puppycad-canvas').getBoundingClientRect(); return {x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height)}; })()");
     let bx=j_integer(box,"x");let by=j_integer(box,"y");let bw=j_integer(box,"w");let bh=j_integer(box,"h");
     let img0=embed_shot("embed-faceted-0.png");

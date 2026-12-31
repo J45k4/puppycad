@@ -55,16 +55,24 @@ fn test_fixed_length_slack_warning_and_overstretch() {
     return 0;
 }
 
+fn tether_orange(c) {
+    let r=c>>16;let g=(c>>8)&255;let b=c&255;
+    return r>180 && g>65 && g<165 && b<80;
+}
+
 fn tether_drag(dx,dy,steps,shot) {
-    let probe=tc_path("probe.png");live_capture(probe,"{}");
+    // The first drag leaves the servo selected. Probe its authored colour
+    // without the amber selection tint, and exclude the thin orange cable.
+    let probe=tc_path("probe.png");live_capture(probe,"{\"clean\":true}");
     let img=tc_image_read(probe);
     let sx=0;let sy=0;let n=0;
     let y=80;
     while y<image_height(img)-40 {
         let x=220;
         while x<image_width(img)-40 {
-            let c=tc_pixel(img,x,y);let r=c>>16;let g=(c>>8)&255;let b=c&255;
-            if r>180 && g>65 && g<165 && b<80 {sx=sx+x;sy=sy+y;n=n+1;}
+            if tether_orange(tc_pixel(img,x,y)) && tether_orange(tc_pixel(img,x-10,y))
+                && tether_orange(tc_pixel(img,x+10,y)) && tether_orange(tc_pixel(img,x,y-10))
+                && tether_orange(tc_pixel(img,x,y+10)) {sx=sx+x;sy=sy+y;n=n+1;}
             x=x+2;
         }
         y=y+2;

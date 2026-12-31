@@ -698,10 +698,6 @@ fn puppy_web_open_stage(stage,path) {
             }
             m_copy(puppy_mesh_bounds,low,24);m_copy(puppy_mesh_bounds+24,high,24);
             puppy_frame_bounds(low,high);
-            let uploaded=render_mesh_upload(puppy_surface,gpu_buf,total_tris*3,0x88e4);
-            if !uploaded {
-                puppy_web_stage_free();m_reset(mark);puppy_error(gui_error);return 0;
-            }
             puppy_bin_gpu_cache_clear();
             puppy_last_gpu_buf=gpu_buf;
             puppy_last_gpu_verts=total_tris*3;
@@ -892,6 +888,7 @@ fn puppy_web_mark_dirty() {
 }
 
 fn puppy_web_set_capture_opts(clean,studio,planes,grid,sketches,dims) {
+    if !clean {return puppy_capture_reset_opts();}
     return puppy_capture_set_opts(clean,studio,planes,grid,sketches,dims);
 }
 
@@ -1027,7 +1024,7 @@ fn puppy_web_set_bg_rgb(r,g,b,is_light) {
     puppy_custom_bg_r=puppy_limit(r,0,255);
     puppy_custom_bg_g=puppy_limit(g,0,255);
     puppy_custom_bg_b=puppy_limit(b,0,255);
-    puppy_studio_bg=(is_light!=0);
+    puppy_custom_bg_light=(is_light!=0);
     puppy_ed_dirty=1;
     return 1;
 }
@@ -1064,6 +1061,11 @@ fn puppy_web_set_camera_angles(yaw_mdeg,pitch_mdeg,roll_mdeg) {
     return 1;
 }
 
+fn puppy_web_set_studio(studio) {return puppy_set_studio(studio);}
+fn puppy_web_viewport_mode() {
+    if !puppy_scene_drawn {return 0;}
+    return 1+puppy_studio_active();
+}
 fn puppy_web_set_ortho(ortho) {
     if puppy_orbit {render_orbit_set_ortho(puppy_orbit,ortho!=0);}
     puppy_ed_dirty=1;

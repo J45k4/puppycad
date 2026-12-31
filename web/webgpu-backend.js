@@ -151,6 +151,7 @@ export function createWebGpuBackend({
     let frameRetiredTextures = [];
 
     let depthTexture = null;
+    let sceneDepth = null;
     let depthWidth = 0;
     let depthHeight = 0;
     let curTexWidth = 0;
@@ -197,7 +198,7 @@ export function createWebGpuBackend({
         const h = Math.max(1, curTex.height);
         curTexWidth = w;
         curTexHeight = h;
-        ensureDepthTexture(w, h);
+        if (!sceneDepth) ensureDepthTexture(w, h);
         if (!encoder) {
             encoder = device.createCommandEncoder();
         }
@@ -206,13 +207,13 @@ export function createWebGpuBackend({
             colorAttachments: [{
                 view: colorView,
                 clearValue: clearColor,
-                loadOp: "clear",
+                loadOp: sceneDepth ? "load" : "clear",
                 storeOp: "store",
             }],
             depthStencilAttachment: {
-                view: depthTexture.createView(),
+                view: sceneDepth ?? depthTexture.createView(),
                 depthClearValue: 1.0,
-                depthLoadOp: "clear",
+                depthLoadOp: sceneDepth ? "load" : "clear",
                 depthStoreOp: "store",
             },
         });
@@ -617,6 +618,7 @@ export function createWebGpuBackend({
         },
         wgpu_begin: (_ctx, wBig, hBig) => {
             frameActive = true;
+            sceneDepth = null;
             uniformCursor = 0;
             loopIdxCursor = 0;
             for (const b of buffers.values()) b.usedInFrame = false;
@@ -636,7 +638,8 @@ export function createWebGpuBackend({
                 b: Number(bMilli) / 1000,
                 a: Number(aMilli) / 1000,
             };
-            ensurePass();
+            // Defer the clear until the first draw. A retained 3D pass may
+            // supply both attachments before the first editor overlay.
             return 1n;
         },
         wgpu_viewport: (_ctx, x, y, w, h) => {
@@ -730,6 +733,7 @@ export function createWebGpuBackend({
         },
         wgpu_finish: () => {
             if (!frameActive) return 1n;
+            if (!pass && !sceneDepth) ensurePass();
             if (pass) {
                 pass.end();
                 pass = null;
@@ -747,5 +751,11 @@ export function createWebGpuBackend({
         },
     };
 
-    return { procs };
+    return {
+        procs,
+        useSceneDepth(view) {
+            if (!frameActive || pass || !view) throw Error("Invalid WebGPU scene pass order");
+            sceneDepth = view;
+        },
+    };
 }

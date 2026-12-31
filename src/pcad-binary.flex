@@ -13,14 +13,15 @@ fn puppy_bin_gpu_cache_clear() {
     }
     return 1;
 }
-fn puppy_bin_gpu_cache_store(data,vert_count) {
-    puppy_bin_gpu_cache_clear();
-    if !data || vert_count<=0 {return 1;}
+// The evaluator writes straight into the packed cache. Reuse it for
+// recolours and edits which do not change the triangle count.
+fn puppy_bin_gpu_cache_resize(vert_count) {
+    if vert_count==puppy_last_gpu_verts {return 1;}
+    if vert_count<=0 {return puppy_bin_gpu_cache_clear();}
     let bytes=vert_count*28;
-    let copy=alloc(bytes);
-    if copy<=0 {return 0;}
-    m_copy(copy,data,bytes);
-    puppy_last_gpu_buf=copy;puppy_last_gpu_verts=vert_count;puppy_last_gpu_bytes=bytes;
+    let data=alloc(bytes);if data<=0 {return 0;}
+    puppy_bin_gpu_cache_clear();
+    puppy_last_gpu_buf=data;puppy_last_gpu_verts=vert_count;puppy_last_gpu_bytes=bytes;
     return 1;
 }
 

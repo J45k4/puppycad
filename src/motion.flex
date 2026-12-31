@@ -95,7 +95,7 @@ fn puppy_motion_fast_clear() {
     if puppy_motion_fast_mini_snap {puppy_drop(puppy_motion_fast_mini_snap);puppy_motion_fast_mini_snap=0;}
     if puppy_motion_fast_insts {syscall(11,puppy_motion_fast_insts,puppy_motion_fast_n*160,0,0,0,0);puppy_motion_fast_insts=0;}
     if puppy_motion_fast_rest_poses {syscall(11,puppy_motion_fast_rest_poses,puppy_motion_fast_n*96,0,0,0,0);puppy_motion_fast_rest_poses=0;}
-    if puppy_gpu_xforms {syscall(11,puppy_gpu_xforms,puppy_gpu_xforms_n*32,0,0,0,0);puppy_gpu_xforms=0;}
+    if puppy_gpu_xforms {syscall(11,puppy_gpu_xforms,puppy_gpu_xforms_n*128,0,0,0,0);puppy_gpu_xforms=0;}
     if puppy_motion_fast_base_verts {syscall(11,puppy_motion_fast_base_verts,puppy_motion_fast_vbytes,0,0,0,0);puppy_motion_fast_base_verts=0;}
     if puppy_motion_fast_out_verts {syscall(11,puppy_motion_fast_out_verts,puppy_motion_fast_vbytes,0,0,0,0);puppy_motion_fast_out_verts=0;}
     if puppy_motion_fast_pcb_out {syscall(11,puppy_motion_fast_pcb_out,puppy_motion_fast_pcb_bytes,0,0,0,0);puppy_motion_fast_pcb_out=0;}
@@ -1117,8 +1117,9 @@ fn puppy_motion_fast_ensure(project) {
     let zi=0;while zi<n*160 {store64(insts+zi,0);zi=zi+8;}
     let xn=puppy_vis_mask_n;let xforms=0;
     if xn>0 {
-        xforms=alloc(xn*32);
-        if xforms>0 {gui__zero(xforms,xn*32);}
+        // Packed overlay transforms followed by the solver poses for the retained scene.
+        xforms=alloc(xn*128);
+        if xforms>0 {gui__zero(xforms,xn*128);}
         else {xforms=0;xn=0;}
     }
 
@@ -1182,7 +1183,7 @@ fn puppy_motion_fast_ensure(project) {
     }
     if !mini_snap && !puppy_product_view && !puppy_kin_valid {
         puppy_kin_clear();
-        if xforms {syscall(11,xforms,xn*32,0,0,0,0);}
+        if xforms {syscall(11,xforms,xn*128,0,0,0,0);}
         syscall(11,insts,n*160,0,0,0,0);
         syscall(11,rest_poses,n*96,0,0,0,0);
         return 0;
@@ -1250,6 +1251,7 @@ fn puppy_motion_upload_motion(project,new_poses,v,maps) {
                 if unchanged {
                     gui__zero(dst32,32);
                 }else {
+                    m_copy(puppy_gpu_xforms+puppy_gpu_xforms_n*32+epid*96,delta,96);
                     let dh=(((load64(delta)>>4)^(load64(delta+32)>>2)^(load64(delta+72)>>8)^(load64(delta+80)>>6)^(load64(delta+88)>>10))&63);
                     let slot=dcache+dh*136;
                     if load64(slot)==1

@@ -27,14 +27,13 @@ fn test_orbit_through_pole_and_reset() {
     ui_pointer(100,150);ui_sync(120);
     let front=ui_frame("free-orbit-front.png");
     ui_drag(3,480,100,480,580);
-    let pole=ui_frame("free-orbit-past-pole.png");
+    let pole=ui_await_view(front,0,960,"free-orbit-past-pole.png");
     ui_drag(3,480,200,480,360);
-    ft_ok(!tc_region_equal(front,pole,0,76,960,640),"orbit passed the pole");
-    ui_check_view(pole,"free-orbit-upside-down.png",0);image_free(pole);
+    image_free(ui_await_view(pole,0,960,"free-orbit-upside-down.png"));image_free(pole);
     ui_key("1");
     ui_verify("Front view");
     ui_pointer(100,150);ui_sync(120);
-    ui_check_view(front,"free-orbit-front-reset.png",1);image_free(front);
+    image_free(ui_await_view(front,1,960,"free-orbit-front-reset.png"));image_free(front);
     ui_key("Escape");
     ui_closed();
     return 0;

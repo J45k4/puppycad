@@ -224,6 +224,7 @@ fn puppy_live_cmd_status(project) {
     else if puppy_draft {mode="sketch";}
     else if m_eq(j_string(cad_project_item(project),"type"),"assembly") {mode="assembly";}
     cg_j_text(out,"mode",mode);
+    j_add(out,"viewport",puppy_scene_status());
     if puppy_product_view {j_add(out,"viewMode",puppy_product_status());}
     if sl_active {j_add(out,"slicer",sl_status());}
     let item=cad_project_item(project);
@@ -630,10 +631,11 @@ fn puppy_live_exec_op(doc,op,flags_out) {
     if m_eq(kind,"export_pcb_fab") {return puppy_pcb_exec_export_fab(doc,op,flags_out);}
     if m_eq(kind,"export_section") {return puppy_section_exec_op(doc,op,flags_out);}
     if m_eq(kind,"set_section") {
+        // The section is viewport state. Redraw it without editing history.
         let act=j_get(op,"active");
         if act && !j_value(act) {
             puppy_sec3d_clear();
-            store64(flags_out+24,1);
+            puppy_live_dirty=1;
             return doc;
         }
         let slot_node=j_get(op,"slot");
@@ -643,7 +645,7 @@ fn puppy_live_exec_op(doc,op,flags_out) {
         }
         if j_value(j_get(op,"remove")) {
             puppy_sec3d_remove_slot(puppy_sec3d_sel);
-            store64(flags_out+24,1);
+            puppy_live_dirty=1;
             return doc;
         }
         let orig=j_get(op,"originMm");let norm=j_get(op,"normal");
@@ -669,7 +671,7 @@ fn puppy_live_exec_op(doc,op,flags_out) {
             puppy_sec3d_set_offset(off);
         }
         if j_value(j_get(op,"flip")) {puppy_sec3d_flip();}
-        store64(flags_out+24,1);
+        puppy_live_dirty=1;
         return doc;
     }
     if m_eq(kind,"set_appearance") {

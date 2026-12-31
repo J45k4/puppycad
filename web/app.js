@@ -128,6 +128,7 @@ async function initGraphicsBackend() {
                     context.configure({
                         device,
                         format,
+                        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
                         alphaMode: "opaque",
                     });
                     webgpuContext = { device, context, format };
@@ -375,6 +376,9 @@ function setStatus(text) {
 }
 
 function setMenuOpen(open) {
+    if (open && activeExports && chkCapStudio) {
+        chkCapStudio.checked = activeExports.puppy_web_viewport_mode() === 2n;
+    }
     webMenuPopover.hidden = !open;
     btnWebMenu.setAttribute("aria-expanded", open ? "true" : "false");
     if (open && livePopover) {
@@ -718,6 +722,8 @@ async function openProjectInWasm(id, name, bytes, opts = {}) {
     const tick = () => {
         if (!activeExports) return;
         const running = activeExports.puppy_web_step();
+        const viewport = ["tools", "design", "studio"][Number(activeExports.puppy_web_viewport_mode())];
+        if (canvas.dataset.viewport !== viewport) canvas.dataset.viewport = viewport;
         if (storageMode === "server" && serverOnline && multiplayerEnabled) {
             const now = performance.now();
             if (!syncPushInFlight && !remotePullInFlight && now - lastSyncPushAt >= 400) {

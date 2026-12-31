@@ -3,16 +3,31 @@
 PuppyCAD is a native Flexscript CAD editor for a single `.pcad`, `.pcad.ir` or `.json` file. The application
 starts at [main.flex](main.flex). Its window, viewport and editing tools live in
 [src/](src/). The editor and Biscuit share the CAD solver and manufacturing code
-from Flexscript's `libs/cad/` and generic 3D utilities from `libs/render/`.
+from Flexscript's `libs/cad/`. The 3D viewport uses Flexscript's retained
+scene engine and draws the CAD tools over its colour and depth buffers.
 
 ## Build and run
 
-Install [Flexscript 0.3.0 and its matching source libraries](https://github.com/J45k4/flexscript/blob/0.3.0/docs/upgrade.md#installing-030)
-on Linux x86-64. Put the installation's `bin` directory on your PATH.
+Install [Flexscript 0.3.0](https://github.com/J45k4/flexscript/blob/0.3.0/docs/upgrade.md#installing-030)
+on Linux x86-64 and put its `bin` directory on your PATH. The viewport also
+requires the companion [Flexscript source](https://github.com/J45k4/flexscript)
+with `libs/engine/viewport.flex` in the ignored `./flexscript/` directory.
+The installed 0.3.0 libraries predate this API. The build uses the local
+sources for this project and leaves your installed SDK unchanged.
+
+On a fresh PuppyCAD checkout, fetch the same Flexscript revision as CI
+once from the project root.
+
+```sh
+git clone --filter=blob:none --no-checkout https://github.com/J45k4/flexscript.git flexscript
+git -C flexscript switch --detach f8c56147643132585d11bacc307a88a650f22727
+```
+
 [flexscript.json](flexscript.json) defines the editor, ten GPU kernels,
 browser app, server and tests. Run these commands from the project root.
 
 ```sh
+test -f flexscript/libs/engine/viewport.flex
 flexscript build
 flexscript test
 flexscript build --target wasm32
@@ -42,6 +57,18 @@ workdir/flexscript/puppycad --export tests/fixtures/extruded-rectangle.pcad /tmp
 workdir/flexscript/puppycad --render tests/fixtures/assembly.pcad workdir/turntable.gif --studio --grid --dims --no-planes --frames 36 --fps 24 --fit
 workdir/flexscript/puppycad --simulate model.pcad --animation PhysicsDrive --duration 3200
 ```
+
+## Switch the 3D lighting
+
+Use **Design** or **Studio** just below **Views** in the top right of the
+desktop or browser viewport. Design uses a dark canvas and a single sun.
+Studio adds softbox reflections, shadows and a light canvas. The controls
+change the lighting in place. You keep the camera, selected part, isolated
+parts, section planes and motion pose. Both modes use the full CAD mesh.
+
+Use `--design` or `--studio` on a render, live screenshot or recording to
+override the lighting for that capture. The [standalone viewer](tools/pack_t3_viz.py)
+has a **Studio** toggle and keeps its chosen background in either mode.
 
 ## Shape a solid
 

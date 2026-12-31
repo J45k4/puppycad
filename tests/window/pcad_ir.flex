@@ -5,6 +5,17 @@ fn before_all() {return ui_setup("990x720x24");}
 fn after_all() {return live_cleanup();}
 
 fn ir_status() {return tc_output(live_cmd("status"),0);}
+fn ir_close_view() {
+    // The title contains "Assembly" even while View mode is active.
+    ui_key("Escape");
+    let until=ft_proc_now_ms()+15000;
+    let state=ir_status();
+    while j_get(state,"viewMode") && ft_proc_now_ms()<until {
+        tc_wait(40);state=ir_status();
+    }
+    ft_require(!j_get(state,"viewMode"),"left View mode before closing the assembly");
+    ui_verify("Assembly");ui_key("Escape");return ui_closed();
+}
 fn ir_file(path) {return tc_output(ft_vec_push(tc_cmd("--dump"),path),0);}
 
 fn test_save_as_ir_rename_and_new_project() {
@@ -66,7 +77,7 @@ fn test_powered_slide_ir_opens_in_view_mode() {
     let controls=tc_get(status,"viewMode/controls");
     ft_eq(cg_j_count(controls),1,"one powered slide");
     tc_fields(tc_one(controls,"mateId","mate-elbow"),"{\"motorId\":\"motor\",\"positionMm\":0}");
-    ui_key("Escape");ui_verify("Assembly");ui_key("Escape");return ui_closed();
+    return ir_close_view();
 }
 
 fn test_opencar_ir_opens_in_view_mode() {
@@ -79,5 +90,5 @@ fn test_opencar_ir_opens_in_view_mode() {
     ft_eq(cg_j_count(controls),8,"four windows and four doors");
     tc_fields(tc_one(controls,"mateId","mate-124"),"{\"motorId\":\"inst-572\",\"positionMm\":0}");
     image_free(ui_frame("open-car-ir-view-mode.png"));
-    ui_key("Escape");ui_verify("Assembly");ui_key("Escape");return ui_closed();
+    return ir_close_view();
 }

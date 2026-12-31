@@ -513,6 +513,7 @@ fn puppy_hud_init_pane(p,primary_proj,pane_spec,spec,base_dir) {
         if !puppy_last_gpu_buf || puppy_last_gpu_verts<=0 || !puppy_catalog {
             return cg_fail("Primary project mesh unavailable for HUD");
         }
+        if !puppy_surface_ensure() {return 0;}
         vcount=puppy_last_gpu_verts;
         let vbytes=vcount*28;
         let bv=alloc(vbytes);let ov=alloc(vbytes);

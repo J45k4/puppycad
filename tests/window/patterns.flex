@@ -86,9 +86,10 @@ fn test_drag_pattern_handles() {
     ui_length(tc_get(grid,"step/x"),25,199999);ui_length(tc_get(grid,"step/y"),2,199999);
     ui_length(j_get(ui_center(nodes,"native-entity-2"),"x"),35,199999);
     tc_expect(j_get(grid,"rowStep"),ui_point(0,15),"row pitch unchanged");
-    ui_key("Control_L+z");
+    // Let history replace the previous Saved title before saving again.
+    ui_key("Control_L+z");ui_verify("linear-pattern-1");
     tc_expect(j_get(saved_pattern(path,0),"step"),ui_point(20,0),"undo column");
-    ui_key("Control_L+y");
+    ui_key("Control_L+y");ui_verify("linear-pattern-1");
     tc_expect(j_get(saved_pattern(path,0),"step"),j_get(grid,"step"),"redo column");
 
     // Shift holds the original row direction.

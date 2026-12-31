@@ -54,9 +54,10 @@ fn block_mate(col_path,mx,expected_prompt,expected_kind,b1x,b1y,b2x2,b2y2) {
 
 fn zoom_and_light(b2x2,b2y2) {
     let before=ui_frame("zoom-before.png");
-    let nz=cg_count(ui_green_points(before,270,4,3));image_free(before);
+    let nz=cg_count(ui_green_points(before,270,4,3));
     ui_clicks(b2x2,b2y2,4,12);
-    let img=ui_frame("zoom-closeup.png");let points=ui_green_points(img,270,4,3);
+    let img=ui_await_view(before,0,800,"zoom-closeup.png");image_free(before);
+    let points=ui_green_points(img,270,4,3);
     ft_gt(cg_count(points),nz*2,"cursor zoom enlarges the blocks");
     let seen=ft_p_zero(m_take(256),256);let count=0;let lo=255;let hi=0;let i=0;
     while i<cg_count(points) {

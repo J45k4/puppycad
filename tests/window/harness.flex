@@ -15,14 +15,24 @@ fn routed_sensor(angle,placement) {
 }
 
 // Include half-covered wire and jacket samples over the green board.
-// Splice pixels are purple even when blended with the lid or enclosure.
+// Four-sample antialiasing mixes thin routes with the lit surface beneath
+// them. Use the actual PCB or lid shade for the partially covered pixels.
+fn route_blend(ink,surface,coverage) {
+    let c=0;let shift=0;
+    while shift<24 {
+        let a=(ink>>shift)&255;let b=(surface>>shift)&255;
+        c=c|(((coverage*a+(4-coverage)*b+2)/4)<<shift);
+        shift=shift+8;
+    }
+    return c;
+}
+
 fn route_count(img,color) {
     let count=tc_count_pixels(img,300,170,700,480,color,1);
-    if color==0xe07a1a {
-        count=count+tc_count_pixels(img,300,170,700,480,0x867a3a,1)+tc_count_pixels(img,300,170,700,480,0xb37a2a,1);
-    }
-    if color==0x267ab8 {
-        count=count+tc_count_pixels(img,300,170,700,480,0x297a89,1)+tc_count_pixels(img,300,170,700,480,0x287aa1,1);
+    if color==0xe07a1a || color==0x267ab8 {
+        let pcb=tc_pixel(img,405,307);
+        count=count+tc_count_pixels(img,300,170,700,480,route_blend(color,pcb,2),1)
+            +tc_count_pixels(img,300,170,700,480,route_blend(color,pcb,3),1);
     }
     if color==0x8c30ad {count=tc_count_pixels(img,300,170,700,480,color,36);}
     return count;
@@ -38,7 +48,9 @@ fn test_routed_sensor_wires_jacket_and_splice() {
     let img=ui_frame("sensor-harness.png");
     ft_ge(route_count(img,0xe07a1a),15,"wire");ft_ge(route_count(img,0x267ab8),25,"jacket");
     ft_ge(route_count(img,0x8c30ad),3,"splice");
-    ft_gt(route_count(img,0x677c88),1000,"enclosure");ft_gt(route_count(img,0x2c7a5a),1000,"PCB");
+    ft_ge(tc_count_pixels(img,300,170,700,480,0xe07a1a,1),8,"solid wire samples");
+    ft_ge(tc_count_pixels(img,300,170,700,480,0x267ab8,1),16,"solid jacket samples");
+    ft_gt(route_count(img,0x869ba5),1000,"enclosure");ft_gt(route_count(img,0x3f9971),1000,"PCB");
     image_free(img);
     ui_clicks(485,310,1,2);
     ui_verify("Isolated");
@@ -61,7 +73,11 @@ fn splice_mask(name) {
         let x=300;
         while x<700 {
             let c=tc_pixel(img,x,y);
-            let present=tc_color_near(c,0x8c30ad,36) || tc_color_near(c,0xc3747f,3);
+            let present=tc_color_near(c,0x8c30ad,36);
+            if !present && (c>>16)>((c>>8)&255)+20 {
+                present=tc_color_near(c,route_blend(0x8c30ad,tc_pixel(img,x-3,y),2),3)
+                    || tc_color_near(c,route_blend(0x8c30ad,tc_pixel(img,x+3,y),2),3);
+            }
             count=count+present;
             // Compare fully covered pixels. The selected lid changes the color of boundary samples.
             store8(mask+(y-180)*400+x-300,c==0x8c30ad);

@@ -20,7 +20,7 @@ fn puppy_capture_close() {
 
 fn puppy_capture_set_opts(clean,studio,planes,grid,sketches,dims) {
     puppy_capture_clean=clean!=0;
-    puppy_studio_bg=studio!=0;
+    puppy_capture_studio=studio!=0;
     puppy_capture_planes=planes;
     puppy_capture_grid=grid!=0;
     puppy_capture_sketches=sketches;
@@ -30,7 +30,7 @@ fn puppy_capture_set_opts(clean,studio,planes,grid,sketches,dims) {
 
 fn puppy_capture_reset_opts() {
     puppy_capture_clean=0;
-    puppy_studio_bg=0;
+    puppy_capture_studio= -1;
     puppy_capture_planes=-1;
     puppy_capture_grid=0;
     puppy_capture_sketches=-1;
@@ -41,7 +41,7 @@ fn puppy_capture_reset_opts() {
 fn puppy_capture_apply_json(req) {
     if !req {return 1;}
     if j_get(req,"clean") {puppy_capture_clean=j_value(j_get(req,"clean"))!=0;}
-    if j_get(req,"studio") {puppy_studio_bg=j_value(j_get(req,"studio"))!=0;}
+    if j_get(req,"studio") {puppy_capture_studio=j_value(j_get(req,"studio"))!=0;}
     if j_get(req,"planes") {
         if j_value(j_get(req,"planes")) {puppy_capture_planes=1;}else {puppy_capture_planes=0;}
     }
@@ -97,7 +97,7 @@ fn puppy_capture_draw_grid() {
     let jr=66;let jg=92;let jb=102;
     let xr=170;let xg=76;let xb=76;
     let yr=76;let yg=160;let yb=100;
-    if puppy_studio_bg {
+    if puppy_background_light() {
         mr=206;mg=213;mb=221;
         jr=166;jg=177;jb=190;
         xr=188;xg=76;xb=76;
@@ -137,7 +137,7 @@ fn puppy_capture_draw_dims_3d() {
     let off=puppy_limit(puppy_radius_mm()*180000,4000000,30000000);
     let tk=off/4;
     let r=120;let g=210;let b=232;
-    if puppy_studio_bg {r=34;g=86;b=108;}
+    if puppy_background_light() {r=34;g=86;b=108;}
     let buf=m_take(20*32);
     let at=0;
     if dx>0 {

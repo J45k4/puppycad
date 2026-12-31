@@ -23,7 +23,7 @@ global puppy_cdrag_orig_acts_json=0;
 //   +136 P_base_inv (96)
 //   +232 fa_or_delta (96)
 //   +328 fb_inv (96)
-// Draw stride = 48 bytes:
+// Packed draw records (48 bytes each) followed by a parallel array of 96-byte rigid poses.
 //   +0   count (8)
 //   +8   mode (8: 0=static, 1=rotate, 2=translate)
 //   +16  axis_f32[3] (12)
@@ -77,7 +77,7 @@ fn puppy_cdrag_clear() {
         syscall(11,puppy_cdrag_topo,puppy_cdrag_pcount*8,0,0,0,0);
     }
     if puppy_cdrag_draw && puppy_cdrag_pcount>0 {
-        syscall(11,puppy_cdrag_draw,puppy_cdrag_pcount*48,0,0,0,0);
+        syscall(11,puppy_cdrag_draw,puppy_cdrag_pcount*144,0,0,0,0);
     }
     if puppy_cdrag_rev_ids {puppy_drop(puppy_cdrag_rev_ids);puppy_cdrag_rev_ids=0;}
     if puppy_cdrag_mini_json {puppy_drop(puppy_cdrag_mini_json);puppy_cdrag_mini_json=0;}
@@ -158,16 +158,16 @@ fn puppy_cdrag_begin(project,data,parts,mate_id) {
 
     let nodes=alloc(pcount*424);
     let topo=alloc(pcount*8);
-    let draw=alloc(pcount*48);
+    let draw=alloc(pcount*144);
     if nodes<=0 || topo<=0 || draw<=0 {
         if nodes>0 {syscall(11,nodes,pcount*424,0,0,0,0);}
         if topo>0 {syscall(11,topo,pcount*8,0,0,0,0);}
-        if draw>0 {syscall(11,draw,pcount*48,0,0,0,0);}
+        if draw>0 {syscall(11,draw,pcount*144,0,0,0,0);}
         puppy_cdrag_clear();return 0;
     }
     gui__zero(nodes,pcount*424);
     gui__zero(topo,pcount*8);
-    gui__zero(draw,pcount*48);
+    gui__zero(draw,pcount*144);
 
     let part_ids=cg_array();
     let p=pc_first(parts);let idx=0;
@@ -178,7 +178,7 @@ fn puppy_cdrag_begin(project,data,parts,mate_id) {
         if !row {
             syscall(11,nodes,pcount*424,0,0,0,0);
             syscall(11,topo,pcount*8,0,0,0,0);
-            syscall(11,draw,pcount*48,0,0,0,0);
+            syscall(11,draw,pcount*144,0,0,0,0);
             puppy_cdrag_clear();return 0;
         }
         let nd=nodes+idx*424;
@@ -294,7 +294,7 @@ fn puppy_cdrag_begin(project,data,parts,mate_id) {
                             // Reversed revolute chain: fall back cleanly
                             syscall(11,nodes,pcount*424,0,0,0,0);
                             syscall(11,topo,pcount*8,0,0,0,0);
-                            syscall(11,draw,pcount*48,0,0,0,0);
+                            syscall(11,draw,pcount*144,0,0,0,0);
                             puppy_cdrag_clear();return 0;
                         }
                         store64(visited+ai*8,1);store64(eb+32,1);
@@ -537,6 +537,7 @@ fn puppy_cdrag_compute_poses(mini,poses,write_draw) {
             m_copy(poses+ni*96,pnew,96);
             if write_draw {
                 let d=ca_product(pnew,nd+136);
+                m_copy(puppy_cdrag_draw+pcount*48+ni*96,d,96);
                 if !puppy_cdrag_fill_draw_entry(dr,d) {return 0;}
             }
         }
