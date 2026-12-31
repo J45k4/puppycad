@@ -916,6 +916,9 @@ fn puppy_mrc_graph_hit(rep,lx,ly,gx0,gy0,gx1,gy1) {
     return 0;
 }
 
+// Keep the two rightmost actions reachable at the default window size.
+fn puppy_mrc_sweep_x(pw) {if pw<760 {return pw-168;}return pw-212;}
+fn puppy_mrc_motor_x(pw) {if pw<704 {return 418;}return 470;}
 // --- Main MRC Panel Draw & Event Loop ---
 fn puppy_mrc_draw(w,h) {
     if !puppy_mrc_open || !puppy_history || puppy_sheet_scene || puppy_reader_report || puppy_history_rows {return 1;}
@@ -924,16 +927,21 @@ fn puppy_mrc_draw(w,h) {
     let window=load64(puppy_device);
     let pw_px=gui_pixel_width(window);let ph_px=gui_pixel_height(window);
     if pw_px<=0 || ph_px<=0 {return 1;}
-    if !puppy_mrc_last_report {
+    if puppy_mrc_filter==8 {
+        if !puppy_motor_last || puppy_motor_generation!=puppy_doc_gen {puppy_motor_refresh(puppy_project_ro(),0);}
+    }else if !puppy_mrc_last_report {
         let project=puppy_project_ro();
         if !puppy_mrc_available(project) {return 1;}
         puppy_mrc_refresh(project,0);
     }
+    let active_report=puppy_mrc_last_report;
+    if puppy_mrc_filter==8 {active_report=puppy_motor_last;}
+    if !active_report {return 1;}
     let need_rebuild=!puppy_mrc_tex || puppy_mrc_dirty
         || puppy_mrc_draw_scroll!=puppy_mrc_scroll
         || puppy_mrc_draw_sel!=puppy_mrc_sel_idx
         || puppy_mrc_draw_flt!=puppy_mrc_filter
-        || puppy_mrc_draw_report!=puppy_mrc_last_report
+        || puppy_mrc_draw_report!=active_report
         || puppy_mrc_draw_gmode!=puppy_mrc_graph_mode
         || puppy_mrc_draw_gpan_x!=puppy_mrc_graph_pan_x
         || puppy_mrc_draw_gpan_y!=puppy_mrc_graph_pan_y
@@ -942,7 +950,7 @@ fn puppy_mrc_draw(w,h) {
         || puppy_mrc_tex_w!=pw || puppy_mrc_tex_h!=ph;
     let rgb=0;
     if need_rebuild {
-        let rep=j_parse(puppy_mrc_last_report+24);
+        let rep=j_parse(active_report+24);
         if !rep {return 1;}
         rgb=puppy_ui_framebuffer(pw*ph*4);if !rgb {return 0;}
         puppy_ui_rect(rgb,pw,ph,0,0,pw,ph,19,28,32);
@@ -957,62 +965,69 @@ fn puppy_mrc_draw(w,h) {
         puppy_sch_draw_btn(rgb,pw,ph,246,54,"Joints",puppy_mrc_filter==4,0);
         puppy_sch_draw_btn(rgb,pw,ph,304,54,"Graph",puppy_mrc_filter==5,0);
         puppy_sch_draw_btn(rgb,pw,ph,362,52,"Rules",puppy_mrc_filter==6,0);
-        if pw>=684 {puppy_sch_draw_btn(rgb,pw,ph,418,48,"Gaps",puppy_mrc_filter==7,0);}
-        puppy_sch_draw_btn(rgb,pw,ph,pw-212,104,"Sweep Joints",puppy_mrc_last_sweep!=0,0);
+        if pw>=704 {puppy_sch_draw_btn(rgb,pw,ph,418,48,"Gaps",puppy_mrc_filter==7,0);}
+        if pw>=652 {puppy_sch_draw_btn(rgb,pw,ph,puppy_mrc_motor_x(pw),60,"Motor",puppy_mrc_filter==8,0);}
+        let ax=puppy_mrc_sweep_x(pw);let label="Sweep Joints";
+        if pw<760 {label="Sweep";}
+        if puppy_mrc_filter==8 {label="Checks";}
+        puppy_sch_draw_btn(rgb,pw,ph,ax,pw-108-ax,label,puppy_mrc_filter!=8 && puppy_mrc_last_sweep!=0,0);
         puppy_sch_draw_btn(rgb,pw,ph,pw-102,88,"Back to 3D",0,0);
 
-        let split_x=pw;
-        if pw>=660 {split_x=pw-320;}
+        if puppy_mrc_filter==8 {puppy_motor_draw(rgb,pw,ph,rep);}
+        else {
+            let split_x=pw;
+            if pw>=660 {split_x=pw-320;}
 
-        if puppy_mrc_filter==5 {
-            puppy_mrc_draw_graph(rgb,pw,ph,rep,10,48,split_x-8,ph-30);
-        }else if puppy_mrc_filter==6 {
-            puppy_mrc_draw_rules(rgb,pw,ph,rep,split_x);
-        }else {
-            let rows=puppy_mrc_rows_for_filter(rep,puppy_mrc_filter);
-            let cnt=cg_count(rows);
-            let ry=48;let max_vis=(ph-84)/26;if max_vis<1 {max_vis=1;}
-            if puppy_mrc_scroll>cnt-max_vis {puppy_mrc_scroll=cnt-max_vis;}
-            if puppy_mrc_scroll<0 {puppy_mrc_scroll=0;}
+            if puppy_mrc_filter==5 {
+                puppy_mrc_draw_graph(rgb,pw,ph,rep,10,48,split_x-8,ph-30);
+            }else if puppy_mrc_filter==6 {
+                puppy_mrc_draw_rules(rgb,pw,ph,rep,split_x);
+            }else {
+                let rows=puppy_mrc_rows_for_filter(rep,puppy_mrc_filter);
+                let cnt=cg_count(rows);
+                let ry=48;let max_vis=(ph-84)/26;if max_vis<1 {max_vis=1;}
+                if puppy_mrc_scroll>cnt-max_vis {puppy_mrc_scroll=cnt-max_vis;}
+                if puppy_mrc_scroll<0 {puppy_mrc_scroll=0;}
 
-            let idx=puppy_mrc_scroll;let vis=0;
-            while idx<cnt && vis<max_vis {
-                let row=cg_at(rows,idx);
-                let bg_r=24;let bg_g=33;let bg_b=38;
-                if idx==puppy_mrc_sel_idx {bg_r=36;bg_g=52;bg_b=62;}
-                puppy_ui_rect(rgb,pw,ph,10,ry,split_x-20,24,bg_r,bg_g,bg_b);
-                let badge=j_string(row,"badge");
-                let br=42;let bg=112;let bb=76;
-                if m_eq(badge,"error") || m_eq(badge,"failed") {br=148;bg=48;bb=48;}
-                else if m_eq(badge,"warning") {br=148;bg=102;bb=38;}
-                puppy_ui_rect(rgb,pw,ph,14,ry+3,62,18,br,bg,bb);
-                puppy_ui_tinted_text(rgb,pw,ph,20,ry+16,badge,74,puppy_toolbar_font,245);
-                let mid_x=split_x-190;if mid_x<190 {mid_x=190;}
-                let title=j_string(row,"title");
-                if puppy_mrc_filter==7 {title=j_string(row,"measure");mid_x=184;}
-                puppy_ui_clipped_text(rgb,pw,ph,84,ry+16,title,84,mid_x,puppy_toolbar_font,230);
-                puppy_ui_clipped_text(rgb,pw,ph,mid_x+8,ry+16,j_string(row,"detail"),mid_x+8,split_x-16,puppy_toolbar_font,190);
-                ry=ry+26;idx=idx+1;vis=vis+1;
+                let idx=puppy_mrc_scroll;let vis=0;
+                while idx<cnt && vis<max_vis {
+                    let row=cg_at(rows,idx);
+                    let bg_r=24;let bg_g=33;let bg_b=38;
+                    if idx==puppy_mrc_sel_idx {bg_r=36;bg_g=52;bg_b=62;}
+                    puppy_ui_rect(rgb,pw,ph,10,ry,split_x-20,24,bg_r,bg_g,bg_b);
+                    let badge=j_string(row,"badge");
+                    let br=42;let bg=112;let bb=76;
+                    if m_eq(badge,"error") || m_eq(badge,"failed") {br=148;bg=48;bb=48;}
+                    else if m_eq(badge,"warning") {br=148;bg=102;bb=38;}
+                    puppy_ui_rect(rgb,pw,ph,14,ry+3,62,18,br,bg,bb);
+                    puppy_ui_tinted_text(rgb,pw,ph,20,ry+16,badge,74,puppy_toolbar_font,245);
+                    let mid_x=split_x-190;if mid_x<190 {mid_x=190;}
+                    let title=j_string(row,"title");
+                    if puppy_mrc_filter==7 {title=j_string(row,"measure");mid_x=184;}
+                    puppy_ui_clipped_text(rgb,pw,ph,84,ry+16,title,84,mid_x,puppy_toolbar_font,230);
+                    puppy_ui_clipped_text(rgb,pw,ph,mid_x+8,ry+16,j_string(row,"detail"),mid_x+8,split_x-16,puppy_toolbar_font,190);
+                    ry=ry+26;idx=idx+1;vis=vis+1;
+                }
+                if cnt==0 {
+                    puppy_ui_tinted_text(rgb,pw,ph,18,72,"No mechanical issues or connections in this view.",split_x-18,puppy_toolbar_font,180);
+                }
             }
-            if cnt==0 {
-                puppy_ui_tinted_text(rgb,pw,ph,18,72,"No mechanical issues or connections in this view.",split_x-18,puppy_toolbar_font,180);
+
+            if split_x<pw {
+                puppy_mrc_draw_inspector(rgb,pw,ph,rep,split_x);
             }
-        }
 
-        if split_x<pw {
-            puppy_mrc_draw_inspector(rgb,pw,ph,rep,split_x);
+            puppy_ui_rect(rgb,pw,ph,0,ph-26,pw,26,29,43,48);
+            let sb=m_buffer();
+            m_text(sb,"Status: ");m_text(sb,j_string(rep,"status"));
+            m_text(sb," | Errors: ");m_text(sb,m_int(j_integer(rep,"errorCount")));
+            m_text(sb," | Warnings: ");m_text(sb,m_int(j_integer(rep,"warningCount")));
+            m_text(sb," | Conns: ");m_text(sb,m_int(j_integer(rep,"passedConnections")));
+            m_text(sb,"/");m_text(sb,m_int(j_integer(rep,"checkedConnections")));
+            m_text(sb," | Collisions: ");m_text(sb,m_int(j_integer(rep,"collisionCount")));
+            m_text(sb," | Gaps: ");m_text(sb,m_int(j_integer(rep,"clearanceCount")));
+            puppy_ui_clipped_text(rgb,pw,ph,14,ph-8,m_data(sb),14,pw-14,puppy_toolbar_font,225);
         }
-
-        puppy_ui_rect(rgb,pw,ph,0,ph-26,pw,26,29,43,48);
-        let sb=m_buffer();
-        m_text(sb,"Status: ");m_text(sb,j_string(rep,"status"));
-        m_text(sb," | Errors: ");m_text(sb,m_int(j_integer(rep,"errorCount")));
-        m_text(sb," | Warnings: ");m_text(sb,m_int(j_integer(rep,"warningCount")));
-        m_text(sb," | Conns: ");m_text(sb,m_int(j_integer(rep,"passedConnections")));
-        m_text(sb,"/");m_text(sb,m_int(j_integer(rep,"checkedConnections")));
-        m_text(sb," | Collisions: ");m_text(sb,m_int(j_integer(rep,"collisionCount")));
-        m_text(sb," | Gaps: ");m_text(sb,m_int(j_integer(rep,"clearanceCount")));
-        puppy_ui_clipped_text(rgb,pw,ph,14,ph-8,m_data(sb),14,pw-14,puppy_toolbar_font,225);
     }
 
     if !puppy_mrc_tex {
@@ -1031,7 +1046,7 @@ fn puppy_mrc_draw(w,h) {
         puppy_mrc_draw_scroll=puppy_mrc_scroll;
         puppy_mrc_draw_sel=puppy_mrc_sel_idx;
         puppy_mrc_draw_flt=puppy_mrc_filter;
-        puppy_mrc_draw_report=puppy_mrc_last_report;
+        puppy_mrc_draw_report=active_report;
         puppy_mrc_draw_gmode=puppy_mrc_graph_mode;
         puppy_mrc_draw_gpan_x=puppy_mrc_graph_pan_x;
         puppy_mrc_draw_gpan_y=puppy_mrc_graph_pan_y;
@@ -1097,9 +1112,14 @@ fn puppy_mrc_handle_event(project,event,w,h) {
             if lx>=246 && lx<300 {puppy_mrc_filter=4;puppy_mrc_scroll=0;puppy_mrc_sel_idx=0;puppy_mrc_dirty=1;return 1;}
             if lx>=304 && lx<358 {puppy_mrc_filter=5;puppy_mrc_scroll=0;puppy_mrc_dirty=1;return 1;}
             if lx>=362 && lx<414 {puppy_mrc_filter=6;puppy_mrc_scroll=0;puppy_mrc_sel_idx=0;puppy_mrc_dirty=1;return 1;}
-            if pw>=684 && lx>=418 && lx<466 {puppy_mrc_filter=7;puppy_mrc_scroll=0;puppy_mrc_sel_idx=0;puppy_mrc_dirty=1;return 1;}
-            if lx>=pw-212 && lx<pw-108 {
+            if pw>=704 && lx>=418 && lx<466 {puppy_mrc_filter=7;puppy_mrc_scroll=0;puppy_mrc_sel_idx=0;puppy_mrc_dirty=1;return 1;}
+            if pw>=652 && lx>=puppy_mrc_motor_x(pw) && lx<puppy_mrc_motor_x(pw)+60 {
                 if !project {project=puppy_project_ro();}
+                return puppy_mrc_open_view(project,8,0);
+            }
+            if lx>=puppy_mrc_sweep_x(pw) && lx<pw-108 {
+                if !project {project=puppy_project_ro();}
+                if puppy_mrc_filter==8 {return puppy_mrc_open_view(project,0,0);}
                 let result=puppy_mrc_refresh(project,1);
                 if !j_value(j_get(result,"sweepComplete")) {return puppy_title(project,"MRC joint sweep incomplete");}
                 return puppy_title(project,"MRC joint sweep complete");
@@ -1108,6 +1128,10 @@ fn puppy_mrc_handle_event(project,event,w,h) {
                 if !project {project=puppy_project_ro();}
                 puppy_mrc_open=0;puppy_mrc_dirty=1;puppy_toolbar_dirty=1;return puppy_title(project,"MRC closed");
             }
+        }
+        if puppy_mrc_filter==8 {
+            if !project {project=puppy_project_ro();}
+            return puppy_motor_click(project,lx,ly,pw,ph);
         }
         if puppy_mrc_filter==5 && lx>=10 && lx<split_x-8 && ly>=48 && ly<ph-30 {
             if ly>=52 && ly<78 {
@@ -1148,6 +1172,20 @@ fn puppy_mrc_apply_select(op) {
     else if m_eq(gm,"all") {puppy_mrc_graph_mode=2;}
     else if m_len(gm) {puppy_mrc_graph_mode=0;}
     let jsel=j_get(op,"select");
+    if puppy_mrc_filter==8 && jsel && puppy_motor_last {
+        let k=0;let key=j_string(op,"select");
+        while k<11 {
+            let match=j_kind(jsel)==1 && j_integer(op,"select")==k;
+            if k<9 && m_eq(key,cad_drive_kind(k)) {match=1;}
+            if k==9 && m_eq(key,"geometry") {match=1;}
+            if k==10 && m_eq(key,"assembly") {match=1;}
+            if match && puppy_motor_row(j_parse(puppy_motor_last+24),k) {
+                puppy_mrc_sel_idx=k;puppy_mrc_scroll=0;puppy_mrc_dirty=1;return 1;
+            }
+            k=k+1;
+        }
+        return 0;
+    }
     if !jsel || !puppy_mrc_last_report {return 0;}
     let rep=j_parse(puppy_mrc_last_report+24);
     if !rep {return 0;}

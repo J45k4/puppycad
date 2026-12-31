@@ -1794,12 +1794,15 @@ fn puppy_live_exec_mrc_op(doc,op,flags_out) {
             else if m_eq(fw,"graph") || m_eq(fw,"netlist") {flt=5;}
             else if m_eq(fw,"rules") {flt=6;}
             else if m_eq(fw,"gaps") || m_eq(fw,"clearance") {flt=7;}
+            else if m_eq(fw,"motor") {flt=8;}
             let sw=j_value(j_get(op,"sweep_joints"))!=0;
             puppy_mrc_open_view(doc,flt,sw);
             puppy_mrc_apply_select(op);
         }else {
             puppy_mrc_open=0;puppy_toolbar_dirty=1;
         }
+        // A view-only batch has no document commit to request a frame.
+        puppy_live_dirty=1;
         return doc;
     }
     return 0;

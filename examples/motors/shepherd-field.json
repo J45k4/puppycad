@@ -1,0 +1,52 @@
+{
+  "name": "QDD-85 H5 · illustrative magnetic screen",
+  "basis": "H5 section. All wire, steel, magnet and operating data are synthetic. For solver validation only.",
+  "geometry": {
+    "axis": "z",
+    "originMm": [
+      0,
+      0,
+      0
+    ],
+    "stator": "Stator",
+    "magnets": "Magnets",
+    "rotor": "RotorBell",
+    "section": true,
+    "windings": "WindingPacks"
+  },
+  "winding": {
+    "slots": 24,
+    "poles": 28,
+    "coilPitchSlots": 1,
+    "turnsPerCoil": 12,
+    "strands": 5,
+    "bareDiameterMm": 0.48,
+    "insulatedDiameterMm": 0.52,
+    "endTurnMm": 16,
+    "phaseLeadMm": 80,
+    "resistivityNanoOhmM": 17.24,
+    "maxInsulatedFill": 0.6,
+    "phaseArms": 3,
+    "maxDensityAmm2": 6
+  },
+  "electromagnetics": {
+    "magnetArcFraction": 0.85,
+    "rpm": 1000,
+    "steelMuR": 800,
+    "magnetMuR": 1.04,
+    "remanenceT": 1.15,
+    "saturationT": 1.8,
+    "sectorsPerSlot": 16,
+    "radialRefinement": 1,
+    "samples": 48,
+    "harmonicPairs": 6,
+    "refinement": {
+      "sectorsPerSlot": 24,
+      "radialRefinement": 2,
+      "maxRelativeKt": 0.02,
+      "maxCoggingChangeNm": 0.005,
+      "maxSteelChangeT": 0.05,
+      "maxRippleChangeNm": 0.005
+    }
+  }
+}

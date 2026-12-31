@@ -262,6 +262,9 @@ fn puppy_vmenu_entries(project) {
         if !puppy_empty {cg_push(rows,cg_v("Properties",32,0));}
         cg_push(rows,cg_v("Fit view",15,0));
         cg_push(rows,cg_v("Clear selection",16,0));
+        if puppy_mrc_available(project) && m_eq(j_string(cad_project_item(project),"type"),"assembly") {
+            cg_push(rows,cg_v("Analyse motor",64,0));
+        }
         return rows;
     }
     if puppy_vmenu_open==2 {
@@ -365,6 +368,7 @@ fn puppy_vmenu_entries(project) {
             cg_push(rows,cg_v("Fit view",15,0));
             cg_push(rows,cg_v("Clear selection",16,0));
             if sl_available() && m_len(j_string(inst,"partId")) {cg_push(rows,cg_v("Slice part",63,0));}
+            if puppy_mrc_available(project) {cg_push(rows,cg_v("Analyse motor",64,0));}
         }
         return rows;
     }
@@ -394,6 +398,7 @@ fn puppy_vmenu_activate(choice) {
     if !entry {return 1;}
     let action=load64(entry+8);
     if action==63 {return sl_current();}
+    if action==64 {return puppy_mrc_open_view(project,8,0);}
     if action==10 {
         store64(puppy_pan,puppy_sel_vx-load64(puppy_center)*1000000);
         store64(puppy_pan+8,puppy_sel_vy-load64(puppy_center+8)*1000000);

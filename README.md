@@ -9,18 +9,18 @@ scene engine and draws the CAD tools over its colour and depth buffers.
 ## Build and run
 
 Install [Flexscript 0.3.0](https://github.com/J45k4/flexscript/blob/0.3.0/docs/upgrade.md#installing-030)
-on Linux x86-64 and put its `bin` directory on your PATH. The viewport also
+on Linux x86-64 and put its `bin` directory on your PATH. The editor also
 requires the companion [Flexscript source](https://github.com/J45k4/flexscript)
-with `libs/engine/viewport.flex` in the ignored `./flexscript/` directory.
-The installed 0.3.0 libraries predate this API. The build uses the local
-sources for this project and leaves your installed SDK unchanged.
+under the ignored `./flexscript/` directory. The installed 0.3.0 libraries
+predate the retained viewport and motor analysis APIs. The build uses the
+local sources and leaves your installed SDK unchanged.
 
-On a fresh PuppyCAD checkout, fetch the same Flexscript revision as CI
-once from the project root.
+On a fresh PuppyCAD checkout, run these commands from the project root
+to use the same Flexscript revision as CI.
 
 ```sh
 git clone --filter=blob:none --no-checkout https://github.com/J45k4/flexscript.git flexscript
-git -C flexscript switch --detach f8c56147643132585d11bacc307a88a650f22727
+git -C flexscript switch --detach 64df3cdfbcb7d827b8180c34619f192392c8aeb9
 ```
 
 [flexscript.json](flexscript.json) defines the editor, ten GPU kernels,
@@ -28,6 +28,7 @@ browser app, server and tests. Run these commands from the project root.
 
 ```sh
 test -f flexscript/libs/engine/viewport.flex
+test -f flexscript/libs/cad/motor-geometry.flex
 flexscript build
 flexscript test
 flexscript build --target wasm32
@@ -160,6 +161,11 @@ clearance. Its dimensions are example design targets.
 Generate [involute spur gear profiles](docs/gear-profiles.md) with
 `--gear-profile`. Check [bearing fits and axial assembly paths](docs/mechanical-checks.md#axial-assembly-and-bearing-fits)
 against the saved 3D geometry before closing a housing.
+
+Open **MRC → Motor** or right-click an assembly occurrence and choose
+**Analyse motor**. The [motor analysis guide](docs/motor-analysis.md)
+covers the coupled drive simulation, CAD measurements, individual checks,
+and a replay of Shepherd's left-knee squat demand.
 
 ## Local designs
 

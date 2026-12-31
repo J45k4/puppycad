@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: J45k4/flexscript
-          ref: f8c56147643132585d11bacc307a88a650f22727
+          ref: 64df3cdfbcb7d827b8180c34619f192392c8aeb9
           path: flexscript
           persist-credentials: false
       - name: Install the signed Flexscript SDK

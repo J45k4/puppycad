@@ -3,6 +3,16 @@ import "../support/window-checks.flex";
 fn before_all() {return ui_setup("990x720x24");}
 fn after_all() {return ui_cleanup();}
 
+// Each edit here follows a save. Wait for the history command to clear
+// the previous "Saved" title before ui_save can match it again.
+fn placement_history_save(chord) {
+    ui_key(chord);
+    let deadline=ft_proc_now_ms()+4500;
+    while ft_p_has(ui_title(),"  |  Saved") && ft_proc_now_ms()<deadline {tc_wait(25);}
+    ft_require(!ft_p_has(ui_title(),"  |  Saved"),m_cat("history command processed: ",chord));
+    return ui_save();
+}
+
 fn placement_value(x,y,value) {
     ui_click(x,y);ui_verify("Set value");ui_type(value);ui_key("Return");
     if m_eq(value,"0") {
@@ -29,12 +39,10 @@ fn test_translate_rotate_scale_and_export() {
     tc_expect(tc_at(instances,0),tc_get(ui_assembly(fixture),"instances/0"),"stand unchanged");
     tc_expect(tc_get(instances,"1/transform"),expected,"tray placement");
     ui_shot("assembly-placement.png");
-    ui_key("Control_L+z");
-    ui_save();
+    placement_history_save("Control_L+z");
     tc_drop(expected,"scale");
     tc_expect(tc_get(ui_assembly(path),"instances/1/transform"),expected,"undo scale");
-    ui_key("Control_L+y");
-    ui_save();
+    placement_history_save("Control_L+y");
     tc_expect(j_get(ui_assembly(path),"instances"),instances,"redo scale");
     ui_key("Escape");
     ui_closed();
@@ -152,11 +160,9 @@ fn test_drive_and_detach_elbow_then_rebuild() {
     tc_expect(tc_get(detached,"connectors/0"),tc_get(source,"connectors/0"),"first connector");
     tc_expect(tc_get(detached,"connectors/1"),tc_get(source,"connectors/1"),"second connector");
     tc_expect(j_get(detached,"instances"),j_get(driven,"instances"),"instances preserved");
-    ui_key("Control_L+z");
-    ui_save();
+    placement_history_save("Control_L+z");
     tc_expect(ui_assembly(path),driven,"undo detach");
-    ui_key("Control_L+y");
-    ui_save();
+    placement_history_save("Control_L+y");
     tc_expect(ui_assembly(path),detached,"redo detach");
     ui_key("Escape");
     ui_closed();

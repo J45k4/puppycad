@@ -547,7 +547,7 @@ fn puppy_project_cli(argc,argv) {
         return 0;
     }
     if m_eq(sub,"analyze") {
-        if argc<5 {return puppy_error("Expected kind: puppycad --project FILE analyze shell_audit|section_props|beam_fea|size_opt|solid_fea|topo_opt|aero|crash|vehicle [SPEC_JSON_OR_FILE]");}
+        if argc<5 {return puppy_error("Expected kind: puppycad --project FILE analyze shell_audit|section_props|beam_fea|size_opt|solid_fea|topo_opt|aero|crash|vehicle|motor|winding|electromagnetics|thermal_network|gear_analysis|tolerance_stack|bearing_load|power_integrity|fatigue|drive_cycle [SPEC_JSON_OR_FILE]");}
         let kind=load64(argv+32);
         let req=j_object();
         if argc>=6 {

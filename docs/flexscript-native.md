@@ -7,7 +7,7 @@ The global `--compute auto|cpu|gpu` option controls geometry batches
 independently of the viewport renderer.
 
 For agents and documentation, PuppyCAD also supports **clean GUI-free 3D capture and animation recording** with toggleable overlays (`--clean`, `--studio`, `--grid`, `--planes` / `--no-planes`, `--sketches` / `--no-sketches`, `--dims`) via:
-- Standalone CLI: `puppycad --project FILE status|inspect|query|route-cables|check-requirements|measure|apply|set-doc|render|screenshot|simulate|slice|export|export-fab [ARGS...]` and `puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]` (renders headlessly via `libEGL.so.1` surfaceless pbuffer with no Xvfb/SDL required; pass `--window` to open a visible window or `--width`/`--height` to set dimensions).
+- Standalone CLI: `puppycad --project FILE status|inspect|query|route-cables|check-requirements|measure|apply|set-doc|render|screenshot|simulate|analyze|slice|export|export-fab [ARGS...]` and `puppycad --render INPUT.pcad OUT.png|OUT.gif|OUT.mp4|OUTDIR [OPTIONS]` (renders headlessly via `libEGL.so.1` surfaceless pbuffer with no Xvfb/SDL required; pass `--window` to open a visible window or `--width`/`--height` to set dimensions).
 - Live bridge & MCP: `puppycad --live screenshot` / `--live record` and MCP tools `cad_screenshot` / `cad_record` (supporting turntable yaw sweeps, assembly motion clips via `--animation NAME`, single-frame animation sampling via `--at MS`, and native multi-pane HUD compositing via `--hud SPEC.json`).
 - Native Capture HUD (`--hud PATH_OR_JSON`, `--at MS`): renders 1–4 synchronized 3D panes directly inside Flexscript (`src/capture-hud.flex`) without external Python/Pillow post-processing. Each pane supports its own camera (`view`, `yaw`, `pitch`, `roll`, `zoom`, `pan`, `orthographic`, `fit`), optional secondary `project` file, `only`/`hide` visibility filters matching instance ID/name/part, color `legend` chips, and `footerLeft`/`footerRight` captions. Top-level fields configure `title`, `width`/`height` (default `1280×720`), `theme` (`"light"` or `"dark"`), `fps`, `gifFps`/`gifWidth`, `animation`, live `telemetry` cards bound to solved `mateId` angles (`min`, `max`, `decimals`, `unit`, `showTurns`, `turnsSuffix`, `accent`, `trackBg`, `subtitle`), and multi-segment `timeline` sweeps/holds (`fromMs`/`toMs`/`atMs`, `frames`, `badge`, `badgeColor`, `flowPrefix`, `flowSteps`, `subtitle`). See [physical telemetry channels](vehicle-dynamics.md#capture) for vehicle clips.
 - Browser menu: **Capture 3D → PNG** and **Turntable (.webm)** in the top-right menu.
@@ -345,9 +345,9 @@ wiring. **Show all** restores it.
 Install [Flexscript 0.3.0](https://github.com/J45k4/flexscript/blob/0.3.0/docs/upgrade.md#installing-030)
 and put the installation's `bin` directory on PATH. Follow the
 [checkout instructions](../README.md#build-and-run) to put the tested
-Flexscript revision with the retained viewport API under `./flexscript/`.
-Keep that checkout and its generated shaders together. The 0.3.0 release
-bundle alone lacks the viewport API.
+Flexscript sources with the retained viewport and motor analysis APIs
+under `./flexscript/`. Keep that checkout and its generated shaders together.
+The 0.3.0 release bundle alone lacks these APIs.
 
 ```sh
 flexscript --version
@@ -1342,6 +1342,7 @@ PuppyCAD provides a unified Bill of Materials (`src/bom.flex`) across both nativ
   - **Purchased-Item Rule & Overrides**: Purchased items never infer mass from their casing/display material (emitting `purchased_unknown_mass` warnings until resolved). Explicit positive `massKg` (unit mass) and `densityKgM3` overrides (up to `1000000000` with at most six decimals, or `null` to clear) resolve in order `instance` → `BOM line / source` → `part`, with `massKg` always taking precedence over `densityKgM3` and material density.
   - **Totals, CG & Distribution**: `massComplete` is `true` only when every BOM unit has a known mass and there are zero quantity mismatches; otherwise `totalMassKg` is `null` while `knownMassKg` and `warnings[]` remain visible. Reports include `totalVolumeMm3`, `centerOfMassMm` (or `locatedCenterOfMassMm` when unmodeled items have `unlocatedMassQuantity > 0`), `byKind`, `byCategory`, `balance` (`boundsMm`, `cgFraction`, `spanBalancePercent`), `lines[]`, and (on `include_mass`) `occurrences[]`.
 - **CLI, Exports & MCP APIs**:
+  - [Motor analysis](motor-analysis.md) covers the **MRC → Motor** tab, project measurements, nine individual studies and the coupled `cad_analyze` report with `kind: "motor"`.
   - [Vehicle dynamics](vehicle-dynamics.md) covers suspension studies, live controls, `cad_analyze` with `kind: "vehicle"`, and the assumptions behind the reported wheel forces.
   - See [Simulation & Optimization](simulation-and-optimization.md) for the native 4-phase engineering stack (`shell_audit`, `section_props`, `beam_fea`, `size_opt`, `solid_fea`, `topo_opt`, `aero` + 3D LBM LES CFD, `crash` explicit dynamic FEM), `totalSurfaceAreaMm2` / `inertiaTensorKgM2` mass outputs, `--project FILE analyze KIND [SPEC]`, `cad_analyze` MCP tool, `structural`/`aero` product requirements, and `--cg-overlay` / `--audit-overlay` / `--stress-overlay` viewport renders.
   - `cad_query(include_bom_usage=true, optional assembly)` and `puppycad --live query --bom-usage` report [unassigned items and mismatched quantities](product-requirements.md#bom-usage).

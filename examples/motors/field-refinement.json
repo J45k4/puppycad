@@ -1,0 +1,71 @@
+{
+  "name": "Synthetic 6-slot motor, numerical sensitivity test",
+  "basis": "Illustrative steel law for solver tests only.",
+  "slots": 6,
+  "poles": 4,
+  "turnsPerCoil": 16,
+  "coilPitchSlots": 1,
+  "stackLengthMm": 16,
+  "phaseArms": 2,
+  "rpm": 600,
+  "steelMuR": 200,
+  "magnetMuR": 1,
+  "remanenceT": 0.55,
+  "saturationT": 1.75,
+  "statorBoreRadiusMm": 5,
+  "slotRootRadiusMm": 10,
+  "tipRadiusMm": 15,
+  "magnetInnerRadiusMm": 16,
+  "magnetOuterRadiusMm": 18,
+  "rotorRadiusMm": 20,
+  "magnetArcFraction": 0.8,
+  "slotFraction": 0.5,
+  "sectorsPerSlot": 12,
+  "harmonicPairs": 4,
+  "samples": 36,
+  "steelBH": [
+    [
+      0,
+      0
+    ],
+    [
+      0.8,
+      3183.1
+    ],
+    [
+      1.0,
+      4300
+    ],
+    [
+      1.2,
+      6500
+    ],
+    [
+      1.4,
+      10000
+    ],
+    [
+      1.8,
+      200000
+    ],
+    [
+      3.5,
+      1450000
+    ]
+  ],
+  "operatingPointsDeg": [
+    0,
+    5,
+    45,
+    90
+  ],
+  "maxNonlinearDeltaNm": 0.004,
+  "refinement": {
+    "sectorsPerSlot": 16,
+    "radialRefinement": 2,
+    "maxRelativeKt": 0.02,
+    "maxCoggingChangeNm": 0.0001,
+    "maxSteelChangeT": 0.05,
+    "maxRippleChangeNm": 0.0005
+  }
+}

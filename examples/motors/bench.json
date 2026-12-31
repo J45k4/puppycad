@@ -1,0 +1,284 @@
+{
+  "name": "Bench motor · design exercise",
+  "basis": "Synthetic loads, tolerances, material constants and limits for software tests only.",
+  "winding": {
+    "slots": 6,
+    "poles": 4,
+    "coilPitchSlots": 1,
+    "turnsPerCoil": 16,
+    "strands": 2,
+    "bareDiameterMm": 0.45,
+    "insulatedDiameterMm": 0.49,
+    "usableSlotMm2": 25,
+    "stackLengthMm": 16,
+    "endTurnMm": 14,
+    "phaseLeadMm": 65,
+    "resistivityNanoOhmM": 17.24,
+    "maxInsulatedFill": 0.62,
+    "phaseArms": 2,
+    "maxDensityAmm2": 9
+  },
+  "electromagnetics": {
+    "rpm": 600,
+    "steelMuR": 200,
+    "magnetMuR": 1,
+    "remanenceT": 0.55,
+    "saturationT": 1.75,
+    "statorBoreRadiusMm": 5,
+    "slotRootRadiusMm": 10,
+    "tipRadiusMm": 15,
+    "magnetInnerRadiusMm": 16,
+    "magnetOuterRadiusMm": 18,
+    "rotorRadiusMm": 20,
+    "magnetArcFraction": 0.8,
+    "slotFraction": 0.5,
+    "sectorsPerSlot": 12,
+    "harmonicPairs": 4,
+    "samples": 36
+  },
+  "thermal_network": {
+    "ambientC": 22,
+    "nodes": [
+      {
+        "id": "winding",
+        "capacityJPerK": 35,
+        "ambientWPerK": 0,
+        "maxC": 115
+      },
+      {
+        "id": "board",
+        "capacityJPerK": 20,
+        "ambientWPerK": 0.1,
+        "maxC": 85
+      },
+      {
+        "id": "case",
+        "massKg": 0.25,
+        "specificHeatJPerKgK": 900,
+        "surfaceMm2": 80000,
+        "convectionWPerM2K": 20,
+        "maxC": 75
+      }
+    ],
+    "links": [
+      {
+        "a": "winding",
+        "b": "case",
+        "wPerK": 1.8
+      },
+      {
+        "a": "board",
+        "b": "case",
+        "conductivityWPerMK": 4,
+        "areaMm2": 500,
+        "lengthMm": 1
+      }
+    ]
+  },
+  "gear_analysis": {
+    "mesh": "external",
+    "pinionTeeth": 20,
+    "mateTeeth": 40,
+    "moduleMm": 1,
+    "faceWidthMm": 10,
+    "pressureAngleDeg": 20,
+    "efficiency": 0.95,
+    "parallelPaths": 2,
+    "loadSharingFactor": 1,
+    "pinionLewis": 0.25,
+    "mateLewis": 0.3,
+    "reducedModulusMPa": 115000,
+    "centerMinMm": 29.98,
+    "centerMaxMm": 30.02,
+    "pinionTipRadiusMm": 11,
+    "mateTipRadiusMm": 21,
+    "referenceBacklashMinMm": 0.04,
+    "referenceBacklashMaxMm": 0.1,
+    "minBacklashMm": 0.02,
+    "maxBacklashMm": 0.12,
+    "maxRootMPa": 60,
+    "maxContactMPa": 1200,
+    "wear": {
+      "coefficient": 1e-06,
+      "slidingM": 10,
+      "hardnessMPa": 3000,
+      "maxMm3": 0.1
+    },
+    "drivePeak": true
+  },
+  "tolerance_stack": {
+    "terms": [
+      {
+        "nominalMm": 50,
+        "minusMm": 0.004,
+        "plusMm": 0,
+        "sign": 1,
+        "alphaPpmK": 10
+      },
+      {
+        "nominalMm": 49.99,
+        "minusMm": 0.01,
+        "plusMm": 0.001,
+        "sign": -1,
+        "alphaPpmK": 10
+      }
+    ],
+    "minMm": 0.005,
+    "maxMm": 0.021,
+    "maxDeltaK": 100
+  },
+  "bearing_load": {
+    "rollingElement": "ball",
+    "radialN": 90,
+    "axialN": 10,
+    "radialFactor": 1,
+    "axialFactor": 0.5,
+    "preloadN": 5,
+    "preloadFactor": 1,
+    "minPreloadN": 3,
+    "maxPreloadN": 6,
+    "rpm": 100,
+    "dynamicRatingN": 200,
+    "minLifeHours": 1000
+  },
+  "power_integrity": {
+    "busV": 48,
+    "minLoadV": 42,
+    "maxBusV": 54,
+    "sinkA": 3,
+    "capacitanceUf": 4700,
+    "ambientC": 22,
+    "paths": [
+      {
+        "loopMilliOhm": 10,
+        "maxA": 8,
+        "thermalKPerW": 10,
+        "maxC": 50
+      },
+      {
+        "copperLengthMm": 100,
+        "widthMm": 2,
+        "thicknessUm": 50,
+        "resistivityNanoOhmM": 17,
+        "contactMilliOhm": 3,
+        "maxA": 5,
+        "thermalKPerW": 10,
+        "maxC": 50
+      }
+    ],
+    "backgroundA": [
+      0.8,
+      0
+    ],
+    "driveTap": 1
+  },
+  "fatigue": {
+    "referenceMPa": 100,
+    "referenceCycles": 1000000,
+    "ultimateMPa": 550,
+    "slope": 4,
+    "blocks": 10000,
+    "maxDamage": 0.5,
+    "stressMPaPerOutputNm": 2500,
+    "biasMPa": 0
+  },
+  "drive_cycle": {
+    "steps": [
+      {
+        "durationS": 1,
+        "outputNm": 0.03,
+        "outputRpm": 300
+      },
+      {
+        "durationS": 0.5,
+        "outputNm": 0.034,
+        "outputRpm": 0
+      },
+      {
+        "durationS": 1,
+        "outputNm": -0.03,
+        "outputRpm": 300
+      },
+      {
+        "durationS": 1,
+        "outputNm": 0,
+        "outputRpm": 0
+      }
+    ],
+    "ratio": 2,
+    "continuousRpm": 300,
+    "gearEfficiency": 0.95,
+    "maxPhaseArms": 2,
+    "resistanceRefC": 20,
+    "alphaPerK": 0.00393,
+    "derateC": 85,
+    "inverterEfficiency": 0.95,
+    "idleW": 2,
+    "coreLossWAtKrpm": 0.5,
+    "busV": 48,
+    "sinkA": 3,
+    "capacitanceUf": 4700,
+    "maxBusV": 54,
+    "maxStepS": 0.05,
+    "repeat": 5
+  },
+  "variants": [
+    {
+      "name": "Winding with 20 turns",
+      "winding": {
+        "turnsPerCoil": 20
+      }
+    },
+    {
+      "name": "Reduced current limit",
+      "drive_cycle": {
+        "maxPhaseArms": 1.3
+      }
+    },
+    {
+      "name": "Thinner magnets",
+      "electromagnetics": {
+        "magnetOuterRadiusMm": 17.5
+      }
+    },
+    {
+      "name": "Three-to-one reduction",
+      "drive_cycle": {
+        "ratio": 3
+      },
+      "gear_analysis": {
+        "mateTeeth": 60,
+        "centerMinMm": 39.98,
+        "centerMaxMm": 40.02,
+        "mateTipRadiusMm": 31
+      }
+    },
+    {
+      "name": "Lower case heat capacity",
+      "thermal_network": {
+        "nodes": [
+          {
+            "id": "winding",
+            "capacityJPerK": 35,
+            "ambientWPerK": 0,
+            "maxC": 115
+          },
+          {
+            "id": "board",
+            "capacityJPerK": 20,
+            "ambientWPerK": 0.1,
+            "maxC": 85
+          },
+          {
+            "id": "case",
+            "massKg": 0.16,
+            "specificHeatJPerKgK": 650,
+            "surfaceMm2": 80000,
+            "convectionWPerM2K": 20,
+            "maxC": 75
+          }
+        ]
+      }
+    }
+  ]
+}

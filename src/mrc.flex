@@ -2,13 +2,14 @@ import "assembly-members.flex";
 import "mrc-sweep.flex";
 import "geometry-checks.flex";
 import "cable-autorouter.flex";
+import "motor-panel.flex";
 
 // Mechanical Connection Spec & Mechanical Rules Check (MRC) verifier + UI panel.
 // Stores mechanical mount interfaces, connections, and rules at top-level `project.mechanical`.
 // Performs logical (MRC-L), 3D mesh fastener/bore/pocket probing, and BVH triangle-mesh collision checks (MRC-P).
 
 global puppy_mrc_open=0;
-global puppy_mrc_filter=0; // 0=all, 1=errors, 2=connections, 3=collisions, 4=joints, 5=graph, 6=rules, 7=gaps
+global puppy_mrc_filter=0; // 0=all, 1=errors, 2=connections, 3=collisions, 4=joints, 5=graph, 6=rules, 7=gaps, 8=motor
 global puppy_mrc_sel_idx=0;
 global puppy_mrc_scroll=0;
 global puppy_mrc_last_report=0;
@@ -34,6 +35,7 @@ global puppy_mrc_overlay_collide=0;
 global puppy_mrc_overlay_float=0;
 
 fn puppy_mrc_reset_ui() {
+    puppy_motor_clear();
     puppy_mrc_open=0;
     puppy_mrc_filter=0;
     puppy_mrc_sel_idx=0;
@@ -3424,7 +3426,10 @@ fn puppy_mrc_open_view(project,flt,sweep_joints) {
     puppy_bom_open=0;puppy_sch_open=0;puppy_netlist_open=0;puppy_pcb_open=0;puppy_pcb3d_cam_leave();
     puppy_mrc_sel_idx=0;puppy_mrc_scroll=0;
     puppy_mrc_graph_sel_kind=0;puppy_mrc_graph_sel_idx=0;
-    puppy_mrc_refresh(project,sweep_joints);
+    if flt==8 {
+        if puppy_mrc_last_report {puppy_drop(puppy_mrc_last_report);puppy_mrc_last_report=0;}
+        puppy_motor_refresh(project,0);
+    }else {puppy_mrc_refresh(project,sweep_joints);}
     puppy_mrc_dirty=1;
     puppy_toolbar_dirty=1;
     return puppy_title(project,"MRC opened");

@@ -102,12 +102,12 @@ TOOLS = [
     },
     {
         "name": "cad_analyze",
-        "description": "Run native Flexscript engineering simulation & optimization: shell_audit, section_props, beam_fea, size_opt, solid_fea, topo_opt, aero (frontal area + optional 3D LBM LES CFD + EV Wh/km/range), crash (explicit dynamic elastoplastic crush-can/shell impact), or vehicle (four-corner suspension, tire contact and body dynamics on a profiled assembly).",
+        "description": "Run native Flexscript engineering simulation & optimization: shell_audit, section_props, beam_fea, size_opt, solid_fea, topo_opt, aero (frontal area + optional 3D LBM LES CFD + EV Wh/km/range), crash (explicit dynamic elastoplastic crush-can/shell impact), vehicle (four-corner dynamics), motor (coupled drive review) or an individual motor study. Inspect status and issues separately from ok.",
         "inputSchema": {
             "type": "object",
             "required": ["kind"],
             "properties": {
-                "kind": {"type": "string", "enum": ["shell_audit", "section_props", "beam_fea", "size_opt", "solid_fea", "topo_opt", "aero", "crash", "vehicle"]},
+                "kind": {"type": "string", "enum": ["shell_audit", "section_props", "beam_fea", "size_opt", "solid_fea", "topo_opt", "aero", "crash", "vehicle", "motor", "winding", "electromagnetics", "thermal_network", "gear_analysis", "tolerance_stack", "bearing_load", "power_integrity", "fatigue", "drive_cycle"]},
                 "spec": {"type": "object", "description": "Optional analysis specification merged into the request."},
             },
             "additionalProperties": False,

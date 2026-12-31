@@ -227,6 +227,18 @@ fn puppy_live_cmd_status(project) {
     j_add(out,"viewport",puppy_scene_status());
     if puppy_product_view {j_add(out,"viewMode",puppy_product_status());}
     if sl_active {j_add(out,"slicer",sl_status());}
+    if puppy_mrc_open && puppy_mrc_filter==8 && puppy_motor_last {
+        let report=j_parse(puppy_motor_last+24);let panel=j_object();
+        if puppy_mrc_sel_idx<9 {report=puppy_motor_case(report);}
+        let selected=cad_drive_kind(puppy_mrc_sel_idx);
+        if puppy_mrc_sel_idx==9 {selected="geometry";}
+        if puppy_mrc_sel_idx==10 {selected="assembly";}
+        cg_j_text(panel,"study",selected);
+        cg_j_text(panel,"status",j_string(report,"status"));
+        cg_j_text(panel,"name",j_string(report,"name"));
+        cg_j_text(panel,"studyStatus",j_string(j_get(report,selected),"status"));
+        j_add(out,"motorPanel",panel);
+    }
     let item=cad_project_item(project);
     if item {
         let ai=j_object();

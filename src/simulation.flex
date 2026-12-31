@@ -1,6 +1,6 @@
 // Unified native PuppyCAD simulation & optimization bridge.
-// Dispatches all 9 engineering analysis kinds directly to Flexscript libs/cad/* solvers:
-// shell_audit, section_props, beam_fea, size_opt, solid_fea, topo_opt, aero, crash, vehicle.
+// Dispatches engineering studies directly to the Flexscript CAD solvers.
+import "cad/motor-geometry.flex";
 import "cad/section-props.flex";
 import "cad/profiles.flex";
 import "cad/shell-audit.flex";
@@ -1125,6 +1125,58 @@ fn puppy_sim_crash(project,req) {
     return out;
 }
 
+fn puppy_drive_bound(project,bodies,kind,input) {
+    let data=j_get(cad_project_item(project),"data");
+    let out=drv_bound_result(data,bodies,kind,input);
+    if !j_get(input,"mechanicalChecks") {return out;}
+    if !m_eq(kind,"motor") {return drv_invalid(out,"mechanicalChecks","Select a motor review");}
+    let queue=cg_array();let report=drv_mounts_plan(project,bodies,input,queue);
+    let i=0;
+    while i<cg_count(queue) {
+        cg_begin();
+        let rule=cg_at(queue,i);let detail=j_object();let issues=j_array();
+        let problem=puppy_geo_validate_check(rule);let passed=0;
+        if !problem {
+            if m_eq(j_string(rule,"type"),"bearingFit") {passed=puppy_bearing_fit(rule,detail,data,bodies,issues);}
+            else {passed=puppy_assembly_path(rule,detail,data,bodies,issues);}
+            if cg_error {problem=cg_error;}
+        }
+        drv_mounts_record(report,rule,detail,issues,problem,passed);
+        cg_begin();i=i+1;
+    }
+    return drv_add_report(out,report);
+}
+
+// A bare review may use project metadata or the characteristic names of a
+// QDD subassembly. Never infer a material, motor constant or rated load.
+fn puppy_motor_detect(project) {
+    let data=j_get(cad_project_item(project),"data");
+    let saved=j_get(data,"motorAnalysis");
+    if saved {return cg_json_copy(saved);}
+    let instances=j_get(data,"instances");let spec=j_object();
+    if pc_find(instances,"Stator") && pc_find(instances,"Magnets") && pc_find(instances,"RotorBell") {
+        let geometry=j_object();
+        j_add(geometry,"originMm",j_parse("[0,0,0]"));cg_j_text(geometry,"axis","z");
+        cg_j_text(geometry,"stator","Stator");cg_j_text(geometry,"magnets","Magnets");cg_j_text(geometry,"rotor","RotorBell");
+        if pc_find(instances,"WindingPacks") {
+            j_add(geometry,"section",j_new(5,1));cg_j_text(geometry,"windings","WindingPacks");
+        }
+        j_add(spec,"geometry",geometry);
+        let rules=j_get(j_get(project,"mechanical"),"rules");
+        let p=drv_first(j_get(rules,"checks"));let ids=j_array();
+        while p {
+            let kind=j_string(p,"type");
+            if m_eq(kind,"bearingFit") || m_eq(kind,"assemblyPath") {j_add(ids,0,j_text(j_string(p,"id")));}
+            p=drv_next(p);
+        }
+        if drv_first(ids) && cg_j_count(ids)<=48 {j_add(spec,"mechanicalChecks",ids);}
+        cg_j_text(spec,"basis","QDD envelope assumes a Z axis through the origin. Add a .motor.json profile for winding and load data.");
+    }else {
+        cg_j_text(spec,"basis","Add a profile next to this file (for example, arm.pcad.motor.json) and click Refresh.");
+    }
+    return spec;
+}
+
 fn puppy_sim_run(project,req) {
     if !project {return puppy_live_err("No active project");}
     let kind=j_string(req,"kind");
@@ -1138,5 +1190,18 @@ fn puppy_sim_run(project,req) {
     if m_eq(kind,"aero") {return puppy_sim_aero(project,req);}
     if m_eq(kind,"crash") {return puppy_sim_crash(project,req);}
     if m_eq(kind,"vehicle") {return veh_run(project,req,0,-1);}
+    if cad_drive_kind_known(kind) {
+        let profile=req;
+        if m_eq(kind,"motor") && cg_j_count(req)==1+(j_get(req,"cmd")!=0) {
+            profile=puppy_motor_detect(project);
+        }
+        let bodies=0;
+        if drv_projection_needed(profile,kind) {
+            let mesh=cad_project_mesh(project);
+            bodies=puppy_mrc_build_bodies(project,mesh);
+        }
+        let result=puppy_drive_bound(project,bodies,kind,profile);
+        puppy_mrc_free_bodies(bodies);return result;
+    }
     return puppy_live_err(m_cat("Unknown analysis kind: ",kind));
 }

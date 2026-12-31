@@ -14,6 +14,13 @@ WebAssembly (`flexscript build --target wasm32`).
 | 3 — Aero CFD & EV Range | `aero-metrics.flex`, `lbm-cfd.flex`, `lbm-gpu.flex`, `kernels/lbm_*_rdna.flex`, `lib/hsa.flex` | Exact orthographic projected frontal area rasterizer (`A_f`); EV energy/range estimator (`Wh/km`, `km`, aero share); CPU D3Q19 Smagorinsky LES LBM fallback; **native AMD RDNA4 (`gfx1201`) GPU 3D D3Q19 TRT+Smagorinsky LBM CFD** driven directly via `libhsa-runtime64.so.1` (zero HIP/LLVM) with Mei/Ladd momentum exchange, anechoic absorbing inlet/outlet sponges, moving ground, nose-first `-X` mirroring, and `PCADLBM1` flow-slice export. |
 | 4 — Explicit Impact / Crash | `explicit-fem.flex` | Explicit central-difference dynamic elastoplastic corotational shell FEM (`mm, ms, kg, kN, GPa`) with incremental J2 plane-stress return mapping, restoring plastic bending hinges, ductile fracture, and rigid-wall penalty/Coulomb contact. |
 
+### Motors and actuators
+
+The [motor analysis guide](motor-analysis.md) describes the native `motor`
+report and nine individual studies. They share the Flexscript CAD library
+across the CLI, MCP, live socket and desktop MRC panel. A valid computation
+can return a failed or unverified engineering result.
+
 ### Vehicle dynamics
 
 PuppyCAD also provides a [four-wheel dynamics solver](vehicle-dynamics.md)
@@ -43,7 +50,10 @@ cad=workdir/flexscript/puppycad
 # Quick flags on query
 "$cad" --project Frame.pcad.ir query --audit --fea --aero
 
-# Run any of the 9 native simulation kinds
+# Coupled motor study with a standalone profile
+"$cad" --project tests/fixtures/assembly.pcad analyze motor examples/motors/bench.json
+
+# Other native simulations
 "$cad" --project Frame.pcad.ir analyze shell_audit '{"targetWallMm":3}'
 "$cad" --project Frame.pcad.ir analyze section_props '{"profile":"hollow_rect","widthMm":80,"heightMm":120,"wallMm":3,"material":"Aluminum 6061-T6"}'
 "$cad" --project Frame.pcad.ir analyze beam_fea

@@ -121,6 +121,9 @@ fn test_mcp_http_cad_loop_and_sse() {
     let an_j=tc_json(web_text(svc_mcp_post(svc_token,sid,"{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"cad_analyze\",\"arguments\":{\"kind\":\"shell_audit\"}}}",200)));
     ft_require(!j_value(j_get(j_get(an_j,"result"),"isError")),"cad_analyze ok");
 
+    let motor_j=tc_json(web_text(svc_mcp_post(svc_token,sid,"{\"jsonrpc\":\"2.0\",\"id\":61,\"method\":\"tools/call\",\"params\":{\"name\":\"cad_analyze\",\"arguments\":{\"kind\":\"drive_cycle\",\"spec\":{\"ratio\":8,\"continuousNm\":14,\"steps\":[{\"outputNm\":16,\"outputRpm\":0,\"durationS\":1}]}}}}",200)));
+    ft_require(!j_value(tc_get(motor_j,"result/isError")),"a failed design target is valid analysis data");
+    ft_str_has(j_encode(motor_j),"outputRmsNm","service forwards motor study and specification");
     // Headless screenshot returns inline base64 PNG.
     let sh_j=tc_json(web_text(svc_mcp_post(svc_token,sid,"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"cad_screenshot\",\"arguments\":{\"width\":320,\"height\":240,\"studio\":true}}}",200)));
     let sh_res=j_get(sh_j,"result");

@@ -6,6 +6,11 @@ Joints** to exercise each moving joint. **Cols** lists mesh penetrations.
 Select a row to see the parts, pose and measured gap. Edit the global
 clearance, tolerance and joint requirements in **Rules**.
 
+**Motor** opens a separate [motor analysis report](motor-analysis.md) in MRC.
+This view reads the active assembly and can reuse named bearing fits and
+assembly paths. Refresh it after editing a companion profile. The ordinary
+joint sweep and clearance settings remain independent of the report.
+
 To jump to a finding from an agent, use `open_mrc` in `cad_apply`. With
 `filter: "gaps"`, `select` accepts a zero-based row index, a check ID or
 the displayed pair of names. For example, this opens a gap found by a
